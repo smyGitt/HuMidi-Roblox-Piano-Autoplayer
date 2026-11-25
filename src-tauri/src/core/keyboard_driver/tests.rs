@@ -81,6 +81,31 @@ mod test_mac_digit_vk {
     }
 }
 
+mod test_mac_letter_vk {
+    use super::*;
+
+    #[test]
+    fn test_every_letter_has_a_distinct_virtual_key() {
+        let mut seen = std::collections::HashSet::new();
+        for ch in 'a'..='z' {
+            let vk = mac_letter_vk(ch).unwrap_or_else(|| panic!("{ch} has no virtual key"));
+            assert!(seen.insert(vk), "{ch} repeats virtual key {vk:#x}");
+        }
+    }
+
+    #[test]
+    fn test_digits_symbols_space_and_non_ascii_are_not_letters() {
+        for ch in "0123456789!@#$ あ".chars() {
+            assert_eq!(mac_letter_vk(ch), None, "{ch} should not be a letter vk");
+        }
+    }
+
+    #[test]
+    fn test_uppercase_is_not_a_letter_key() {
+        assert_eq!(mac_letter_vk('A'), None);
+    }
+}
+
 mod test_resolve_enigo_key {
     use super::*;
 
@@ -134,14 +159,63 @@ mod test_resolve_enigo_key {
     }
 
     #[test]
-    fn test_letter_chars_are_never_coerced_even_on_macos() {
+    fn test_letter_chars_are_never_coerced_off_macos() {
         for ch in "abcqwertyuiopasdfghjklzxcvbnm".chars() {
-            for platform in ALL_PLATFORMS {
+            for platform in [Platform::Windows, Platform::Linux, Platform::Other] {
                 assert_eq!(
                     resolve_enigo_key(Key::Char(ch), platform),
                     enigo::Key::Unicode(ch)
                 );
             }
+        }
+    }
+
+    #[test]
+    fn test_letter_chars_are_coerced_to_ansi_virtual_keys_on_macos() {
+        let expected: [(char, u32); 26] = [
+            ('a', 0x00),
+            ('s', 0x01),
+            ('d', 0x02),
+            ('f', 0x03),
+            ('h', 0x04),
+            ('g', 0x05),
+            ('z', 0x06),
+            ('x', 0x07),
+            ('c', 0x08),
+            ('v', 0x09),
+            ('b', 0x0B),
+            ('q', 0x0C),
+            ('w', 0x0D),
+            ('e', 0x0E),
+            ('r', 0x0F),
+            ('y', 0x10),
+            ('t', 0x11),
+            ('o', 0x1F),
+            ('u', 0x20),
+            ('i', 0x22),
+            ('p', 0x23),
+            ('l', 0x25),
+            ('j', 0x26),
+            ('k', 0x28),
+            ('n', 0x2D),
+            ('m', 0x2E),
+        ];
+        for (ch, vk) in expected {
+            assert_eq!(
+                resolve_enigo_key(Key::Char(ch), Platform::MacOs),
+                enigo::Key::Other(vk),
+                "letter {ch} mismatched"
+            );
+        }
+    }
+
+    #[test]
+    fn test_no_playable_character_reaches_the_layout_lookup_on_macos() {
+        for ch in "1234567890qwertyuiopasdfghjklzxcvbnm".chars() {
+            assert!(
+                matches!(resolve_enigo_key(Key::Char(ch), Platform::MacOs), enigo::Key::Other(_)),
+                "{ch} would make enigo call the keyboard layout API, which aborts off the main thread on macOS"
+            );
         }
     }
 
