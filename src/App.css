@@ -26,6 +26,8 @@
   --space-6: 48px;
   --file-header-height: var(--space-6);
   --tile-slant: 20deg;
+  --tab-inactive-mix: 50%;
+  --tab-inactive-bg: color-mix(in srgb, var(--bg_input) var(--tab-inactive-mix), var(--bg_surface));
   --slant-offset: calc(var(--file-header-height) * tan(var(--tile-slant)));
   --space-7: 56px;
   --space-9: 72px;
@@ -203,6 +205,7 @@ button:disabled {
   border-radius: var(--radius) var(--radius) 0 0;
   text-align: center;
   color: var(--text_muted);
+  background: var(--tab-inactive-bg);
 }
 
 .btn--tab:hover:not(:disabled) {
@@ -812,6 +815,7 @@ button:disabled {
 
 .file-header__tile:disabled {
   cursor: default;
+  opacity: 1;
 }
 
 .file-header__image {
