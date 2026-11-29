@@ -658,6 +658,164 @@ mod test_song_for_midi_file {
     }
 }
 
+mod test_song_folders {
+    use super::*;
+
+    #[test]
+    fn test_an_empty_song_has_a_guid_the_given_name_and_no_midi() {
+        let lib = library();
+        let id = lib.create_empty_song("New folder").unwrap();
+        assert!(is_guid(&id));
+        assert_eq!(
+            lib.list_songs().unwrap(),
+            vec![SongEntry { song_id: id.clone(), name: "New folder".to_string(), midi_path: None }]
+        );
+        assert_eq!(lib.song_midi_path(&id).unwrap(), None);
+    }
+
+    #[test]
+    fn test_empty_songs_get_distinct_ids_and_unique_names() {
+        let lib = library();
+        let a = lib.create_empty_song("New folder").unwrap();
+        let b = lib.create_empty_song("New folder").unwrap();
+        let c = lib.create_empty_song("New folder").unwrap();
+        assert_eq!(HashSet::from([a.clone(), b.clone(), c.clone()]).len(), 3);
+        let names: Vec<String> = [&a, &b, &c].iter().map(|id| lib.song(id).unwrap().unwrap().name).collect();
+        assert_eq!(names, ["New folder", "New folder 2", "New folder 3"]);
+    }
+
+    #[test]
+    fn test_setting_a_midi_stores_its_path_and_names_the_song_after_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let lib = library();
+        let id = lib.create_empty_song("New folder").unwrap();
+        lib.set_song_midi(&id, &midi).unwrap();
+        assert_eq!(lib.song_midi_path(&id).unwrap(), Some(midi));
+        assert_eq!(lib.song(&id).unwrap().unwrap().name, "Etude.mid");
+    }
+
+    #[test]
+    fn test_replacing_the_midi_changes_the_path_and_keeps_the_song_id_and_its_saves() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = write_midi(dir.path(), "One.mid", b"one");
+        let second = write_midi(dir.path(), "Two.mid", b"two");
+        let lib = library();
+        let ids = lib.index_save(&dir.path().join("s.json"), &save_data(&first, "One.mid", Some(&new_guid()))).unwrap();
+        lib.set_song_midi(&ids.song_id, &second).unwrap();
+        assert_eq!(lib.song_midi_path(&ids.song_id).unwrap(), Some(second));
+        assert_eq!(lib.saves_for_song(&ids.song_id).unwrap().len(), 1);
+        assert_eq!(lib.song(&ids.song_id).unwrap().unwrap().name, "Two.mid");
+    }
+
+    #[test]
+    fn test_a_midi_name_already_used_by_another_song_keeps_the_old_name_without_failing() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Same.mid", b"x");
+        let lib = library();
+        let a = lib.create_empty_song("Same.mid").unwrap();
+        let b = lib.create_empty_song("Other").unwrap();
+        lib.set_song_midi(&b, &midi).unwrap();
+        assert_eq!(lib.song_midi_path(&b).unwrap(), Some(midi));
+        assert_eq!(lib.song(&b).unwrap().unwrap().name, "Other");
+        assert_eq!(lib.song(&a).unwrap().unwrap().name, "Same.mid");
+    }
+
+    #[test]
+    fn test_renaming_a_song_changes_only_its_name() {
+        let lib = library();
+        let id = lib.create_empty_song("New folder").unwrap();
+        lib.rename_song(&id, "Chopin").unwrap();
+        let song = lib.song(&id).unwrap().unwrap();
+        assert_eq!(song.name, "Chopin");
+        assert_eq!(lib.song_midi_path(&id).unwrap(), None);
+    }
+
+    #[test]
+    fn test_renaming_a_song_to_its_own_name_succeeds() {
+        let lib = library();
+        let id = lib.create_empty_song("Same").unwrap();
+        lib.rename_song(&id, "Same").unwrap();
+        assert_eq!(lib.song(&id).unwrap().unwrap().name, "Same");
+    }
+
+    #[test]
+    fn test_renaming_to_a_name_another_song_uses_is_refused_and_keeps_the_old_name() {
+        let lib = library();
+        let a = lib.create_empty_song("Taken").unwrap();
+        let b = lib.create_empty_song("Mine").unwrap();
+        assert_eq!(lib.rename_song(&b, "Taken").unwrap_err(), "That name is already used.");
+        assert_eq!(lib.song(&b).unwrap().unwrap().name, "Mine");
+        assert_eq!(lib.song(&a).unwrap().unwrap().name, "Taken");
+    }
+
+    #[test]
+    fn test_renaming_an_unknown_song_is_an_error() {
+        assert!(library().rename_song(&new_guid(), "x").is_err());
+    }
+
+    #[test]
+    fn test_setting_a_midi_on_an_unknown_song_is_an_error() {
+        assert!(library().set_song_midi(&new_guid(), "x.mid").is_err());
+    }
+
+    #[test]
+    fn test_listing_includes_songs_made_by_saves_with_their_midi_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"bytes");
+        let lib = library();
+        let ids = lib.index_save(&dir.path().join("s.json"), &save_data(&midi, "a.mid", Some(&new_guid()))).unwrap();
+        let empty = lib.create_empty_song("Z folder").unwrap();
+        let listed = lib.list_songs().unwrap();
+        assert_eq!(listed.len(), 2);
+        let from_save = listed.iter().find(|s| s.song_id == ids.song_id).unwrap();
+        assert_eq!(from_save.midi_path, Some(midi));
+        assert!(listed.iter().any(|s| s.song_id == empty && s.midi_path.is_none()));
+    }
+
+    #[test]
+    fn test_a_new_song_from_a_save_with_a_missing_midi_has_no_midi_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let gone = dir.path().join("gone.mid").to_string_lossy().to_string();
+        let lib = library();
+        let ids = lib.index_save(&dir.path().join("s.json"), &save_data(&gone, "gone.mid", Some(&new_guid()))).unwrap();
+        assert_eq!(lib.song_midi_path(&ids.song_id).unwrap(), None);
+    }
+
+    #[test]
+    fn test_indexing_another_save_does_not_overwrite_a_replaced_midi_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"bytes");
+        let other = write_midi(dir.path(), "b.mid", b"other");
+        let lib = library();
+        let first = lib.index_save(&dir.path().join("s1.json"), &save_data(&midi, "a.mid", Some(&new_guid()))).unwrap();
+        lib.set_song_midi(&first.song_id, &other).unwrap();
+        lib.index_save(&dir.path().join("s2.json"), &save_data(&midi, "a.mid", Some(&new_guid()))).unwrap();
+        assert_eq!(lib.song_midi_path(&first.song_id).unwrap(), Some(other));
+    }
+
+    #[test]
+    fn test_a_database_from_before_the_midi_column_is_upgraded_and_keeps_its_songs() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE songs (song_id TEXT PRIMARY KEY, content_hash TEXT UNIQUE, name TEXT NOT NULL, thumbnail_path TEXT);
+                 CREATE TABLE saves (save_id TEXT PRIMARY KEY, song_id TEXT NOT NULL REFERENCES songs(song_id) ON DELETE CASCADE, path TEXT NOT NULL UNIQUE, thumbnail_path TEXT);
+                 INSERT INTO songs (song_id, name) VALUES ('old', 'Old.mid');",
+            )
+            .unwrap();
+        }
+        let lib = Library::open(&path).unwrap();
+        assert_eq!(lib.song_midi_path("old").unwrap(), None);
+        lib.set_song_midi("old", "C:\\x\\Old.mid").unwrap();
+        assert_eq!(lib.song_midi_path("old").unwrap(), Some("C:\\x\\Old.mid".to_string()));
+        drop(lib);
+        assert_eq!(Library::open(&path).unwrap().list_songs().unwrap().len(), 1);
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod test_linux_filesystems {
     use super::*;

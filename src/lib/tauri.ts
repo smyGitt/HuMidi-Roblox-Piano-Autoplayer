@@ -354,6 +354,28 @@ export async function setSongThumbnailById(songId: string, imagePath: string | n
   return invoke("set_song_thumbnail_by_id", { songId, imagePath });
 }
 
+export interface SongFolder {
+  song_id: string;
+  name: string;
+  midi_path: string | null;
+}
+
+export async function listSongFolders(): Promise<SongFolder[]> {
+  return invoke("list_song_folders");
+}
+
+export async function createSongFolder(): Promise<SongFolder> {
+  return invoke("create_song_folder");
+}
+
+export async function setSongMidi(songId: string, midiPath: string): Promise<SongFolder> {
+  return invoke("set_song_midi", { songId, midiPath });
+}
+
+export async function renameSong(songId: string, name: string): Promise<SongFolder> {
+  return invoke("rename_song", { songId, name });
+}
+
 export async function readImageDataUrl(path: string): Promise<string> {
   return invoke("read_image_data_url", { path });
 }

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppSettingsProvider } from "../../state/AppSettingsContext";
 import { PlaybackConfigProvider } from "../../state/PlaybackConfigContext";
@@ -18,6 +18,10 @@ const tauriMocks = vi.hoisted(() => ({
   setSongThumbnailById: vi.fn<(id: string, image: string | null) => Promise<string | null>>(() => Promise.resolve(null)),
   renameSave: vi.fn(),
   deleteSave: vi.fn(),
+  listSongFolders: vi.fn(() => Promise.resolve([] as unknown[])),
+  createSongFolder: vi.fn(),
+  setSongMidi: vi.fn(),
+  renameSong: vi.fn(),
 }));
 const dialogMocks = vi.hoisted(() => ({ open: vi.fn<() => Promise<unknown>>(() => Promise.resolve(null)), save: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => dialogMocks);
@@ -84,6 +88,11 @@ beforeEach(() => {
   tauriMocks.getSongThumbnails.mockReset().mockResolvedValue({});
   tauriMocks.setSongThumbnailById.mockReset().mockResolvedValue(null);
   dialogMocks.open.mockReset().mockResolvedValue(null);
+  tauriMocks.listSongFolders.mockReset().mockResolvedValue([]);
+  tauriMocks.createSongFolder.mockReset();
+  tauriMocks.setSongMidi.mockReset();
+  tauriMocks.renameSong.mockReset();
+  engine.loadFile.mockReset();
 });
 
 async function openFolder(songName: string, count: number) {
@@ -125,7 +134,8 @@ describe("PlaybackTab changing a song's image from its folder", () => {
     tauriMocks.listSaves.mockResolvedValue([saveSummary("one", "a.mid")]);
     render(tree());
     await openFolder("a.mid", 1);
-    return screen.getByRole("button", { name: "Edit" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    return within(document.querySelector(".modal") as HTMLElement).getByRole("button", { name: "Change picture" });
   }
 
   it("picks an image, saves it for that song and shows it beside the title", async () => {
@@ -217,7 +227,7 @@ describe("PlaybackTab max visible saves", () => {
 });
 
 describe("PlaybackTab opening the Load Save dialog", () => {
-  it("More info opens the dialog with that save selected and its details showing", async () => {
+  it("More info shows the folder's information and opens no save dialog", async () => {
     tauriMocks.listSaves.mockResolvedValue([
       saveSummary("first", "a.mid", 90),
       saveSummary("second", "b.mid", 130),
@@ -227,11 +237,12 @@ describe("PlaybackTab opening the Load Save dialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "More info" }));
 
-    await waitFor(() => expect(document.querySelector(".load-save-dialog__details-title")?.textContent).toBe("b.mid"));
-    const active = document.querySelector(".load-save-dialog__group .btn--active");
-    expect(active?.textContent).toBe("second");
-    expect(screen.getByText("130%")).toBeTruthy();
-    expect(screen.queryByText("Select a save to see its details.")).toBeNull();
+    expect(document.querySelector(".modal__title")?.textContent).toBe("Folder info");
+    expect(document.querySelector(".load-save-dialog")).toBeNull();
+    const modal = within(document.querySelector(".modal") as HTMLElement);
+    expect(modal.queryByText("130%")).toBeNull();
+    expect(modal.queryByText("second")).toBeNull();
+    expect(modal.getByText("1 save")).toBeTruthy();
   });
 
   it("the All saves button opens the dialog with nothing selected", async () => {
@@ -245,17 +256,18 @@ describe("PlaybackTab opening the Load Save dialog", () => {
     expect(document.querySelector(".load-save-dialog__group .btn--active")).toBeNull();
   });
 
-  it("reopening from All saves after a card click does not keep the earlier selection", async () => {
+  it("reopening All saves does not keep the earlier selection", async () => {
     tauriMocks.listSaves.mockResolvedValue([saveSummary("first", "a.mid")]);
     render(tree());
-    await openFolder("a.mid", 1);
+    await screen.findByRole("button", { name: "a.mid, 1 save" });
 
-    fireEvent.click(screen.getByRole("button", { name: "More info" }));
+    fireEvent.click(screen.getByTitle("All saves"));
+    await waitFor(() => expect(document.querySelector(".load-save-dialog__group .btn--item")).not.toBeNull());
+    fireEvent.click(document.querySelector(".load-save-dialog__group .btn--item") as HTMLElement);
     await waitFor(() => expect(document.querySelector(".load-save-dialog__group .btn--active")).not.toBeNull());
     fireEvent.click(screen.getByText("Cancel"));
     await waitFor(() => expect(document.querySelector(".load-save-dialog")).toBeNull());
 
-    fireEvent.click(screen.getByTitle("Back to folders"));
     fireEvent.click(screen.getByTitle("All saves"));
     await waitFor(() => expect(screen.getByText("Select a save to see its details.")).toBeTruthy());
   });
@@ -287,8 +299,10 @@ describe("PlaybackTab loading a save with and without the global settings option
   async function openSave() {
     tauriMocks.listSaves.mockResolvedValue([saveSummary("first", "a.mid", SAVED_TEMPO)]);
     render(treeWithProbe());
-    await openFolder("a.mid", 1);
-    fireEvent.click(screen.getByRole("button", { name: "More info" }));
+    await screen.findByRole("button", { name: "a.mid, 1 save" });
+    fireEvent.click(screen.getByTitle("All saves"));
+    await waitFor(() => expect(document.querySelector(".load-save-dialog__group .btn--item")).not.toBeNull());
+    fireEvent.click(document.querySelector(".load-save-dialog__group .btn--item") as HTMLElement);
     await waitFor(() => expect(document.querySelector(".load-save-dialog__details-title")).not.toBeNull());
   }
 
@@ -392,6 +406,270 @@ describe("PlaybackTab save row actions", () => {
     confirm.mockRestore();
     await waitFor(() => expect(tauriMocks.deleteSave).toHaveBeenCalledWith(SAVE_PATH));
     await waitFor(() => expect(tauriMocks.listSaves).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("PlaybackTab MIDI folders", () => {
+  const FOLDER = { song_id: "f1", name: "New folder", midi_path: null as string | null };
+  const MIDI = "C:\\midi\\Etude.mid";
+
+  it("shows a folder from the library that has no saves", async () => {
+    tauriMocks.listSongFolders.mockResolvedValue([FOLDER]);
+    render(tree());
+    expect(await screen.findByRole("button", { name: "New folder, 0 saves" })).toBeTruthy();
+  });
+
+  it("still shows the saves when the folder list cannot be read", async () => {
+    tauriMocks.listSongFolders.mockRejectedValue(new Error("nope"));
+    tauriMocks.listSaves.mockResolvedValue([saveSummary("first", "a.mid")]);
+    render(tree());
+    expect(await screen.findByRole("button", { name: "a.mid, 1 save" })).toBeTruthy();
+  });
+
+  describe("the add tile", () => {
+    const PATHS = ["C:\\midi\\a.mid", "C:\\midi\\b.midi", "C:\\midi\\c.mid"];
+
+    function folderFor(index: number) {
+      return { song_id: `f${index}`, name: "New folder", midi_path: null as string | null };
+    }
+
+    function mockFolderCreation() {
+      let next = 0;
+      tauriMocks.createSongFolder.mockImplementation(async () => folderFor(next++));
+      tauriMocks.setSongMidi.mockImplementation(async (songId: string, path: string) => ({
+        song_id: songId,
+        name: path,
+        midi_path: path,
+      }));
+    }
+
+    it("opens the picker for several MIDI files", async () => {
+      dialogMocks.open.mockResolvedValue(null);
+      render(tree());
+      fireEvent.click(await screen.findByTitle("Add MIDI files"));
+      await waitFor(() => expect(dialogMocks.open).toHaveBeenCalled());
+      expect(dialogMocks.open).toHaveBeenCalledWith(
+        expect.objectContaining({ multiple: true, filters: [{ name: "MIDI", extensions: ["mid", "midi"] }] }),
+      );
+    });
+
+    it("makes one folder per picked file and gives each its own MIDI", async () => {
+      mockFolderCreation();
+      dialogMocks.open.mockResolvedValue(PATHS);
+      render(tree());
+      fireEvent.click(await screen.findByTitle("Add MIDI files"));
+      await waitFor(() => expect(tauriMocks.setSongMidi).toHaveBeenCalledTimes(PATHS.length));
+      expect(tauriMocks.createSongFolder).toHaveBeenCalledTimes(PATHS.length);
+      expect(tauriMocks.setSongMidi.mock.calls).toEqual([
+        ["f0", PATHS[0]],
+        ["f1", PATHS[1]],
+        ["f2", PATHS[2]],
+      ]);
+    });
+
+    it("refreshes the folder list once, after all the files are added", async () => {
+      mockFolderCreation();
+      dialogMocks.open.mockResolvedValue(PATHS);
+      render(tree());
+      await waitFor(() => expect(tauriMocks.listSongFolders).toHaveBeenCalledTimes(1));
+      fireEvent.click(await screen.findByTitle("Add MIDI files"));
+      await waitFor(() => expect(tauriMocks.listSongFolders).toHaveBeenCalledTimes(2));
+      expect(tauriMocks.setSongMidi).toHaveBeenCalledTimes(PATHS.length);
+    });
+
+    it("cancelling the picker adds nothing", async () => {
+      dialogMocks.open.mockResolvedValue(null);
+      render(tree());
+      fireEvent.click(await screen.findByTitle("Add MIDI files"));
+      await waitFor(() => expect(dialogMocks.open).toHaveBeenCalled());
+      expect(tauriMocks.createSongFolder).not.toHaveBeenCalled();
+    });
+
+    it("an empty selection adds nothing", async () => {
+      dialogMocks.open.mockResolvedValue([]);
+      render(tree());
+      fireEvent.click(await screen.findByTitle("Add MIDI files"));
+      await waitFor(() => expect(dialogMocks.open).toHaveBeenCalled());
+      expect(tauriMocks.createSongFolder).not.toHaveBeenCalled();
+    });
+
+    it("a single path from the picker still makes one folder", async () => {
+      mockFolderCreation();
+      dialogMocks.open.mockResolvedValue(PATHS[0]);
+      render(tree());
+      fireEvent.click(await screen.findByTitle("Add MIDI files"));
+      await waitFor(() => expect(tauriMocks.setSongMidi).toHaveBeenCalledWith("f0", PATHS[0]));
+      expect(tauriMocks.createSongFolder).toHaveBeenCalledTimes(1);
+    });
+
+    it("a file that is refused does not stop the others", async () => {
+      mockFolderCreation();
+      tauriMocks.setSongMidi.mockImplementation(async (songId: string, path: string) => {
+        if (path === PATHS[1]) throw "That file is not a MIDI file.";
+        return { song_id: songId, name: path, midi_path: path };
+      });
+      dialogMocks.open.mockResolvedValue(PATHS);
+      render(tree());
+      fireEvent.click(await screen.findByTitle("Add MIDI files"));
+      await waitFor(() => expect(tauriMocks.setSongMidi).toHaveBeenCalledTimes(PATHS.length));
+      expect(tauriMocks.setSongMidi).toHaveBeenCalledWith("f2", PATHS[2]);
+    });
+
+    it("a folder that cannot be created does not stop the others", async () => {
+      let call = 0;
+      tauriMocks.createSongFolder.mockImplementation(async () => {
+        const index = call++;
+        if (index === 0) throw "disk full";
+        return folderFor(index);
+      });
+      tauriMocks.setSongMidi.mockImplementation(async (songId: string, path: string) => ({
+        song_id: songId,
+        name: path,
+        midi_path: path,
+      }));
+      dialogMocks.open.mockResolvedValue(PATHS);
+      render(tree());
+      fireEvent.click(await screen.findByTitle("Add MIDI files"));
+      await waitFor(() => expect(tauriMocks.setSongMidi).toHaveBeenCalledTimes(PATHS.length - 1));
+      expect(tauriMocks.setSongMidi.mock.calls.map((c) => c[1])).toEqual([PATHS[1], PATHS[2]]);
+    });
+
+    it("shows the new folders once they are added", async () => {
+      mockFolderCreation();
+      dialogMocks.open.mockResolvedValue(PATHS.slice(0, 2));
+      render(tree());
+      fireEvent.click(await screen.findByTitle("Add MIDI files"));
+      await waitFor(() => expect(tauriMocks.setSongMidi).toHaveBeenCalledTimes(2));
+      tauriMocks.listSongFolders.mockResolvedValue([
+        { song_id: "f0", name: "a.mid", midi_path: PATHS[0] },
+        { song_id: "f1", name: "b.midi", midi_path: PATHS[1] },
+      ]);
+      fireEvent.click(screen.getByTitle("Refresh"));
+      expect(await screen.findByRole("button", { name: "a.mid, 0 saves" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "b.midi, 0 saves" })).toBeTruthy();
+    });
+  });
+
+  describe("edit dialog", () => {
+    const ETUDE = { song_id: "f1", name: "Etude.mid", midi_path: MIDI };
+
+    async function openEditDialog() {
+      tauriMocks.listSongFolders.mockResolvedValue([ETUDE]);
+      render(tree());
+      fireEvent.click(await screen.findByRole("button", { name: "Etude.mid, 0 saves" }));
+      fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+      return within(document.querySelector(".modal") as HTMLElement);
+    }
+
+    it("renames the folder through the library and shows the new name", async () => {
+      const dialog = await openEditDialog();
+      tauriMocks.renameSong.mockImplementation(async () => {
+        tauriMocks.listSongFolders.mockResolvedValue([{ ...ETUDE, name: "Chopin" }]);
+        return { ...ETUDE, name: "Chopin" };
+      });
+      fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "Chopin" } });
+      fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(tauriMocks.renameSong).toHaveBeenCalledWith("f1", "Chopin"));
+      await waitFor(() => expect(document.querySelector(".modal")).toBeNull());
+      expect(document.querySelector(".folder-view__title")?.textContent).toBe("Chopin");
+    });
+
+    it("a name the library refuses stays in the dialog with the reason", async () => {
+      const dialog = await openEditDialog();
+      tauriMocks.renameSong.mockRejectedValue("That name is already used.");
+      fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "Taken" } });
+      fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+      expect(await screen.findByText("That name is already used.")).toBeTruthy();
+      expect(document.querySelector(".modal")).not.toBeNull();
+      expect(document.querySelector(".folder-view__title")?.textContent).toBe("Etude.mid");
+    });
+
+    it("saving without a change renames nothing", async () => {
+      const dialog = await openEditDialog();
+      fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(document.querySelector(".modal")).toBeNull());
+      expect(tauriMocks.renameSong).not.toHaveBeenCalled();
+    });
+
+    it("Browse picks a MIDI file and the dialog shows the new location", async () => {
+      const dialog = await openEditDialog();
+      const next = "C:\\midi\\Nocturne.mid";
+      dialogMocks.open.mockResolvedValue(next);
+      tauriMocks.setSongMidi.mockImplementation(async () => {
+        tauriMocks.listSongFolders.mockResolvedValue([{ song_id: "f1", name: "Nocturne.mid", midi_path: next }]);
+        return { song_id: "f1", name: "Nocturne.mid", midi_path: next };
+      });
+      fireEvent.click(dialog.getByRole("button", { name: "Browse" }));
+      await waitFor(() => expect(tauriMocks.setSongMidi).toHaveBeenCalledWith("f1", next));
+      await waitFor(() => expect((dialog.getByLabelText("MIDI location") as HTMLInputElement).value).toBe(next));
+      expect((dialog.getByLabelText("Name") as HTMLInputElement).value).toBe("Nocturne.mid");
+    });
+
+    it("Change picture sets the picture of that folder and shows it in the dialog", async () => {
+      const dialog = await openEditDialog();
+      dialogMocks.open.mockResolvedValue("C:\\pics\\cover.png");
+      tauriMocks.setSongThumbnailById.mockResolvedValue("data:image/png;base64,NEW");
+      fireEvent.click(dialog.getByRole("button", { name: "Change picture" }));
+      await waitFor(() => expect(tauriMocks.setSongThumbnailById).toHaveBeenCalledWith("f1", "C:\\pics\\cover.png"));
+      await waitFor(() =>
+        expect(document.querySelector(".modal img")?.getAttribute("src")).toBe("data:image/png;base64,NEW"),
+      );
+    });
+  });
+
+  async function openEmptyFolder() {
+    tauriMocks.listSongFolders.mockResolvedValue([FOLDER]);
+    render(tree());
+    fireEvent.click(await screen.findByRole("button", { name: "New folder, 0 saves" }));
+  }
+
+  it("Choose MIDI picks a MIDI file, assigns it to the folder and refreshes", async () => {
+    await openEmptyFolder();
+    dialogMocks.open.mockResolvedValue(MIDI);
+    tauriMocks.setSongMidi.mockImplementation(async () => {
+      tauriMocks.listSongFolders.mockResolvedValue([{ song_id: "f1", name: "Etude.mid", midi_path: MIDI }]);
+      return { song_id: "f1", name: "Etude.mid", midi_path: MIDI };
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Choose MIDI" }));
+    await waitFor(() => expect(tauriMocks.setSongMidi).toHaveBeenCalledWith("f1", MIDI));
+    expect(dialogMocks.open).toHaveBeenCalledWith(
+      expect.objectContaining({ multiple: false, filters: [{ name: "MIDI", extensions: ["mid", "midi"] }] }),
+    );
+    expect(await screen.findByRole("button", { name: "Replace MIDI" })).toBeTruthy();
+  });
+
+  it("cancelling the MIDI picker changes nothing", async () => {
+    await openEmptyFolder();
+    dialogMocks.open.mockResolvedValue(null);
+    fireEvent.click(screen.getByRole("button", { name: "Choose MIDI" }));
+    await waitFor(() => expect(dialogMocks.open).toHaveBeenCalled());
+    expect(tauriMocks.setSongMidi).not.toHaveBeenCalled();
+  });
+
+  it("a rejected MIDI leaves the folder without a MIDI", async () => {
+    await openEmptyFolder();
+    dialogMocks.open.mockResolvedValue("C:\\midi\\a.txt");
+    tauriMocks.setSongMidi.mockRejectedValue("That file is not a MIDI file.");
+    fireEvent.click(screen.getByRole("button", { name: "Choose MIDI" }));
+    await waitFor(() => expect(tauriMocks.setSongMidi).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: "Choose MIDI" })).toBeTruthy();
+  });
+
+  it("Load MIDI loads the folder MIDI file into the player", async () => {
+    tauriMocks.listSongFolders.mockResolvedValue([{ song_id: "f1", name: "Etude.mid", midi_path: MIDI }]);
+    render(tree());
+    fireEvent.click(await screen.findByRole("button", { name: "Etude.mid, 0 saves" }));
+    fireEvent.click(screen.getByRole("button", { name: "Load MIDI" }));
+    expect(engine.loadFile).toHaveBeenCalledWith(MIDI, "Etude.mid");
+  });
+
+  it("a folder made from saves can load its MIDI once the library knows the path", async () => {
+    tauriMocks.listSaves.mockResolvedValue([saveSummary("first", "a.mid")]);
+    tauriMocks.listSongFolders.mockResolvedValue([{ song_id: "id-a.mid", name: "a.mid", midi_path: MIDI }]);
+    render(tree());
+    await openFolder("a.mid", 1);
+    fireEvent.click(screen.getByRole("button", { name: "Load MIDI" }));
+    expect(engine.loadFile).toHaveBeenCalledWith(MIDI, "Etude.mid");
   });
 });
 

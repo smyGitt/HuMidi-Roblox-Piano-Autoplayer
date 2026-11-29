@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { checkSaveName, forwardKey, getSongThumbnail, setSongThumbnail, fromBackendConfig, loadSaveForEdit, readImageDataUrl, savePlayback, startPlayback, toBackendConfig, writeTextFile, type SaveEditPlan } from "./tauri";
+import { checkSaveName, forwardKey, getSongThumbnail, setSongThumbnail, fromBackendConfig, loadSaveForEdit, readImageDataUrl, renameSong, savePlayback, startPlayback, toBackendConfig, writeTextFile, type SaveEditPlan } from "./tauri";
 import { DEFAULT_CONFIG, type PlaybackConfig } from "../pages/playback/types";
 
 const coreMocks = vi.hoisted(() => ({
@@ -240,6 +240,20 @@ describe("readImageDataUrl", () => {
     const url = await readImageDataUrl("C:/pics/a.png");
     expect(coreMocks.invoke).toHaveBeenCalledWith("read_image_data_url", { path: "C:/pics/a.png" });
     expect(url).toBe("data:image/png;base64,AAEC");
+  });
+});
+
+describe("renameSong", () => {
+  it("sends the song id and the new name and returns the updated folder", async () => {
+    const folder = { song_id: "f1", name: "Chopin", midi_path: null };
+    coreMocks.invoke.mockResolvedValueOnce(folder);
+    expect(await renameSong("f1", "Chopin")).toEqual(folder);
+    expect(coreMocks.invoke).toHaveBeenCalledWith("rename_song", { songId: "f1", name: "Chopin" });
+  });
+
+  it("passes a refusal through", async () => {
+    coreMocks.invoke.mockRejectedValueOnce("That name is already used.");
+    await expect(renameSong("f1", "Taken")).rejects.toBe("That name is already used.");
   });
 });
 

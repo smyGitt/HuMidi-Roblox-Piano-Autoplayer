@@ -391,3 +391,20 @@ fn a_thumbnail_request_for_a_missing_midi_file_is_an_error_over_ipc() {
         .unwrap_err();
     assert!(!is_not_found(&error), "{error}");
 }
+
+#[test]
+fn song_folder_commands_are_registered_and_use_the_frontend_argument_names() {
+    let harness = Harness::new();
+    let created = harness.invoke("create_song_folder", json!({})).unwrap();
+    let song_id = created["song_id"].as_str().unwrap().to_string();
+    assert_eq!(created["name"], "New folder");
+    assert!(created["midi_path"].is_null());
+    let listed = harness.invoke("list_song_folders", json!({})).unwrap();
+    assert!(listed.as_array().unwrap().iter().any(|s| s["song_id"] == song_id.as_str()));
+    let error = harness
+        .invoke("set_song_midi", json!({ "songId": song_id, "midiPath": harness.dir().join("none.mid").to_string_lossy() }))
+        .unwrap_err();
+    assert!(!is_not_found(&error), "{error}");
+    let renamed = harness.invoke("rename_song", json!({ "songId": song_id, "name": "Renamed" })).unwrap();
+    assert_eq!(renamed["name"], "Renamed");
+}

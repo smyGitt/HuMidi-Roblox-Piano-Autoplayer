@@ -7,7 +7,7 @@ interface ModalProps {
   hideClose?: boolean;
   footer?: ReactNode;
   width?: number;
-  height?: number;
+  height?: number | "auto";
   children: ReactNode;
 }
 

@@ -4783,3 +4783,136 @@ mod test_song_thumbnail {
         assert!(f.library.song(&relisted[0].song_id).unwrap().unwrap().thumbnail_path.is_none());
     }
 }
+
+mod test_song_folders {
+    use super::*;
+    use crate::managers::library::Library;
+
+    struct Fixture {
+        dir: tempfile::TempDir,
+        library: Library,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            Fixture { dir: tempfile::tempdir().unwrap(), library: Library::open_in_memory().unwrap() }
+        }
+
+        fn file(&self, name: &str, bytes: &[u8]) -> std::path::PathBuf {
+            let path = self.dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        }
+    }
+
+    #[test]
+    fn test_renaming_a_folder_returns_it_with_the_trimmed_name() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        let renamed = rename_song_logic(&f.library, &folder.song_id, "  Nocturne  ").unwrap();
+        assert_eq!(renamed.name, "Nocturne");
+        assert_eq!(renamed.song_id, folder.song_id);
+        assert_eq!(list_song_folders_logic(&f.library).unwrap()[0].name, "Nocturne");
+    }
+
+    #[test]
+    fn test_renaming_a_folder_keeps_its_midi_path() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        let midi = f.file("Etude.mid", b"x");
+        set_song_midi_logic(&f.library, &folder.song_id, &midi).unwrap();
+        let renamed = rename_song_logic(&f.library, &folder.song_id, "Mine").unwrap();
+        assert_eq!(renamed.midi_path, Some(midi.to_string_lossy().to_string()));
+    }
+
+    #[test]
+    fn test_a_blank_folder_name_is_refused_and_the_old_name_stays() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        assert_eq!(rename_song_logic(&f.library, &folder.song_id, "").unwrap_err(), "The name cannot be empty.");
+        assert_eq!(rename_song_logic(&f.library, &folder.song_id, "   ").unwrap_err(), "The name cannot be empty.");
+        assert_eq!(list_song_folders_logic(&f.library).unwrap()[0].name, "New folder");
+    }
+
+    #[test]
+    fn test_renaming_a_folder_to_a_used_name_is_refused() {
+        let f = Fixture::new();
+        let a = create_song_folder_logic(&f.library).unwrap();
+        let b = create_song_folder_logic(&f.library).unwrap();
+        rename_song_logic(&f.library, &a.song_id, "Taken").unwrap();
+        assert_eq!(rename_song_logic(&f.library, &b.song_id, "Taken").unwrap_err(), "That name is already used.");
+    }
+
+    #[test]
+    fn test_renaming_an_unknown_folder_says_it_is_not_in_the_library() {
+        let f = Fixture::new();
+        assert_eq!(rename_song_logic(&f.library, "nope", "x").unwrap_err(), "That song is not in the library.");
+    }
+
+    #[test]
+    fn test_creating_a_folder_returns_a_new_song_with_no_midi() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        assert_eq!(folder.name, "New folder");
+        assert_eq!(folder.midi_path, None);
+        assert!(f.library.song(&folder.song_id).unwrap().is_some());
+    }
+
+    #[test]
+    fn test_listing_returns_every_song_with_its_midi_path() {
+        let f = Fixture::new();
+        let a = create_song_folder_logic(&f.library).unwrap();
+        let b = create_song_folder_logic(&f.library).unwrap();
+        let midi = f.file("Etude.mid", b"x");
+        set_song_midi_logic(&f.library, &b.song_id, &midi).unwrap();
+        let listed = list_song_folders_logic(&f.library).unwrap();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed.iter().find(|s| s.song_id == a.song_id).unwrap().midi_path, None);
+        assert_eq!(
+            listed.iter().find(|s| s.song_id == b.song_id).unwrap().midi_path,
+            Some(midi.to_string_lossy().to_string())
+        );
+    }
+
+    #[test]
+    fn test_setting_a_midi_returns_the_updated_folder() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        let midi = f.file("Etude.midi", b"x");
+        let updated = set_song_midi_logic(&f.library, &folder.song_id, &midi).unwrap();
+        assert_eq!(updated.song_id, folder.song_id);
+        assert_eq!(updated.name, "Etude.midi");
+        assert_eq!(updated.midi_path, Some(midi.to_string_lossy().to_string()));
+    }
+
+    #[test]
+    fn test_the_midi_extension_is_accepted_in_any_case() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        assert!(set_song_midi_logic(&f.library, &folder.song_id, &f.file("A.MID", b"x")).is_ok());
+    }
+
+    #[test]
+    fn test_a_file_that_is_not_midi_is_rejected_and_nothing_changes() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        let error = set_song_midi_logic(&f.library, &folder.song_id, &f.file("a.txt", b"x")).unwrap_err();
+        assert_eq!(error, "That file is not a MIDI file.");
+        assert_eq!(f.library.song_midi_path(&folder.song_id).unwrap(), None);
+    }
+
+    #[test]
+    fn test_a_missing_midi_file_is_rejected() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        let error = set_song_midi_logic(&f.library, &folder.song_id, &f.dir.path().join("gone.mid")).unwrap_err();
+        assert_eq!(error, "That MIDI file does not exist.");
+    }
+
+    #[test]
+    fn test_an_unknown_song_is_rejected() {
+        let f = Fixture::new();
+        let error = set_song_midi_logic(&f.library, "no-such-song", &f.file("a.mid", b"x")).unwrap_err();
+        assert_eq!(error, "That song is not in the library.");
+    }
+}

@@ -1,10 +1,13 @@
 import { useState } from "react";
-import { ArrowLeftIcon, ArrowsClockwiseIcon, ImageIcon, LayoutIcon, MusicNoteIcon } from "@phosphor-icons/react";
+import { ArrowLeftIcon, ArrowsClockwiseIcon, GearSixIcon, LayoutIcon, MusicNoteIcon, PlusIcon } from "@phosphor-icons/react";
 import { Button } from "../../components/Button";
 import { Label } from "../../components/Label";
+import { EditFolderDialog } from "../../dialogs/EditFolderDialog";
+import { FolderInfoDialog } from "../../dialogs/FolderInfoDialog";
 import { FolderTile } from "./FolderTile";
 import { SaveRow } from "./SaveRow";
-import { groupSavesBySong } from "./groupSaves";
+import type { SongFolder } from "../../lib/tauri";
+import { groupSavesBySong, withSongFolders } from "./groupSaves";
 
 export interface SavedSong {
   filepath: string;
@@ -17,9 +20,13 @@ export interface SavedSong {
 interface SavedSongsPanelProps {
   saves: SavedSong[];
   thumbnails: Record<string, string>;
+  folders: SongFolder[];
+  onAddMidi: () => void;
+  onRenameFolder: (songId: string, name: string) => Promise<string | null>;
+  onReplaceMidi: (songId: string) => void;
+  onLoadMidi: (songId: string) => void;
   onRefresh: () => void;
   onOpenAll: () => void;
-  onSaveClick: (save: SavedSong) => void;
   onChangeImage: (songId: string) => void;
   onLoad: (filepath: string) => void;
   onLoadAndEdit: (filepath: string) => void;
@@ -27,12 +34,19 @@ interface SavedSongsPanelProps {
   onDelete: (filepath: string) => void;
 }
 
+const ADD_MIDI_LABEL = "Add MIDI files";
+const NO_SAVES_TEXT = "No saves in this folder.";
+
 export function SavedSongsPanel({
   saves,
   thumbnails,
+  folders,
+  onAddMidi,
+  onRenameFolder,
+  onReplaceMidi,
+  onLoadMidi,
   onRefresh,
   onOpenAll,
-  onSaveClick,
   onChangeImage,
   onLoad,
   onLoadAndEdit,
@@ -41,8 +55,16 @@ export function SavedSongsPanel({
 }: SavedSongsPanelProps) {
   const [openSongId, setOpenSongId] = useState<string | null>(null);
   const [expandedPath, setExpandedPath] = useState<string | null>(null);
-  const groups = groupSavesBySong(saves);
+  const [editing, setEditing] = useState(false);
+  const [showingInfo, setShowingInfo] = useState(false);
+  const groups = withSongFolders(groupSavesBySong(saves), folders);
   const openGroup = groups.find((g) => g.songId === openSongId) ?? null;
+
+  function leaveFolder() {
+    setOpenSongId(null);
+    setEditing(false);
+    setShowingInfo(false);
+  }
 
   return (
     <div className="saved-songs">
@@ -52,7 +74,7 @@ export function SavedSongsPanel({
       {openGroup ? (
         <>
           <div className="saved-songs__bar">
-            <Button variant="icon" subtle onClick={() => setOpenSongId(null)} title="Back to folders">
+            <Button variant="icon" subtle onClick={leaveFolder} title="Back to folders">
               <ArrowLeftIcon weight="fill" />
             </Button>
           </div>
@@ -65,21 +87,22 @@ export function SavedSongsPanel({
                   <MusicNoteIcon weight="fill" />
                 </span>
               )}
-              <Button
-                variant="bare"
-                className="folder-view__change"
-                aria-label="Change picture"
-                title="Change picture"
-                onClick={() => onChangeImage(openGroup.songId)}
-              >
-                <ImageIcon weight="fill" />
-              </Button>
             </div>
             <div className="folder-view__side">
               <Label className="folder-view__title">{openGroup.songName}</Label>
               <div className="folder-view__actions">
-                <Button onClick={() => onChangeImage(openGroup.songId)}>Edit</Button>
-                <Button onClick={() => onSaveClick(openGroup.saves[0])}>More info</Button>
+                <Button variant="icon" aria-label="Edit" title="Edit" onClick={() => setEditing(true)}>
+                  <GearSixIcon weight="fill" />
+                </Button>
+                <Button onClick={() => onReplaceMidi(openGroup.songId)}>
+                  {openGroup.midiPath ? "Replace MIDI" : "Choose MIDI"}
+                </Button>
+                <Button variant="accent" disabled={!openGroup.midiPath} onClick={() => onLoadMidi(openGroup.songId)}>
+                  Load MIDI
+                </Button>
+                <Button onClick={() => setShowingInfo(true)}>
+                  More info
+                </Button>
               </div>
             </div>
           </div>
@@ -96,7 +119,30 @@ export function SavedSongsPanel({
                 onDelete={onDelete}
               />
             ))}
+            {openGroup.saves.length === 0 && <Label className="saved-songs__placeholder">{NO_SAVES_TEXT}</Label>}
           </div>
+          {showingInfo && (
+            <FolderInfoDialog
+              songId={openGroup.songId}
+              name={openGroup.songName}
+              midiPath={openGroup.midiPath}
+              thumbnail={thumbnails[openGroup.songId] ?? null}
+              saveCount={openGroup.saves.length}
+              lastUsed={openGroup.saves[0]?.timeStr ?? null}
+              onClose={() => setShowingInfo(false)}
+            />
+          )}
+          {editing && (
+            <EditFolderDialog
+              name={openGroup.songName}
+              midiPath={openGroup.midiPath}
+              thumbnail={thumbnails[openGroup.songId] ?? null}
+              onChangeImage={() => onChangeImage(openGroup.songId)}
+              onChangeMidi={() => onReplaceMidi(openGroup.songId)}
+              onRename={(name) => onRenameFolder(openGroup.songId, name)}
+              onClose={() => setEditing(false)}
+            />
+          )}
         </>
       ) : (
         <>
@@ -110,9 +156,22 @@ export function SavedSongsPanel({
                 name={g.songName}
                 count={g.saves.length}
                 thumbnail={thumbnails[g.songId] ?? null}
-                onOpen={() => setOpenSongId(g.songId)}
+                onOpen={() => {
+                  setEditing(false);
+                  setShowingInfo(false);
+                  setOpenSongId(g.songId);
+                }}
               />
             ))}
+            <Button
+              variant="bare"
+              className="all-saves-tile"
+              onClick={onAddMidi}
+              title={ADD_MIDI_LABEL}
+              aria-label={ADD_MIDI_LABEL}
+            >
+              <PlusIcon weight="fill" />
+            </Button>
           </div>
           {groups.length === 0 && <Label className="saved-songs__placeholder">No saved songs.</Label>}
         </>

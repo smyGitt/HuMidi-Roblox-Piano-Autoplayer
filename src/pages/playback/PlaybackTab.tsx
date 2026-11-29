@@ -6,6 +6,8 @@ import { LoadedParts } from "./LoadedParts";
 import { SavedSongsPanel } from "./SavedSongsPanel";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { IMAGE_EXTENSIONS } from "../../lib/imageExtensions";
+import { MIDI_EXTENSIONS } from "../../lib/midiExtensions";
+import { fileNameFromPath } from "../../lib/fileNameFromPath";
 import { PerformanceCard } from "./PerformanceCard";
 import { OptionsCard } from "./OptionsCard";
 import { TempoCard } from "./TempoCard";
@@ -26,6 +28,11 @@ import {
   listSaves,
   getSongThumbnails,
   setSongThumbnailById,
+  listSongFolders,
+  createSongFolder,
+  setSongMidi,
+  renameSong,
+  type SongFolder,
   renameSave,
   deleteSave,
   type SaveSummary,
@@ -80,6 +87,7 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
 
   const [saves, setSaves] = useState<SaveSummary[]>([]);
   const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
+  const [folders, setFolders] = useState<SongFolder[]>([]);
   const [loadDialogOpen, setLoadDialogOpen] = useState(false);
   const [loadDialogSelected, setLoadDialogSelected] = useState<string | null>(
     null,
@@ -121,7 +129,9 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
       const dir = await getSaveDir();
       const listed = dir ? await listSaves(dir) : [];
       setSaves(listed);
-      const songIds = [...new Set(listed.map((s) => s.song_id || s.song_name))];
+      const songFolders = await listSongFolders().catch(() => [] as SongFolder[]);
+      setFolders(songFolders);
+      const songIds = [...new Set([...listed.map((s) => s.song_id || s.song_name), ...songFolders.map((f) => f.song_id)])];
       if (songIds.length === 0) {
         setThumbnails({});
         return;
@@ -133,6 +143,7 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
       }
     } catch {
       setSaves([]);
+      setFolders([]);
       setThumbnails({});
     }
   }, []);
@@ -185,6 +196,47 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
       const entry = toSaveEntry(found);
       void engine.loadSaveForEditing(entry.filepath, entry.saveName);
     }
+  }
+
+  async function handleAddMidi() {
+    const picked = await openDialog({ multiple: true, filters: [{ name: "MIDI", extensions: MIDI_EXTENSIONS }] });
+    if (!picked) return;
+    const paths = typeof picked === "string" ? [picked] : picked;
+    for (const path of paths) {
+      try {
+        const created = await createSongFolder();
+        await setSongMidi(created.song_id, path);
+      } catch (e) {
+        appendLog(`Failed to add ${fileNameFromPath(path)}: ${String(e)}`);
+      }
+    }
+    await refreshSaves();
+  }
+
+  async function handleRenameFolder(songId: string, name: string): Promise<string | null> {
+    try {
+      await renameSong(songId, name);
+    } catch (e) {
+      return String(e);
+    }
+    await refreshSaves();
+    return null;
+  }
+
+  async function handleReplaceMidi(songId: string) {
+    const picked = await openDialog({ multiple: false, filters: [{ name: "MIDI", extensions: MIDI_EXTENSIONS }] });
+    if (!picked || typeof picked !== "string") return;
+    try {
+      await setSongMidi(songId, picked);
+      await refreshSaves();
+    } catch (e) {
+      appendLog(`Failed to set the MIDI: ${String(e)}`);
+    }
+  }
+
+  function handleLoadMidi(songId: string) {
+    const path = folders.find((f) => f.song_id === songId)?.midi_path;
+    if (path) void engine.loadFile(path, fileNameFromPath(path));
   }
 
   async function handleRenameSave(filepath: string, newName: string) {
@@ -252,6 +304,11 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
             {" "}
             <SavedSongsPanel
               thumbnails={thumbnails}
+              folders={folders}
+              onAddMidi={() => void handleAddMidi()}
+              onRenameFolder={handleRenameFolder}
+              onReplaceMidi={(songId) => void handleReplaceMidi(songId)}
+              onLoadMidi={handleLoadMidi}
               onChangeImage={(songId) => void handleChangeImage(songId)}
               saves={saves
                 .slice(0, maxVisibleSaves)
@@ -264,7 +321,6 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
                 }))}
               onRefresh={() => void refreshSaves()}
               onOpenAll={() => openLoadDialog(null)}
-              onSaveClick={(save) => openLoadDialog(save.filepath)}
               onLoad={loadSaveByPath}
               onLoadAndEdit={loadSaveForEditingByPath}
               onRename={(filepath, newName) => void handleRenameSave(filepath, newName)}

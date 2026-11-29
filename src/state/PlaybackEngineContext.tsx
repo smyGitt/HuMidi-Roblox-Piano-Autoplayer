@@ -31,6 +31,7 @@ import {
   type TimeSignatureEvent,
   type MeasureBoundary,
 } from "../lib/tauri";
+import { fileNameFromPath } from "../lib/fileNameFromPath";
 import { defaultSaveName } from "../lib/saveName";
 import { activePitchesAt, buildNoteTimeline, pedalActiveAt } from "../lib/noteTimeline";
 import type { HandRole } from "../dialogs/TrackSelectionDialog";
@@ -107,10 +108,6 @@ const NO_AI_CURVES = {
 };
 
 const PlaybackEngineContext = createContext<PlaybackEngineValue | null>(null);
-
-function fileNameFromPath(path: string): string {
-  return path.split(/[\\/]/).pop() ?? path;
-}
 
 function toTrackPart(name: string, noteCount: number, role: string): TrackPart {
   const roleLabel = role === "Auto-Detect" ? "Auto" : role === "Left Hand" ? "Left" : "Right";

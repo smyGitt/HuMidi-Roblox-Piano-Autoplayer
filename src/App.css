@@ -28,6 +28,7 @@
   --tile-slant: 20deg;
   --tab-flare: var(--space-1);
   --folder-size: var(--space-16);
+  --tile-hover-scale: 0.95;
   --tilt-perspective: var(--space-25);
   --tile-return-duration: 600ms;
   --gloss-angle: 160deg;
@@ -333,6 +334,11 @@ button:disabled {
 }
 
 .card .field {
+  border-color: transparent;
+  outline: none;
+}
+
+.modal .field {
   border-color: transparent;
   outline: none;
 }
@@ -932,6 +938,14 @@ button:disabled {
   color: var(--text_primary);
 }
 
+.all-saves-tile {
+  transition: transform var(--duration) var(--easing), background var(--duration) var(--easing);
+}
+
+.all-saves-tile:hover {
+  transform: scale(var(--tile-hover-scale));
+}
+
 .all-saves-tile svg {
   width: var(--space-5);
   height: var(--space-5);
@@ -1156,29 +1170,6 @@ button:disabled {
   object-fit: cover;
 }
 
-.folder-view__change {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  background: var(--overlay-color);
-  color: var(--text_primary);
-  opacity: 0;
-  transition: opacity var(--duration) var(--easing);
-}
-
-.folder-view__image:hover .folder-view__change,
-.folder-view__change:focus-visible {
-  opacity: 1;
-}
-
-.folder-view__change svg {
-  width: var(--space-3);
-  height: var(--space-3);
-}
-
 .folder-view__placeholder {
   position: absolute;
   inset: 0;
@@ -1208,6 +1199,7 @@ button:disabled {
 
 .folder-view__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
 }
 
@@ -1807,6 +1799,148 @@ button:disabled {
 
 .save-dialog__error {
   color: var(--accent_stop);
+}
+
+.edit-folder {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  gap: var(--space-2);
+  align-items: start;
+}
+
+.edit-folder__picture {
+  grid-row: span 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.edit-folder__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.edit-folder__image {
+  position: relative;
+  flex: none;
+  width: var(--space-16);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--bg_input);
+  color: var(--text_muted);
+}
+
+.edit-folder__image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.edit-folder__change {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  background: var(--overlay-color);
+  color: var(--text_primary);
+  opacity: 0;
+  transition: opacity var(--duration) var(--easing);
+}
+
+.edit-folder__image:hover .edit-folder__change,
+.edit-folder__change:focus-visible {
+  opacity: 1;
+}
+
+.edit-folder__change svg {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.edit-folder__placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.edit-folder__placeholder svg {
+  width: var(--space-5);
+  height: var(--space-5);
+}
+
+.folder-info {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+
+.folder-info__image {
+  position: relative;
+  flex: none;
+  width: var(--space-16);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--bg_input);
+  color: var(--text_muted);
+}
+
+.folder-info__image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.folder-info__placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.folder-info__placeholder svg {
+  width: var(--space-5);
+  height: var(--space-5);
+}
+
+.folder-info__rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 1;
+}
+
+.folder-info__row {
+  display: flex;
+  flex-direction: column;
+}
+
+.folder-info__label {
+  color: var(--text_muted);
+}
+
+.folder-info__value {
+  overflow-wrap: anywhere;
+}
+
+.edit-folder__location {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.edit-folder__location input {
+  flex: 1;
+  min-width: 0;
 }
 
 /* --- Track selection dialog --- */

@@ -14,6 +14,7 @@ const GUID_GROUP_LENGTHS: [usize; 5] = [8, 4, 4, 4, 12];
 const GUID_GROUP_BYTES: [usize; 5] = [4, 2, 2, 2, 6];
 const BUSY_TIMEOUT_MS: u64 = 5000;
 const UNKNOWN_SONG_NAME: &str = "Unknown MIDI";
+const FIRST_DUPLICATE_SUFFIX: u32 = 2;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS songs (
@@ -45,6 +46,13 @@ pub struct SongRow {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SongEntry {
+    pub song_id: String,
+    pub name: String,
+    pub midi_path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SaveRow {
     pub save_id: String,
     pub song_id: String,
@@ -61,6 +69,8 @@ pub struct SaveIds {
 fn sql_error(e: rusqlite::Error) -> String {
     e.to_string()
 }
+
+const NAME_USED_MESSAGE: &str = "That name is already used.";
 
 pub fn new_guid() -> String {
     let mut bytes: [u8; GUID_BYTES] = rand::random();
@@ -117,6 +127,16 @@ impl Library {
         }
         conn.pragma_update(None, "foreign_keys", true).map_err(sql_error)?;
         conn.execute_batch(SCHEMA).map_err(sql_error)?;
+        let has_midi_column: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('songs') WHERE name = 'midi_path')",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(sql_error)?;
+        if !has_midi_column {
+            conn.execute_batch("ALTER TABLE songs ADD COLUMN midi_path TEXT;").map_err(sql_error)?;
+        }
         Ok(Library { conn })
     }
 
@@ -176,6 +196,105 @@ impl Library {
             )
             .optional()
             .map_err(sql_error)
+    }
+
+    pub fn create_empty_song(&self, base_name: &str) -> Result<String, String> {
+        let mut name = base_name.to_string();
+        let mut suffix = FIRST_DUPLICATE_SUFFIX;
+        while self.name_taken_without_hash(&name)? {
+            name = format!("{base_name} {suffix}");
+            suffix += 1;
+        }
+        let song_id = new_guid();
+        self.conn
+            .execute(
+                "INSERT INTO songs (song_id, name) VALUES (?1, ?2)",
+                params![song_id, name],
+            )
+            .map_err(sql_error)?;
+        Ok(song_id)
+    }
+
+    fn name_taken_without_hash(&self, name: &str) -> Result<bool, String> {
+        self.conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM songs WHERE content_hash IS NULL AND name = ?1)",
+                [name],
+                |r| r.get(0),
+            )
+            .map_err(sql_error)
+    }
+
+    pub fn song_midi_path(&self, song_id: &str) -> Result<Option<String>, String> {
+        Ok(self
+            .conn
+            .query_row("SELECT midi_path FROM songs WHERE song_id = ?1", [song_id], |r| {
+                r.get::<_, Option<String>>(0)
+            })
+            .optional()
+            .map_err(sql_error)?
+            .flatten())
+    }
+
+    pub fn set_song_midi(&self, song_id: &str, midi_path: &str) -> Result<(), String> {
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE songs SET midi_path = ?2 WHERE song_id = ?1",
+                params![song_id, midi_path],
+            )
+            .map_err(sql_error)?;
+        if changed == 0 {
+            return Err(format!("No song with id {song_id}."));
+        }
+        if let Some(name) = Path::new(midi_path).file_name() {
+            self.conn
+                .execute(
+                    "UPDATE OR IGNORE songs SET name = ?2 WHERE song_id = ?1",
+                    params![song_id, name.to_string_lossy().to_string()],
+                )
+                .map_err(sql_error)?;
+        }
+        Ok(())
+    }
+
+    pub fn rename_song(&self, song_id: &str, name: &str) -> Result<(), String> {
+        match self
+            .conn
+            .execute("UPDATE songs SET name = ?2 WHERE song_id = ?1", params![song_id, name])
+        {
+            Ok(0) => Err(format!("No song with id {song_id}.")),
+            Ok(_) => Ok(()),
+            Err(rusqlite::Error::SqliteFailure(failure, _))
+                if failure.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
+                Err(NAME_USED_MESSAGE.to_string())
+            }
+            Err(e) => Err(sql_error(e)),
+        }
+    }
+
+    fn remember_midi_path(&self, song_id: &str, midi_path: &str) -> Result<(), String> {
+        self.conn
+            .execute(
+                "UPDATE songs SET midi_path = ?2 WHERE song_id = ?1 AND midi_path IS NULL",
+                params![song_id, midi_path],
+            )
+            .map_err(sql_error)?;
+        Ok(())
+    }
+
+    pub fn list_songs(&self) -> Result<Vec<SongEntry>, String> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT song_id, name, midi_path FROM songs ORDER BY name, song_id")
+            .map_err(sql_error)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(SongEntry { song_id: r.get(0)?, name: r.get(1)?, midi_path: r.get(2)? })
+            })
+            .map_err(sql_error)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(sql_error)
     }
 
     pub fn set_song_thumbnail(&self, song_id: &str, thumbnail: Option<&str>) -> Result<(), String> {
@@ -300,8 +419,12 @@ impl Library {
             .and_then(|s| s.get("midi_file"))
             .and_then(|v| v.as_str())
             .filter(|p| !p.is_empty());
-        match midi_file.and_then(|p| std::fs::read(p).ok()) {
-            Some(bytes) => self.song_for_hash(&hash_bytes(&bytes), name),
+        match midi_file.and_then(|p| std::fs::read(p).ok().map(|bytes| (p, bytes))) {
+            Some((path, bytes)) => {
+                let song_id = self.song_for_hash(&hash_bytes(&bytes), name)?;
+                self.remember_midi_path(&song_id, path)?;
+                Ok(song_id)
+            }
             None => self.song_for_name(name),
         }
     }

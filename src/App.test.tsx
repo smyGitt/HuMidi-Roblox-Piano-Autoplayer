@@ -142,6 +142,7 @@ function answers(overrides: Record<string, () => unknown> = {}) {
     [SAVE_DIR_COMMAND]: () => "C:/saves",
     [LIST_SAVES_COMMAND]: () => [SUMMARY],
     get_song_thumbnails: () => ({}),
+    list_song_folders: () => [],
     [LOAD_FOR_EDIT_COMMAND]: () => PLAN,
     [PARSE_COMMAND]: () => PARSED,
     [COMPILE_NOTES_COMMAND]: () => TIMELINE,

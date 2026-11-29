@@ -977,6 +977,90 @@ pub fn set_song_thumbnail_for_song_logic(
     Ok(Some(data_url))
 }
 
+const NEW_FOLDER_NAME: &str = "New folder";
+const MIDI_EXTENSIONS: [&str; 2] = ["mid", "midi"];
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SongFolder {
+    pub song_id: String,
+    pub name: String,
+    pub midi_path: Option<String>,
+}
+
+pub fn list_song_folders_logic(library: &Library) -> Result<Vec<SongFolder>, String> {
+    Ok(library
+        .list_songs()?
+        .into_iter()
+        .map(|s| SongFolder { song_id: s.song_id, name: s.name, midi_path: s.midi_path })
+        .collect())
+}
+
+fn folder_for(library: &Library, song_id: &str) -> Result<SongFolder, String> {
+    let song = library
+        .song(song_id)?
+        .ok_or_else(|| "That song is not in the library.".to_string())?;
+    Ok(SongFolder { song_id: song.song_id, name: song.name, midi_path: library.song_midi_path(song_id)? })
+}
+
+pub fn create_song_folder_logic(library: &Library) -> Result<SongFolder, String> {
+    let song_id = library.create_empty_song(NEW_FOLDER_NAME)?;
+    folder_for(library, &song_id)
+}
+
+pub fn set_song_midi_logic(library: &Library, song_id: &str, midi: &Path) -> Result<SongFolder, String> {
+    library
+        .song(song_id)?
+        .ok_or_else(|| "That song is not in the library.".to_string())?;
+    let is_midi = midi
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| MIDI_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
+    if !is_midi {
+        return Err("That file is not a MIDI file.".to_string());
+    }
+    if !midi.is_file() {
+        return Err("That MIDI file does not exist.".to_string());
+    }
+    library.set_song_midi(song_id, &midi.to_string_lossy())?;
+    folder_for(library, song_id)
+}
+
+pub fn rename_song_logic(library: &Library, song_id: &str, name: &str) -> Result<SongFolder, String> {
+    library
+        .song(song_id)?
+        .ok_or_else(|| "That song is not in the library.".to_string())?;
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("The name cannot be empty.".to_string());
+    }
+    library.rename_song(song_id, trimmed)?;
+    folder_for(library, song_id)
+}
+
+#[tauri::command]
+pub fn rename_song(state: State<AppState>, song_id: String, name: String) -> Result<SongFolder, String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    rename_song_logic(&library, &song_id, &name)
+}
+
+#[tauri::command]
+pub fn list_song_folders(state: State<AppState>) -> Result<Vec<SongFolder>, String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    list_song_folders_logic(&library)
+}
+
+#[tauri::command]
+pub fn create_song_folder(state: State<AppState>) -> Result<SongFolder, String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    create_song_folder_logic(&library)
+}
+
+#[tauri::command]
+pub fn set_song_midi(state: State<AppState>, song_id: String, midi_path: String) -> Result<SongFolder, String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    set_song_midi_logic(&library, &song_id, Path::new(&midi_path))
+}
+
 #[tauri::command]
 pub fn get_song_thumbnail(state: State<AppState>, midi_path: String) -> Result<Option<String>, String> {
     let library = state.library.lock().map_err(|e| e.to_string())?;
