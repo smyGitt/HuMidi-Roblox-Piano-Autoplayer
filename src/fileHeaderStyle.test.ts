@@ -50,7 +50,6 @@ describe("file header button group", () => {
     const body = ruleBody(".file-header__actions");
     expect(body).toMatch(/background:\s*var\(--bg_primary\);/);
     expect(body).toMatch(/clip-path:\s*polygon\(\s*var\(--slant-offset\) 0,\s*100% 0,\s*100% 100%,\s*0 100%\s*\)/);
-    expect(body).not.toMatch(/padding/);
     expect(body).not.toMatch(/margin/);
     expect(body).toMatch(/right:\s*0;/);
   });

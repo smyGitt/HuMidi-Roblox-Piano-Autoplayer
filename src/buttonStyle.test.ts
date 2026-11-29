@@ -14,7 +14,7 @@ describe("Button tab variant carries its whole look", () => {
   it("has the top corners, centered label and positioning in the variant itself, with no outline", () => {
     const body = ruleBody(".btn--tab");
     expect(body).toMatch(/border:\s*none/);
-    expect(body).toMatch(/border-radius:\s*var\(--radius\)\s+var\(--radius\)\s+0\s+0/);
+    expect(body).toMatch(/border-radius:\s*var\(--tab-flare\)\s+var\(--tab-flare\)\s+0\s+0/);
     expect(body).toMatch(/position:\s*relative/);
     expect(body).toMatch(/text-align:\s*center/);
   });

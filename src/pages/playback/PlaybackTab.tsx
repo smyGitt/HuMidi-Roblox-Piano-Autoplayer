@@ -4,6 +4,8 @@ import { parseOneOf } from "../../state/persistedParsers";
 import { TabPage } from "../../components/TabPage";
 import { LoadedParts } from "./LoadedParts";
 import { SavedSongsPanel } from "./SavedSongsPanel";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { IMAGE_EXTENSIONS } from "../../lib/imageExtensions";
 import { PerformanceCard } from "./PerformanceCard";
 import { OptionsCard } from "./OptionsCard";
 import { TempoCard } from "./TempoCard";
@@ -22,6 +24,8 @@ import {
   isTauri,
   getSaveDir,
   listSaves,
+  getSongThumbnails,
+  setSongThumbnailById,
   renameSave,
   deleteSave,
   type SaveSummary,
@@ -75,6 +79,7 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
   const { appendLog } = useLog();
 
   const [saves, setSaves] = useState<SaveSummary[]>([]);
+  const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
   const [loadDialogOpen, setLoadDialogOpen] = useState(false);
   const [loadDialogSelected, setLoadDialogSelected] = useState<string | null>(
     null,
@@ -114,9 +119,21 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
     if (!isTauri()) return;
     try {
       const dir = await getSaveDir();
-      setSaves(dir ? await listSaves(dir) : []);
+      const listed = dir ? await listSaves(dir) : [];
+      setSaves(listed);
+      const songIds = [...new Set(listed.map((s) => s.song_id || s.song_name))];
+      if (songIds.length === 0) {
+        setThumbnails({});
+        return;
+      }
+      try {
+        setThumbnails(await getSongThumbnails(songIds));
+      } catch {
+        setThumbnails({});
+      }
     } catch {
       setSaves([]);
+      setThumbnails({});
     }
   }, []);
 
@@ -131,6 +148,44 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
   useEffect(() => {
     if (engine.saveCount > 0) void refreshSaves();
   }, [engine.saveCount, refreshSaves]);
+
+  async function handleChangeImage(songId: string) {
+    const picked = await openDialog({ multiple: false, filters: [{ name: "Images", extensions: IMAGE_EXTENSIONS }] });
+    if (!picked || typeof picked !== "string") return;
+    try {
+      const url = await setSongThumbnailById(songId, picked);
+      setThumbnails((current) => {
+        const next = { ...current };
+        if (url) next[songId] = url;
+        else delete next[songId];
+        return next;
+      });
+    } catch (e) {
+      appendLog(`Failed to change the song image: ${String(e)}`);
+    }
+  }
+
+  function loadSave(save: SaveEntry) {
+    if (useGlobalSettings) {
+      void engine.loadSaveWithCurrentSettings(save.filepath, save.saveName);
+      return;
+    }
+    updateConfig({ tempo: save.tempo, use_88_key_layout: save.use88Key });
+    void engine.resumeSave(save.filepath, save.saveName);
+  }
+
+  function loadSaveByPath(filepath: string) {
+    const found = saves.find((s) => s.path === filepath);
+    if (found) loadSave(toSaveEntry(found));
+  }
+
+  function loadSaveForEditingByPath(filepath: string) {
+    const found = saves.find((s) => s.path === filepath);
+    if (found) {
+      const entry = toSaveEntry(found);
+      void engine.loadSaveForEditing(entry.filepath, entry.saveName);
+    }
+  }
 
   async function handleRenameSave(filepath: string, newName: string) {
     try {
@@ -196,6 +251,8 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
           <div className="playback-tab__file-page">
             {" "}
             <SavedSongsPanel
+              thumbnails={thumbnails}
+              onChangeImage={(songId) => void handleChangeImage(songId)}
               saves={saves
                 .slice(0, maxVisibleSaves)
                 .map((s) => ({
@@ -203,10 +260,15 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
                   saveName: s.filename.replace(/\.json$/i, ""),
                   songName: s.song_name,
                   timeStr: formatSaveTime(s.last_accessed),
+                  songId: s.song_id || s.song_name,
                 }))}
               onRefresh={() => void refreshSaves()}
               onOpenAll={() => openLoadDialog(null)}
               onSaveClick={(save) => openLoadDialog(save.filepath)}
+              onLoad={loadSaveByPath}
+              onLoadAndEdit={loadSaveForEditingByPath}
+              onRename={(filepath, newName) => void handleRenameSave(filepath, newName)}
+              onDelete={(filepath) => void handleDeleteSave(filepath)}
             />{" "}
           </div>
         )}{" "}
@@ -423,18 +485,7 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
           initialSelected={loadDialogSelected}
           onCancel={() => setLoadDialogOpen(false)}
           onLoad={(save) => {
-            if (useGlobalSettings) {
-              void engine.loadSaveWithCurrentSettings(
-                save.filepath,
-                save.saveName,
-              );
-            } else {
-              updateConfig({
-                tempo: save.tempo,
-                use_88_key_layout: save.use88Key,
-              });
-              void engine.resumeSave(save.filepath, save.saveName);
-            }
+            loadSave(save);
             setLoadDialogOpen(false);
           }}
           onLoadAndEdit={(save) => {

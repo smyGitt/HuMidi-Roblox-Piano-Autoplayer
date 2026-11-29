@@ -342,8 +342,16 @@ export async function getSongThumbnail(midiPath: string): Promise<string | null>
   return invoke("get_song_thumbnail", { midiPath });
 }
 
+export async function getSongThumbnails(songIds: string[]): Promise<Record<string, string>> {
+  return invoke("get_song_thumbnails", { songIds });
+}
+
 export async function setSongThumbnail(midiPath: string, imagePath: string | null): Promise<string | null> {
   return invoke("set_song_thumbnail", { midiPath, imagePath });
+}
+
+export async function setSongThumbnailById(songId: string, imagePath: string | null): Promise<string | null> {
+  return invoke("set_song_thumbnail_by_id", { songId, imagePath });
 }
 
 export async function readImageDataUrl(path: string): Promise<string> {

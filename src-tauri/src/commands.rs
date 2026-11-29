@@ -910,6 +910,29 @@ pub fn song_thumbnail_logic(library: &Library, midi: &Path) -> Result<Option<Str
     Ok(stored.and_then(|p| read_image_data_url_logic(Path::new(&p)).ok()))
 }
 
+pub fn song_thumbnails_by_id_logic(
+    library: &Library,
+    song_ids: &[String],
+) -> std::collections::HashMap<String, String> {
+    song_ids
+        .iter()
+        .filter_map(|id| {
+            let stored = library.song(id).ok().flatten()?.thumbnail_path?;
+            let url = read_image_data_url_logic(Path::new(&stored)).ok()?;
+            Some((id.clone(), url))
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn get_song_thumbnails(
+    state: State<AppState>,
+    song_ids: Vec<String>,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    Ok(song_thumbnails_by_id_logic(&library, &song_ids))
+}
+
 pub fn set_song_thumbnail_logic(
     library: &Library,
     thumbnails_dir: &Path,
@@ -917,9 +940,21 @@ pub fn set_song_thumbnail_logic(
     image: Option<&Path>,
 ) -> Result<Option<String>, String> {
     let song_id = library.song_for_midi_file(midi)?;
-    let previous = library.song(&song_id)?.and_then(|s| s.thumbnail_path);
+    set_song_thumbnail_for_song_logic(library, thumbnails_dir, &song_id, image)
+}
+
+pub fn set_song_thumbnail_for_song_logic(
+    library: &Library,
+    thumbnails_dir: &Path,
+    song_id: &str,
+    image: Option<&Path>,
+) -> Result<Option<String>, String> {
+    let song = library
+        .song(song_id)?
+        .ok_or_else(|| "That song is not in the library.".to_string())?;
+    let previous = song.thumbnail_path;
     let Some(image) = image else {
-        library.set_song_thumbnail(&song_id, None)?;
+        library.set_song_thumbnail(song_id, None)?;
         if let Some(old) = previous {
             let _ = std::fs::remove_file(old);
         }
@@ -935,7 +970,7 @@ pub fn set_song_thumbnail_logic(
     let dest = thumbnails_dir.join(format!("{song_id}.{extension}"));
     std::fs::copy(image, &dest).map_err(|e| e.to_string())?;
     let dest_text = dest.to_string_lossy().to_string();
-    library.set_song_thumbnail(&song_id, Some(&dest_text))?;
+    library.set_song_thumbnail(song_id, Some(&dest_text))?;
     if let Some(old) = previous.filter(|p| *p != dest_text) {
         let _ = std::fs::remove_file(old);
     }
@@ -965,6 +1000,27 @@ pub fn set_song_thumbnail(
         &library,
         &thumbnails_dir,
         Path::new(&midi_path),
+        image_path.as_deref().map(Path::new),
+    )
+}
+
+#[tauri::command]
+pub fn set_song_thumbnail_by_id(
+    state: State<AppState>,
+    song_id: String,
+    image_path: Option<String>,
+) -> Result<Option<String>, String> {
+    let thumbnails_dir = state
+        .config_manager
+        .lock()
+        .map_err(|e| e.to_string())?
+        .config_dir
+        .join(THUMBNAILS_DIR_NAME);
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    set_song_thumbnail_for_song_logic(
+        &library,
+        &thumbnails_dir,
+        &song_id,
         image_path.as_deref().map(Path::new),
     )
 }

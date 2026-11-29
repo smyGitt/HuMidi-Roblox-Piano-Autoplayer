@@ -366,6 +366,24 @@ fn song_thumbnails_are_set_read_and_cleared_over_ipc_with_the_frontend_argument_
 }
 
 #[test]
+fn song_thumbnails_by_id_are_registered_and_use_the_frontend_argument_name() {
+    let harness = Harness::new();
+    assert_eq!(
+        harness.invoke("get_song_thumbnails", json!({ "songIds": ["no-such-song"] })).unwrap(),
+        json!({})
+    );
+}
+
+#[test]
+fn setting_a_thumbnail_by_song_id_is_registered_and_rejects_an_unknown_song() {
+    let harness = Harness::new();
+    let error = harness
+        .invoke("set_song_thumbnail_by_id", json!({ "songId": "no-such-song", "imagePath": null }))
+        .unwrap_err();
+    assert!(!is_not_found(&error), "{error}");
+}
+
+#[test]
 fn a_thumbnail_request_for_a_missing_midi_file_is_an_error_over_ipc() {
     let harness = Harness::new();
     let error = harness

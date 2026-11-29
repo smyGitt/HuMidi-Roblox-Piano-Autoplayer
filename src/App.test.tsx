@@ -141,6 +141,7 @@ function answers(overrides: Record<string, () => unknown> = {}) {
     load_app_config: () => ({}),
     [SAVE_DIR_COMMAND]: () => "C:/saves",
     [LIST_SAVES_COMMAND]: () => [SUMMARY],
+    get_song_thumbnails: () => ({}),
     [LOAD_FOR_EDIT_COMMAND]: () => PLAN,
     [PARSE_COMMAND]: () => PARSED,
     [COMPILE_NOTES_COMMAND]: () => TIMELINE,
@@ -156,6 +157,7 @@ function invoked(command: string) {
 
 async function openSavedSong() {
   render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: /, 1 save$/ }));
   fireEvent.click(await screen.findByText("first"));
   return screen.findByRole("button", { name: "Load and Edit" });
 }

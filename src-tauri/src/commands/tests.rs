@@ -4628,6 +4628,58 @@ mod test_song_thumbnail {
     }
 
     #[test]
+    fn test_thumbnails_by_song_id_return_only_songs_that_have_one() {
+        let f = Fixture::new();
+        let with = f.file("a.mid", b"first midi");
+        let without = f.file("b.mid", b"second midi");
+        let image = f.file("cover.png", b"pngbytes");
+        let set = f.set(&with, Some(&image)).unwrap().unwrap();
+        let with_id = f.library.song_for_midi_file(&with).unwrap();
+        let without_id = f.library.song_for_midi_file(&without).unwrap();
+        let ids = vec![with_id.clone(), without_id, "unknown-id".to_string()];
+        let found = song_thumbnails_by_id_logic(&f.library, &ids);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found.get(&with_id), Some(&set));
+    }
+
+    #[test]
+    fn test_thumbnails_by_song_id_skip_a_thumbnail_file_that_is_gone() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        f.set(&midi, Some(&f.file("cover.png", b"pngbytes"))).unwrap();
+        let id = f.library.song_for_midi_file(&midi).unwrap();
+        std::fs::remove_dir_all(f.thumbnails()).unwrap();
+        assert!(song_thumbnails_by_id_logic(&f.library, &[id]).is_empty());
+    }
+
+    #[test]
+    fn test_a_thumbnail_can_be_set_and_cleared_by_song_id() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let id = f.library.song_for_midi_file(&midi).unwrap();
+        let set = set_song_thumbnail_for_song_logic(&f.library, &f.thumbnails(), &id, Some(&f.file("c.png", b"png")))
+            .unwrap()
+            .unwrap();
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), Some(set));
+        assert_eq!(set_song_thumbnail_for_song_logic(&f.library, &f.thumbnails(), &id, None).unwrap(), None);
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), None);
+        assert_eq!(std::fs::read_dir(f.thumbnails()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn test_setting_a_thumbnail_for_an_unknown_song_id_is_an_error() {
+        let f = Fixture::new();
+        let image = f.file("c.png", b"png");
+        assert!(set_song_thumbnail_for_song_logic(&f.library, &f.thumbnails(), "no-such-song", Some(&image)).is_err());
+    }
+
+    #[test]
+    fn test_thumbnails_by_song_id_with_no_ids_is_empty() {
+        let f = Fixture::new();
+        assert!(song_thumbnails_by_id_logic(&f.library, &[]).is_empty());
+    }
+
+    #[test]
     fn test_replacing_with_another_image_type_leaves_one_file() {
         let f = Fixture::new();
         let midi = f.file("a.mid", b"midi");

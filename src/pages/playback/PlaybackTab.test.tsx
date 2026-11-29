@@ -14,9 +14,13 @@ const tauriMocks = vi.hoisted(() => ({
   saveAppConfig: vi.fn(() => Promise.resolve()),
   getSaveDir: vi.fn<() => Promise<string>>(() => Promise.resolve("C:\\saves")),
   listSaves: vi.fn<(dir: string) => Promise<unknown[]>>(() => Promise.resolve([])),
+  getSongThumbnails: vi.fn<(ids: string[]) => Promise<Record<string, string>>>(() => Promise.resolve({})),
+  setSongThumbnailById: vi.fn<(id: string, image: string | null) => Promise<string | null>>(() => Promise.resolve(null)),
   renameSave: vi.fn(),
   deleteSave: vi.fn(),
 }));
+const dialogMocks = vi.hoisted(() => ({ open: vi.fn<() => Promise<unknown>>(() => Promise.resolve(null)), save: vi.fn() }));
+vi.mock("@tauri-apps/plugin-dialog", () => dialogMocks);
 vi.mock("../../lib/tauri", async () => {
   const actual = await vi.importActual<typeof import("../../lib/tauri")>("../../lib/tauri");
   return { ...actual, ...tauriMocks };
@@ -49,6 +53,7 @@ function saveSummary(name: string, songName: string, tempo = 100) {
     path: `C:\\saves\\${name}.json`,
     filename: `${name}.json`,
     song_name: songName,
+    song_id: `id-${songName}`,
     created: "2026-09-24T10:00:00",
     last_accessed: "2026-09-24T10:00:00",
     tempo,
@@ -76,7 +81,14 @@ beforeEach(() => {
   tauriMocks.loadAppConfig.mockReset().mockResolvedValue({});
   tauriMocks.getSaveDir.mockReset().mockResolvedValue("C:\\saves");
   tauriMocks.listSaves.mockReset().mockResolvedValue([]);
+  tauriMocks.getSongThumbnails.mockReset().mockResolvedValue({});
+  tauriMocks.setSongThumbnailById.mockReset().mockResolvedValue(null);
+  dialogMocks.open.mockReset().mockResolvedValue(null);
 });
+
+async function openFolder(songName: string, count: number) {
+  fireEvent.click(await screen.findByRole("button", { name: `${songName}, ${count} ${count === 1 ? "save" : "saves"}` }));
+}
 
 describe("PlaybackTab saved songs list", () => {
   it("loads the saves once on mount and does not refresh again until a save finishes", async () => {
@@ -104,7 +116,77 @@ describe("PlaybackTab saved songs list", () => {
     tauriMocks.listSaves.mockResolvedValue([saveSummary("fresh", "song.mid")]);
     engine.saveCount = 1;
     rerender(tree());
-    expect(await findByText("fresh")).toBeTruthy();
+    expect(await findByText("song.mid")).toBeTruthy();
+  });
+});
+
+describe("PlaybackTab changing a song's image from its folder", () => {
+  async function openEdit() {
+    tauriMocks.listSaves.mockResolvedValue([saveSummary("one", "a.mid")]);
+    render(tree());
+    await openFolder("a.mid", 1);
+    return screen.getByRole("button", { name: "Edit" });
+  }
+
+  it("picks an image, saves it for that song and shows it beside the title", async () => {
+    tauriMocks.setSongThumbnailById.mockResolvedValue("data:image/png;base64,NEW");
+    dialogMocks.open.mockResolvedValue("C:\pics\cover.png");
+    fireEvent.click(await openEdit());
+    await waitFor(() => expect(tauriMocks.setSongThumbnailById).toHaveBeenCalledWith("id-a.mid", "C:\pics\cover.png"));
+    await waitFor(() =>
+      expect(document.querySelector(".folder-view__head img")?.getAttribute("src")).toBe("data:image/png;base64,NEW"),
+    );
+  });
+
+  it("changes nothing when the picker is cancelled", async () => {
+    dialogMocks.open.mockResolvedValue(null);
+    fireEvent.click(await openEdit());
+    await waitFor(() => expect(dialogMocks.open).toHaveBeenCalledTimes(1));
+    expect(tauriMocks.setSongThumbnailById).not.toHaveBeenCalled();
+  });
+
+  it("keeps the old image when saving the new one fails", async () => {
+    tauriMocks.getSongThumbnails.mockResolvedValue({ "id-a.mid": "data:image/png;base64,OLD" });
+    tauriMocks.setSongThumbnailById.mockRejectedValue("too large");
+    dialogMocks.open.mockResolvedValue("C:\pics\big.png");
+    fireEvent.click(await openEdit());
+    await waitFor(() => expect(tauriMocks.setSongThumbnailById).toHaveBeenCalledTimes(1));
+    expect(document.querySelector(".folder-view__head img")?.getAttribute("src")).toBe("data:image/png;base64,OLD");
+  });
+});
+
+describe("PlaybackTab song folders", () => {
+  it("asks for the thumbnails of the songs that have saves, once per song", async () => {
+    tauriMocks.listSaves.mockResolvedValue([
+      saveSummary("one", "a.mid"),
+      saveSummary("two", "a.mid"),
+      saveSummary("three", "b.mid"),
+    ]);
+    render(tree());
+    await waitFor(() => expect(tauriMocks.getSongThumbnails).toHaveBeenCalledWith(["id-a.mid", "id-b.mid"]));
+  });
+
+  it("shows a returned thumbnail on its folder and the placeholder on the others", async () => {
+    tauriMocks.getSongThumbnails.mockResolvedValue({ "id-a.mid": "data:image/png;base64,AAA" });
+    tauriMocks.listSaves.mockResolvedValue([saveSummary("one", "a.mid"), saveSummary("two", "b.mid")]);
+    render(tree());
+    await waitFor(() =>
+      expect(document.querySelector(".folder-tile img")?.getAttribute("src")).toBe("data:image/png;base64,AAA"),
+    );
+    expect(document.querySelectorAll(".folder-tile__placeholder")).toHaveLength(1);
+  });
+
+  it("still shows the folders when the thumbnails cannot be read", async () => {
+    tauriMocks.getSongThumbnails.mockRejectedValue("no library");
+    tauriMocks.listSaves.mockResolvedValue([saveSummary("one", "a.mid")]);
+    render(tree());
+    await waitFor(() => expect(document.querySelectorAll(".folder-tile__placeholder")).toHaveLength(1));
+  });
+
+  it("does not ask for thumbnails when there are no saves", async () => {
+    render(tree());
+    await waitFor(() => expect(tauriMocks.listSaves).toHaveBeenCalledTimes(1));
+    expect(tauriMocks.getSongThumbnails).not.toHaveBeenCalled();
   });
 });
 
@@ -117,9 +199,11 @@ describe("PlaybackTab max visible saves", () => {
       saveSummary("three", "a.mid"),
     ]);
     render(tree());
-    await waitFor(() => expect(document.querySelectorAll(".saved-songs-card .save-card").length).toBe(2));
+    await openFolder("a.mid", 2);
+    expect(document.querySelectorAll(".save-card").length).toBe(2);
     expect(screen.queryByText("three")).toBeNull();
 
+    fireEvent.click(screen.getByTitle("Back to folders"));
     fireEvent.click(screen.getByTitle("All saves"));
     await waitFor(() => expect(document.querySelectorAll(".load-save-dialog__group .btn--item").length).toBe(3));
   });
@@ -127,20 +211,21 @@ describe("PlaybackTab max visible saves", () => {
   it("shows every save when there are fewer than the limit", async () => {
     tauriMocks.listSaves.mockResolvedValue([saveSummary("one", "a.mid"), saveSummary("two", "a.mid")]);
     render(tree());
-    await waitFor(() => expect(document.querySelectorAll(".saved-songs-card .save-card").length).toBe(2));
+    await openFolder("a.mid", 2);
+    expect(document.querySelectorAll(".save-card").length).toBe(2);
   });
 });
 
 describe("PlaybackTab opening the Load Save dialog", () => {
-  it("clicking a save card opens the dialog with that save selected and its details showing", async () => {
+  it("More info opens the dialog with that save selected and its details showing", async () => {
     tauriMocks.listSaves.mockResolvedValue([
       saveSummary("first", "a.mid", 90),
       saveSummary("second", "b.mid", 130),
     ]);
     render(tree());
-    await waitFor(() => expect(document.querySelectorAll(".saved-songs-card .save-card").length).toBe(2));
+    await openFolder("b.mid", 1);
 
-    fireEvent.click(screen.getByText("second"));
+    fireEvent.click(screen.getByRole("button", { name: "More info" }));
 
     await waitFor(() => expect(document.querySelector(".load-save-dialog__details-title")?.textContent).toBe("b.mid"));
     const active = document.querySelector(".load-save-dialog__group .btn--active");
@@ -152,7 +237,7 @@ describe("PlaybackTab opening the Load Save dialog", () => {
   it("the All saves button opens the dialog with nothing selected", async () => {
     tauriMocks.listSaves.mockResolvedValue([saveSummary("first", "a.mid")]);
     render(tree());
-    await waitFor(() => expect(document.querySelectorAll(".saved-songs-card .save-card").length).toBe(1));
+    await screen.findByRole("button", { name: "a.mid, 1 save" });
 
     fireEvent.click(screen.getByTitle("All saves"));
 
@@ -163,13 +248,14 @@ describe("PlaybackTab opening the Load Save dialog", () => {
   it("reopening from All saves after a card click does not keep the earlier selection", async () => {
     tauriMocks.listSaves.mockResolvedValue([saveSummary("first", "a.mid")]);
     render(tree());
-    await waitFor(() => expect(document.querySelectorAll(".saved-songs-card .save-card").length).toBe(1));
+    await openFolder("a.mid", 1);
 
-    fireEvent.click(screen.getByText("first"));
+    fireEvent.click(screen.getByRole("button", { name: "More info" }));
     await waitFor(() => expect(document.querySelector(".load-save-dialog__group .btn--active")).not.toBeNull());
     fireEvent.click(screen.getByText("Cancel"));
     await waitFor(() => expect(document.querySelector(".load-save-dialog")).toBeNull());
 
+    fireEvent.click(screen.getByTitle("Back to folders"));
     fireEvent.click(screen.getByTitle("All saves"));
     await waitFor(() => expect(screen.getByText("Select a save to see its details.")).toBeTruthy());
   });
@@ -201,8 +287,8 @@ describe("PlaybackTab loading a save with and without the global settings option
   async function openSave() {
     tauriMocks.listSaves.mockResolvedValue([saveSummary("first", "a.mid", SAVED_TEMPO)]);
     render(treeWithProbe());
-    await waitFor(() => expect(document.querySelectorAll(".saved-songs-card .save-card").length).toBe(1));
-    fireEvent.click(screen.getByText("first"));
+    await openFolder("a.mid", 1);
+    fireEvent.click(screen.getByRole("button", { name: "More info" }));
     await waitFor(() => expect(document.querySelector(".load-save-dialog__details-title")).not.toBeNull());
   }
 
@@ -244,6 +330,68 @@ describe("PlaybackTab loading a save with and without the global settings option
     await openSave();
     fireEvent.click(screen.getByRole("button", { name: "Load" }));
     await waitFor(() => expect(document.querySelector(".load-save-dialog")).toBeNull());
+  });
+});
+
+describe("PlaybackTab save row actions", () => {
+  const SAVED_TEMPO = 90;
+  const START_TEMPO = 100;
+  const SAVE_PATH = `C:${"\\"}saves${"\\"}first.json`;
+
+  async function expandRow() {
+    tauriMocks.listSaves.mockResolvedValue([saveSummary("first", "a.mid", SAVED_TEMPO)]);
+    render(treeWithProbe());
+    await openFolder("a.mid", 1);
+    fireEvent.click(screen.getByText("first"));
+  }
+
+  beforeEach(() => {
+    engine.resumeSave.mockReset();
+    engine.loadSaveForEditing.mockReset();
+    engine.loadSaveWithCurrentSettings.mockReset();
+    tauriMocks.renameSave.mockReset().mockResolvedValue(undefined);
+    tauriMocks.deleteSave.mockReset().mockResolvedValue(undefined);
+  });
+
+  it("Load resumes the save with its own tempo, without opening the dialog", async () => {
+    await expandRow();
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
+    expect(engine.resumeSave).toHaveBeenCalledWith(SAVE_PATH, "first");
+    await waitFor(() => expect(screen.getByTestId("tempo").textContent).toBe(String(SAVED_TEMPO)));
+    expect(document.querySelector(".load-save-dialog")).toBeNull();
+  });
+
+  it("with the global settings option on, Load keeps the current tempo", async () => {
+    tauriMocks.loadAppConfig.mockResolvedValue({ use_global_settings: true });
+    await expandRow();
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
+    await waitFor(() => expect(engine.loadSaveWithCurrentSettings).toHaveBeenCalledWith(SAVE_PATH, "first"));
+    expect(engine.resumeSave).not.toHaveBeenCalled();
+    expect(screen.getByTestId("tempo").textContent).toBe(String(START_TEMPO));
+  });
+
+  it("Load and Edit opens the save for editing", async () => {
+    await expandRow();
+    fireEvent.click(screen.getByRole("button", { name: "Load and Edit" }));
+    expect(engine.loadSaveForEditing).toHaveBeenCalledWith(SAVE_PATH, "first");
+  });
+
+  it("Rename renames the save file and refreshes the list", async () => {
+    await expandRow();
+    const ask = vi.spyOn(window, "prompt").mockReturnValue("second");
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    ask.mockRestore();
+    await waitFor(() => expect(tauriMocks.renameSave).toHaveBeenCalledWith(SAVE_PATH, "second"));
+    await waitFor(() => expect(tauriMocks.listSaves).toHaveBeenCalledTimes(2));
+  });
+
+  it("Delete removes the save file and refreshes the list", async () => {
+    await expandRow();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    confirm.mockRestore();
+    await waitFor(() => expect(tauriMocks.deleteSave).toHaveBeenCalledWith(SAVE_PATH));
+    await waitFor(() => expect(tauriMocks.listSaves).toHaveBeenCalledTimes(2));
   });
 });
 
