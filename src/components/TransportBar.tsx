@@ -119,21 +119,21 @@ export function TransportBar({
         </div>
 
         <div className="transport-bar__controls">
-        <Button variant="icon" subtle size="lg" className="transport-bar__skip" onClick={onSeekStart} disabled={!playEnabled} title="To start">
+        <Button variant="icon" subtle glow size="md" onClick={onSeekStart} disabled={!playEnabled} title="To start">
           <SkipBackIcon weight="fill" />
         </Button>
         <Button
-          variant="icon" subtle size="lg"
+          variant="icon" subtle glow size="lg"
           onClick={onPlayPause}
           disabled={!playEnabled}
           title={isPlaying ? "Pause" : "Play"}
         >
           {isPlaying ? <PauseIcon weight="fill" /> : <PlayIcon weight="fill" />}
         </Button>
-        <Button variant="icon" subtle size="lg" onClick={onStop} disabled={status === "unloaded"} title="Stop">
+        <Button variant="icon" subtle glow size="lg" onClick={onStop} disabled={status === "unloaded"} title="Stop">
           <StopIcon weight="fill" />
         </Button>
-        <Button variant="icon" subtle size="lg" className="transport-bar__skip" onClick={onSeekEnd} disabled={!playEnabled} title="To end">
+        <Button variant="icon" subtle glow size="md" onClick={onSeekEnd} disabled={!playEnabled} title="To end">
           <SkipForwardIcon weight="fill" />
         </Button>
         </div>

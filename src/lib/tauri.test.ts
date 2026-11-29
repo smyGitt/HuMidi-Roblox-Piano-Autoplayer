@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { forwardKey, fromBackendConfig, loadSaveForEdit, readImageDataUrl, startPlayback, toBackendConfig, writeTextFile, type SaveEditPlan } from "./tauri";
+import { checkSaveName, forwardKey, getSongThumbnail, setSongThumbnail, fromBackendConfig, loadSaveForEdit, readImageDataUrl, savePlayback, startPlayback, toBackendConfig, writeTextFile, type SaveEditPlan } from "./tauri";
 import { DEFAULT_CONFIG, type PlaybackConfig } from "../pages/playback/types";
 
 const coreMocks = vi.hoisted(() => ({
@@ -208,6 +208,25 @@ describe("loadSaveForEdit", () => {
   });
 });
 
+describe("savePlayback and checkSaveName overwrite flag", () => {
+  it("savePlayback sends the overwrite flag with the save name", async () => {
+    await savePlayback(DEFAULT_CONFIG, "a.mid", [[0, "Right Hand"]], "a.mid", "taken", true);
+    const [command, args] = coreMocks.invoke.mock.calls[0];
+    expect(command).toBe("save_playback");
+    expect(args).toMatchObject({ saveName: "taken", overwrite: true, originalFilename: "a.mid" });
+  });
+
+  it("savePlayback sends overwrite false when it is off", async () => {
+    await savePlayback(DEFAULT_CONFIG, "a.mid", [], "a.mid", "x", false);
+    expect(coreMocks.invoke.mock.calls[0][1]).toMatchObject({ overwrite: false });
+  });
+
+  it("checkSaveName sends the name and the overwrite flag", async () => {
+    await checkSaveName("taken", true);
+    expect(coreMocks.invoke).toHaveBeenCalledWith("check_save_name", { name: "taken", overwrite: true });
+  });
+});
+
 describe("writeTextFile", () => {
   it("asks the backend to write the text to the path", async () => {
     await writeTextFile("/home/me/sheet.txt", "t y u");
@@ -221,5 +240,30 @@ describe("readImageDataUrl", () => {
     const url = await readImageDataUrl("C:/pics/a.png");
     expect(coreMocks.invoke).toHaveBeenCalledWith("read_image_data_url", { path: "C:/pics/a.png" });
     expect(url).toBe("data:image/png;base64,AAEC");
+  });
+});
+
+describe("song thumbnails", () => {
+  it("getSongThumbnail asks for the thumbnail of the MIDI file and returns the data URL", async () => {
+    coreMocks.invoke.mockResolvedValueOnce("data:image/png;base64,AAEC");
+    expect(await getSongThumbnail("C:/m/a.mid")).toBe("data:image/png;base64,AAEC");
+    expect(coreMocks.invoke).toHaveBeenCalledWith("get_song_thumbnail", { midiPath: "C:/m/a.mid" });
+  });
+
+  it("getSongThumbnail returns null when the song has none", async () => {
+    coreMocks.invoke.mockResolvedValueOnce(null);
+    expect(await getSongThumbnail("C:/m/a.mid")).toBeNull();
+  });
+
+  it("setSongThumbnail sends the MIDI file and the image path", async () => {
+    coreMocks.invoke.mockResolvedValueOnce("data:image/png;base64,AAEC");
+    expect(await setSongThumbnail("C:/m/a.mid", "C:/p/a.png")).toBe("data:image/png;base64,AAEC");
+    expect(coreMocks.invoke).toHaveBeenCalledWith("set_song_thumbnail", { midiPath: "C:/m/a.mid", imagePath: "C:/p/a.png" });
+  });
+
+  it("setSongThumbnail with null asks the backend to clear it", async () => {
+    coreMocks.invoke.mockResolvedValueOnce(null);
+    expect(await setSongThumbnail("C:/m/a.mid", null)).toBeNull();
+    expect(coreMocks.invoke).toHaveBeenCalledWith("set_song_thumbnail", { midiPath: "C:/m/a.mid", imagePath: null });
   });
 });

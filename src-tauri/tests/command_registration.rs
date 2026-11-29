@@ -42,6 +42,10 @@ impl Harness {
         }
     }
 
+    fn dir(&self) -> &std::path::Path {
+        self._dir.path()
+    }
+
     fn invoke(&self, cmd: &str, body: Value) -> Result<Value, Value> {
         let request = InvokeRequest {
             cmd: cmd.to_string(),
@@ -256,5 +260,116 @@ fn read_image_data_url_is_registered_and_returns_a_data_url_for_the_path_the_fro
 fn read_image_data_url_refuses_a_request_missing_its_path_without_calling_it_unknown() {
     let harness = Harness::new();
     let error = harness.invoke("read_image_data_url", json!({})).unwrap_err();
+    assert!(!is_not_found(&error), "{error}");
+}
+
+fn put_existing_save(harness: &Harness, name: &str) {
+    let saves = harness._dir.path().join("saves");
+    std::fs::create_dir_all(&saves).unwrap();
+    std::fs::write(saves.join(format!("{name}.json")), "x").unwrap();
+}
+
+#[test]
+fn check_save_name_refuses_a_taken_name_when_overwriting_is_off() {
+    let harness = Harness::new();
+    put_existing_save(&harness, "taken");
+    let error = harness
+        .invoke("check_save_name", json!({ "name": "taken", "overwrite": false }))
+        .unwrap_err();
+    assert!(error.to_string().contains("already exists"), "{error}");
+}
+
+#[test]
+fn check_save_name_accepts_a_taken_name_when_overwriting_is_on() {
+    let harness = Harness::new();
+    put_existing_save(&harness, "taken");
+    let cleaned = harness
+        .invoke("check_save_name", json!({ "name": " taken ", "overwrite": true }))
+        .unwrap();
+    assert_eq!(cleaned, json!("taken"));
+}
+
+#[test]
+fn check_save_name_refuses_a_request_without_the_overwrite_flag_without_calling_it_unknown() {
+    let harness = Harness::new();
+    let error = harness.invoke("check_save_name", json!({ "name": "x" })).unwrap_err();
+    assert!(!is_not_found(&error), "{error}");
+}
+
+#[test]
+fn saves_keep_one_save_id_through_list_rename_and_delete_over_ipc() {
+    let harness = Harness::new();
+    let saves = harness.dir().join("saves");
+    std::fs::create_dir_all(&saves).unwrap();
+    let midi = harness.dir().join("song.mid");
+    std::fs::write(&midi, b"midi bytes").unwrap();
+    let save = json!({
+        "metadata": {
+            "creation_timestamp": "2026-01-01T00:00:00+00:00",
+            "last_accessed": "2026-01-01T00:00:00+00:00",
+            "source_midi_filename": "song.mid",
+            "track_details": [],
+            "compiled_pedal_count": 0,
+            "playback_settings": { "midi_file": midi.to_string_lossy() },
+        },
+        "compiled_events": [{"time": 0.0, "priority": 0, "action": "press", "key_char": "a"}],
+    });
+    let path = saves.join("before.json");
+    std::fs::write(&path, save.to_string()).unwrap();
+    let dir = saves.to_string_lossy().to_string();
+
+    let listed = harness.invoke("list_saves", json!({ "dir": dir })).unwrap();
+    let save_id = listed[0]["save_id"].as_str().unwrap().to_string();
+    let song_id = listed[0]["song_id"].as_str().unwrap().to_string();
+    assert_eq!(save_id.len(), 36);
+    assert_eq!(song_id.len(), 36);
+
+    let renamed = harness
+        .invoke("rename_save", json!({ "filepath": path.to_string_lossy(), "newName": "after" }))
+        .unwrap();
+    let listed = harness.invoke("list_saves", json!({ "dir": dir })).unwrap();
+    assert_eq!(listed[0]["save_id"], save_id);
+    assert_eq!(listed[0]["filename"], "after.json");
+
+    harness
+        .invoke("delete_save", json!({ "filepath": renamed }))
+        .unwrap();
+    assert_eq!(harness.invoke("list_saves", json!({ "dir": dir })).unwrap(), json!([]));
+}
+
+#[test]
+fn song_thumbnails_are_set_read_and_cleared_over_ipc_with_the_frontend_argument_names() {
+    let harness = Harness::new();
+    let midi = harness.dir().join("song.mid");
+    std::fs::write(&midi, b"midi bytes").unwrap();
+    let image = harness.dir().join("cover.png");
+    std::fs::write(&image, b"png bytes").unwrap();
+    let midi_path = midi.to_string_lossy().to_string();
+
+    assert_eq!(harness.invoke("get_song_thumbnail", json!({ "midiPath": midi_path })).unwrap(), Value::Null);
+
+    let set = harness
+        .invoke(
+            "set_song_thumbnail",
+            json!({ "midiPath": midi_path, "imagePath": image.to_string_lossy() }),
+        )
+        .unwrap();
+    assert!(set.as_str().unwrap().starts_with("data:image/png;base64,"));
+    assert_eq!(harness.invoke("get_song_thumbnail", json!({ "midiPath": midi_path })).unwrap(), set);
+    assert!(harness.dir().join("thumbnails").exists());
+
+    let cleared = harness
+        .invoke("set_song_thumbnail", json!({ "midiPath": midi_path, "imagePath": null }))
+        .unwrap();
+    assert_eq!(cleared, Value::Null);
+    assert_eq!(harness.invoke("get_song_thumbnail", json!({ "midiPath": midi_path })).unwrap(), Value::Null);
+}
+
+#[test]
+fn a_thumbnail_request_for_a_missing_midi_file_is_an_error_over_ipc() {
+    let harness = Harness::new();
+    let error = harness
+        .invoke("get_song_thumbnail", json!({ "midiPath": harness.dir().join("none.mid").to_string_lossy() }))
+        .unwrap_err();
     assert!(!is_not_found(&error), "{error}");
 }

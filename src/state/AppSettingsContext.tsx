@@ -16,6 +16,8 @@ interface AppSettings {
   switchToVisualizerOnPlay: boolean;
   maxVisibleSaves: number;
   linuxKeyboardHotkeys: boolean;
+  allowOverwriteSaves: boolean;
+  useGlobalSettings: boolean;
 }
 
 interface AppSettingsContextValue extends AppSettings {
@@ -31,6 +33,8 @@ interface AppSettingsContextValue extends AppSettings {
   setSwitchToVisualizerOnPlay: (v: boolean) => void;
   setMaxVisibleSaves: (v: number) => void;
   setLinuxKeyboardHotkeys: (v: boolean) => void;
+  setAllowOverwriteSaves: (v: boolean) => void;
+  setUseGlobalSettings: (v: boolean) => void;
   showUpdatePrompt: boolean;
   resolveUpdatePrompt: (v: boolean) => void;
   updateAvailable: { tag: string; url: string; currentVersion: string } | null;
@@ -64,6 +68,8 @@ const DEFAULTS: AppSettings = {
   switchToVisualizerOnPlay: true,
   maxVisibleSaves: DEFAULT_MAX_VISIBLE_SAVES,
   linuxKeyboardHotkeys: true,
+  allowOverwriteSaves: false,
+  useGlobalSettings: false,
 };
 
 const AppSettingsContext = createContext<AppSettingsContextValue | null>(null);
@@ -84,6 +90,8 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
   const [switchToVisualizerOnPlay, setSwitchToVisualizerOnPlayState] = useState(DEFAULTS.switchToVisualizerOnPlay);
   const [maxVisibleSaves, setMaxVisibleSavesState] = useState(DEFAULTS.maxVisibleSaves);
   const [linuxKeyboardHotkeys, setLinuxKeyboardHotkeysState] = useState(DEFAULTS.linuxKeyboardHotkeys);
+  const [allowOverwriteSaves, setAllowOverwriteSavesState] = useState(DEFAULTS.allowOverwriteSaves);
+  const [useGlobalSettings, setUseGlobalSettingsState] = useState(DEFAULTS.useGlobalSettings);
   const [showUpdatePrompt, setShowUpdatePrompt] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState<{ tag: string; url: string; currentVersion: string } | null>(
     null,
@@ -122,6 +130,8 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
         }
         if (typeof cfg.max_visible_saves === "number") setMaxVisibleSavesState(clampVisibleSaves(cfg.max_visible_saves));
         if (typeof cfg.linux_keyboard_hotkeys === "boolean") setLinuxKeyboardHotkeysState(cfg.linux_keyboard_hotkeys);
+        if (typeof cfg.allow_overwrite_saves === "boolean") setAllowOverwriteSavesState(cfg.allow_overwrite_saves);
+        if (typeof cfg.use_global_settings === "boolean") setUseGlobalSettingsState(cfg.use_global_settings);
         if (typeof cfg.auto_check_updates === "boolean") {
           setAutoCheckUpdatesState(cfg.auto_check_updates);
         } else {
@@ -194,6 +204,16 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     if (isTauri()) void saveAppConfig({ linux_keyboard_hotkeys: v });
   }
 
+  function setAllowOverwriteSaves(v: boolean) {
+    setAllowOverwriteSavesState(v);
+    if (isTauri()) void saveAppConfig({ allow_overwrite_saves: v });
+  }
+
+  function setUseGlobalSettings(v: boolean) {
+    setUseGlobalSettingsState(v);
+    if (isTauri()) void saveAppConfig({ use_global_settings: v });
+  }
+
   function resolveUpdatePrompt(v: boolean) {
     setShowUpdatePrompt(false);
     setAutoCheckUpdates(v);
@@ -217,6 +237,8 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
       switchToVisualizerOnPlay,
       maxVisibleSaves,
       linuxKeyboardHotkeys,
+      allowOverwriteSaves,
+      useGlobalSettings,
       setAlwaysOnTop,
       setOpacity,
       setShowTimeline,
@@ -229,6 +251,8 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
       setSwitchToVisualizerOnPlay,
       setMaxVisibleSaves,
       setLinuxKeyboardHotkeys,
+      setAllowOverwriteSaves,
+      setUseGlobalSettings,
       showUpdatePrompt,
       resolveUpdatePrompt,
       updateAvailable,
@@ -247,6 +271,8 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
       switchToVisualizerOnPlay,
       maxVisibleSaves,
       linuxKeyboardHotkeys,
+      allowOverwriteSaves,
+      useGlobalSettings,
       showUpdatePrompt,
       updateAvailable,
     ],

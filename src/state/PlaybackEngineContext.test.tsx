@@ -849,14 +849,14 @@ describe("PlaybackEngineContext (Tauri mode, isTauri() = true)", () => {
     });
   });
 
-  it("save without a name uses the file name plus a timestamp suffix as the default", async () => {
+  it("save without a name uses just the file name as the default", async () => {
     tauriMocks.savePlayback.mockResolvedValue("/saves/out.json");
     const { result } = renderEngine();
     await act(async () => result.current.engine.loadFile("/real/song.mid", "song.mid"));
     await act(async () => {
       await result.current.engine.save();
     });
-    expect(tauriMocks.savePlayback.mock.calls[0][4]).toMatch(/^song_\d{8}_\d{6}$/);
+    expect(tauriMocks.savePlayback.mock.calls[0][4]).toBe("song");
   });
 
   it("saveCount goes up by one after each successful save and not after a failed one", async () => {
@@ -1784,5 +1784,241 @@ describe("PlaybackEngineContext playback start failures (Tauri mode)", () => {
     const { result } = renderEngine();
     await act(async () => result.current.engine.playTranslatedSheet("~~~", 120));
     expect(result.current.engine.playbackError).toBeNull();
+  });
+});
+
+describe("PlaybackEngineContext save overwrite flag", () => {
+  beforeEach(() => {
+    tauriMocks.isTauri.mockReturnValue(true);
+    tauriMocks.parseMidiStructure.mockResolvedValue({ tracks: [], initial_bpm: 120 });
+    tauriMocks.savePlayback.mockResolvedValue("/saves/x.json");
+  });
+
+  it("save sends overwrite false unless asked", async () => {
+    const { result } = renderEngine();
+    await act(async () => result.current.engine.loadFile("/real/song.mid", "song.mid"));
+    await act(async () => {
+      await result.current.engine.save("name");
+    });
+    expect(tauriMocks.savePlayback.mock.calls[0][5]).toBe(false);
+  });
+
+  it("save sends overwrite true when asked", async () => {
+    const { result } = renderEngine();
+    await act(async () => result.current.engine.loadFile("/real/song.mid", "song.mid"));
+    await act(async () => {
+      await result.current.engine.save("name", true);
+    });
+    expect(tauriMocks.savePlayback.mock.calls[0][5]).toBe(true);
+  });
+});
+
+describe("PlaybackEngineContext Load with the current settings (Tauri mode)", () => {
+  const SAVE_PATH = "/saves/song.json";
+  const MIDI = "/music/song.mid";
+  const SAVED_CURVE = [{ time: 0, value: 0.6 }];
+  const CURRENT_TEMPO = 150;
+  const CURRENT_TRANSPOSE = 5;
+  const SAVED_TEMPO = 80;
+  const SAVED_ARTICULATION = 90;
+  const parsed = {
+    tracks: [
+      { index: 1, name: "Piano", note_count: 12, instrument_name: "Piano", is_drum: false },
+      { index: 2, name: "Bass", note_count: 7, instrument_name: "Piano", is_drum: false },
+    ],
+    initial_bpm: 120,
+  };
+  const timeline = {
+    final_notes: [],
+    played_notes: [],
+    total_dur: 10,
+    tempo_events: [[0, 500_000]],
+    time_signatures: [],
+    measure_boundaries: [[0, 2]],
+  };
+  const pedal = { pedal_intervals: [[0, 1]], curve_on: SAVED_CURVE, curve_off: SAVED_CURVE, confidence: [], confidence_fps: 10 };
+  const resumed = {
+    ...NO_SAVED_CURVES,
+    pedal_intervals: [],
+    final_notes: [],
+    played_notes: [],
+    total_dur: 1,
+    tempo_events: [],
+    time_signatures: [],
+    measure_boundaries: [],
+    track_count: 1,
+    pedal_count: 0,
+  };
+
+  function plan(patch: Partial<SaveEditPlan> = {}): SaveEditPlan {
+    const saved = {
+      ...DEFAULT_CONFIG,
+      tempo: SAVED_TEMPO,
+      articulation: SAVED_ARTICULATION,
+      vary_articulation: true,
+      pedal_curve_on: SAVED_CURVE,
+      pedal_curve_off: SAVED_CURVE,
+    };
+    return {
+      midi_file: MIDI,
+      settings: toBackendConfig(saved, MIDI),
+      tracks: [
+        { index: 1, role: "Right Hand", name: "Piano", note_count: 12 },
+        { index: 2, role: "Left Hand", name: "Bass", note_count: 7 },
+      ],
+      legacy_pedal_thresholds: false,
+      ...patch,
+    };
+  }
+
+  beforeEach(() => {
+    tauriMocks.isTauri.mockReturnValue(true);
+    tauriMocks.loadSaveForEdit.mockReset().mockResolvedValue(plan());
+    tauriMocks.parseMidiStructure.mockResolvedValue(parsed);
+    tauriMocks.compileNotes.mockResolvedValue(timeline);
+    tauriMocks.compilePedal.mockResolvedValue(pedal);
+    tauriMocks.resumeFromSave.mockResolvedValue(resumed);
+    tauriMocks.stopPlayback.mockResolvedValue(undefined);
+  });
+
+  async function loadWithCurrent(result: ReturnType<typeof renderEngine>["result"]) {
+    act(() => result.current.playbackConfig.updateConfig({ tempo: CURRENT_TEMPO, transpose: CURRENT_TRANSPOSE }));
+    await act(async () => result.current.engine.loadSaveWithCurrentSettings(SAVE_PATH, "song"));
+  }
+
+  it("opens the MIDI file and track selection the save names", async () => {
+    const { result } = renderEngine();
+    await loadWithCurrent(result);
+    expect(tauriMocks.loadSaveForEdit).toHaveBeenCalledWith(SAVE_PATH);
+    expect(result.current.engine.fileName).toBe("song.mid");
+    expect(result.current.engine.midiFilePath).toBe(MIDI);
+    const [, midiFile, selectedTracksInfo] = tauriMocks.compileNotes.mock.calls[0];
+    expect(midiFile).toBe(MIDI);
+    expect(selectedTracksInfo).toEqual([
+      [1, "Right Hand"],
+      [2, "Left Hand"],
+    ]);
+    expect(result.current.engine.hasCompiledNotes).toBe(true);
+    expect(result.current.engine.hasCompiledPedal).toBe(true);
+  });
+
+  it("compiles with the settings in use now, not the ones recorded in the save", async () => {
+    const { result } = renderEngine();
+    await loadWithCurrent(result);
+    const [config] = tauriMocks.compileNotes.mock.calls[0];
+    expect(config.tempo).toBe(CURRENT_TEMPO);
+    expect(config.transpose).toBe(CURRENT_TRANSPOSE);
+    expect(config.vary_articulation).toBe(false);
+    expect(config.articulation).not.toBe(SAVED_ARTICULATION);
+    expect(result.current.playbackConfig.config.tempo).toBe(CURRENT_TEMPO);
+    expect(result.current.playbackConfig.config.vary_articulation).toBe(false);
+  });
+
+  it("generates the pedal fresh instead of reusing the saved curves", async () => {
+    const { result } = renderEngine();
+    await loadWithCurrent(result);
+    const [config] = tauriMocks.compilePedal.mock.calls[0];
+    expect(config.pedal_curve_on).toEqual([]);
+    expect(config.pedal_curve_off).toEqual([]);
+    expect(config.tempo).toBe(CURRENT_TEMPO);
+  });
+
+  it("does not raise the older save notice and leaves nothing waiting to be applied", async () => {
+    tauriMocks.loadSaveForEdit.mockResolvedValue(plan({ legacy_pedal_thresholds: true }));
+    const { result } = renderEngine();
+    await loadWithCurrent(result);
+    expect(result.current.engine.legacyThresholdNotice).toBe(false);
+    expect(result.current.engine.configDirty).toBe(false);
+  });
+
+  it("plays the save as it was saved when the save cannot be reopened, without an error window", async () => {
+    tauriMocks.loadSaveForEdit.mockRejectedValue("The MIDI file for this save was not found.");
+    const { result } = renderEngine();
+    await loadWithCurrent(result);
+    expect(tauriMocks.resumeFromSave).toHaveBeenCalledWith(SAVE_PATH);
+    expect(tauriMocks.compileNotes).not.toHaveBeenCalled();
+    expect(result.current.engine.loadError).toBeNull();
+    expect(result.current.engine.hasCompiledNotes).toBe(true);
+    expect(result.current.log.entries.some((e) => e.line.includes("The MIDI file for this save was not found."))).toBe(true);
+  });
+
+  it("plays the save as it was saved when its MIDI file cannot be read", async () => {
+    tauriMocks.parseMidiStructure.mockRejectedValue("bad file");
+    const { result } = renderEngine();
+    await loadWithCurrent(result);
+    expect(tauriMocks.resumeFromSave).toHaveBeenCalledWith(SAVE_PATH);
+    expect(result.current.engine.loadError).toBeNull();
+    expect(result.current.log.entries.some((e) => e.line.includes("bad file"))).toBe(true);
+  });
+
+  it("stops a song that is playing before it loads the save", async () => {
+    const { result } = renderEngine();
+    await waitFor(() => expect(eventHandlers.has("playback_started")).toBe(true));
+    await act(async () => {
+      eventHandlers.get("playback_started")?.(null);
+    });
+    await loadWithCurrent(result);
+    expect(tauriMocks.stopPlayback).toHaveBeenCalledTimes(1);
+    expect(tauriMocks.stopPlayback.mock.invocationCallOrder[0]).toBeLessThan(
+      tauriMocks.loadSaveForEdit.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("does not stop anything when nothing is playing", async () => {
+    const { result } = renderEngine();
+    await loadWithCurrent(result);
+    expect(tauriMocks.stopPlayback).not.toHaveBeenCalled();
+  });
+
+  it("drops the load, without falling back, when the song is cleared while the MIDI is being read", async () => {
+    let finish!: (value: typeof parsed) => void;
+    tauriMocks.parseMidiStructure.mockReturnValue(new Promise<typeof parsed>((resolve) => (finish = resolve)));
+    const { result } = renderEngine();
+    let running!: Promise<void>;
+    act(() => {
+      running = result.current.engine.loadSaveWithCurrentSettings(SAVE_PATH, "song");
+    });
+    await waitFor(() => expect(tauriMocks.parseMidiStructure).toHaveBeenCalled());
+    await act(async () => result.current.engine.clearSong());
+    await act(async () => {
+      finish(parsed);
+      await running;
+    });
+    expect(tauriMocks.compileNotes).not.toHaveBeenCalled();
+    expect(tauriMocks.resumeFromSave).not.toHaveBeenCalled();
+    expect(result.current.engine.fileName).toBe("");
+  });
+
+  it("does not fall back when a MIDI read failure arrives after the song was cleared", async () => {
+    let fail!: (reason: string) => void;
+    tauriMocks.parseMidiStructure.mockReturnValue(new Promise<typeof parsed>((_, reject) => (fail = reject)));
+    const { result } = renderEngine();
+    let running!: Promise<void>;
+    act(() => {
+      running = result.current.engine.loadSaveWithCurrentSettings(SAVE_PATH, "song");
+    });
+    await waitFor(() => expect(tauriMocks.parseMidiStructure).toHaveBeenCalled());
+    await act(async () => result.current.engine.clearSong());
+    await act(async () => {
+      fail("bad file");
+      await running;
+    });
+    expect(tauriMocks.resumeFromSave).not.toHaveBeenCalled();
+  });
+
+  it("does not generate the pedal when the notes fail to compile", async () => {
+    tauriMocks.compileNotes.mockRejectedValue(new Error("boom"));
+    const { result } = renderEngine();
+    await loadWithCurrent(result);
+    expect(tauriMocks.compilePedal).not.toHaveBeenCalled();
+  });
+
+  it("is unavailable outside the desktop app", async () => {
+    tauriMocks.isTauri.mockReturnValue(false);
+    const { result } = renderEngine();
+    await act(async () => result.current.engine.loadSaveWithCurrentSettings(SAVE_PATH, "song"));
+    expect(tauriMocks.loadSaveForEdit).not.toHaveBeenCalled();
+    expect(tauriMocks.resumeFromSave).not.toHaveBeenCalled();
+    expect(result.current.log.entries.some((e) => e.line.toLowerCase().includes("unavailable"))).toBe(true);
   });
 });

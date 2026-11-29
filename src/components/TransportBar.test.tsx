@@ -63,13 +63,16 @@ describe("TransportBar icons", () => {
   });
 });
 
-describe("TransportBar skip buttons", () => {
-  it("mark only the skip buttons so they can be drawn smaller", () => {
+describe("TransportBar button sizes", () => {
+  it("draws the skip buttons smaller through the md size and Play and Stop at the lg size, with no bespoke class", () => {
     renderBar(false);
-    expect(screen.getByTitle("To start").className).toContain("transport-bar__skip");
-    expect(screen.getByTitle("To end").className).toContain("transport-bar__skip");
-    expect(screen.getByTitle("Play").className).not.toContain("transport-bar__skip");
-    expect(screen.getByTitle("Stop").className).not.toContain("transport-bar__skip");
+    for (const title of ["To start", "To end"]) {
+      expect(screen.getByTitle(title).className).toContain("btn--md");
+      expect(screen.getByTitle(title).className).not.toContain("transport-bar__skip");
+    }
+    for (const title of ["Play", "Stop"]) {
+      expect(screen.getByTitle(title).className).toContain("btn--lg");
+    }
   });
 });
 
@@ -201,5 +204,19 @@ describe("TransportBar image", () => {
     renderWithImage("data:image/png;base64,AAAA");
     expect(imageVar("--image-x")).toBe("0px");
     expect(imageVar("--image-y")).toBe("0px");
+  });
+});
+
+describe("TransportBar glow preset", () => {
+  it("gives the four media buttons the glow preset and not the collapse toggle", () => {
+    renderBar(false);
+    for (const title of ["To start", "Play", "Stop", "To end"]) {
+      expect(screen.getByTitle(title).className).toContain("btn--glow");
+    }
+  });
+
+  it("keeps the glow on the pause button while playing", () => {
+    renderBar(true);
+    expect(screen.getByTitle("Pause").className).toContain("btn--glow");
   });
 });

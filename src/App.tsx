@@ -4,9 +4,11 @@ import { AppSettingsProvider, useAppSettings } from "./state/AppSettingsContext"
 import { PlaybackConfigProvider, usePlaybackConfig } from "./state/PlaybackConfigContext";
 import { LogProvider, useLog } from "./state/LogContext";
 import { PlaybackEngineProvider, usePlaybackEngine } from "./state/PlaybackEngineContext";
+import { SongImageProvider, useSongImage } from "./state/SongImageContext";
 import { Sidebar } from "./components/Sidebar";
 import { TransportBar } from "./components/TransportBar";
 import { FileHeader } from "./components/FileHeader";
+import { HeaderGlass } from "./components/HeaderGlass";
 import { TrackSelectionDialog, type HandRole } from "./dialogs/TrackSelectionDialog";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
 import { PlaybackTab } from "./pages/playback/PlaybackTab";
@@ -60,6 +62,7 @@ function AppShell() {
     dismissUpdateAvailable,
   } = useAppSettings();
   const engine = usePlaybackEngine();
+  const songImage = useSongImage();
   const { config } = usePlaybackConfig();
 
   useEffect(() => {
@@ -116,7 +119,8 @@ function AppShell() {
             onNavigate={setActivePage}
             visualizerDisabled={!showTimeline && !showPiano}
           />
-          <div className="app-page-area">
+          <div className={`app-page-area glass-host${songImage.image ? " glass-host--cover" : ""}`}>
+            <HeaderGlass />
             <FileHeader />
             <div className="app-page-content">
               {activePage === "playback" ? (
@@ -139,7 +143,12 @@ function AppShell() {
         </div>
       )}
 
-      {isCollapsed && <FileHeader />}
+      {isCollapsed && (
+        <div className={`glass-host${songImage.image ? " glass-host--cover" : ""}`}>
+          <HeaderGlass />
+          <FileHeader />
+        </div>
+      )}
 
       <TransportBar
         isPlaying={engine.isPlaying && !engine.isPaused}
@@ -207,7 +216,9 @@ function App() {
         <AppSettingsProvider>
           <PlaybackConfigProvider>
             <PlaybackEngineProvider>
-              <AppShell />
+              <SongImageProvider>
+                <AppShell />
+              </SongImageProvider>
             </PlaybackEngineProvider>
           </PlaybackConfigProvider>
         </AppSettingsProvider>

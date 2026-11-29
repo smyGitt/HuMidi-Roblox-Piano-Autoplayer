@@ -44,6 +44,10 @@ const PEDAL_PROMPT_DESCRIPTION =
   "Minimum number of embedded MIDI sustain-pedal events before prompting whether to use them directly instead of generating new pedal events.";
 const RESET_DESCRIPTION =
   "Restore all playback and humanization settings to their defaults. Pedal AI thresholds have their own Reset button on the Playback tab and are not affected here.";
+const OVERWRITE_SAVES_DESCRIPTION =
+  "Saving under a name that already exists replaces that save instead of showing an error.";
+const GLOBAL_SETTINGS_DESCRIPTION =
+  "Load opens a save with the settings you are using now, instead of the settings stored in the save. Load and Edit still uses the save's own settings.";
 const REDACT_PATHS_DESCRIPTION = "Collapses absolute file paths in the Debug log to just their filename.";
 
 const NAV_ITEMS = ["Display", "Files", "Hotkey", "System", "Privacy"] as const;
@@ -387,6 +391,24 @@ function SystemPage() {
           {checkResult?.status === "no_update" && <span>Up to date.</span>}
           {checkResult?.status === "indeterminate" && <span>Couldn't check for updates.</span>}
           <Platforms id="checkNow" />
+        </div>
+      </Card>
+      <Card title="Saves">
+        <div className="control-row">
+          <ToggleSwitch
+            checked={settings.allowOverwriteSaves}
+            onChange={settings.setAllowOverwriteSaves}
+            label="Allow overwriting saves"
+          />
+          <InfoTip text={OVERWRITE_SAVES_DESCRIPTION} />
+        </div>
+        <div className="control-row">
+          <ToggleSwitch
+            checked={settings.useGlobalSettings}
+            onChange={settings.setUseGlobalSettings}
+            label="Use global settings when loading saves"
+          />
+          <InfoTip text={GLOBAL_SETTINGS_DESCRIPTION} />
         </div>
       </Card>
       <Card title="MIDI Import">

@@ -4,6 +4,8 @@ import { AppSettingsProvider } from "../../state/AppSettingsContext";
 import { PlaybackConfigProvider } from "../../state/PlaybackConfigContext";
 import { LogProvider } from "../../state/LogContext";
 import { PlaybackTab } from "./PlaybackTab";
+import { usePlaybackConfig } from "../../state/PlaybackConfigContext";
+import { presetSettings } from "./humanizePresets";
 
 const tauriMocks = vi.hoisted(() => ({
   isTauri: vi.fn(() => true),
@@ -35,6 +37,8 @@ const engine = vi.hoisted(() => ({
   defaultAiCurves: null,
   generatePedal: vi.fn(),
   resumeSave: vi.fn(),
+  loadSaveForEditing: vi.fn(),
+  loadSaveWithCurrentSettings: vi.fn(),
   loadFile: vi.fn(),
   openFileBrowser: vi.fn(),
 }));
@@ -168,6 +172,78 @@ describe("PlaybackTab opening the Load Save dialog", () => {
 
     fireEvent.click(screen.getByTitle("All saves"));
     await waitFor(() => expect(screen.getByText("Select a save to see its details.")).toBeTruthy());
+  });
+});
+
+function TempoProbe() {
+  const { config } = usePlaybackConfig();
+  return <span data-testid="tempo">{config.tempo}</span>;
+}
+
+function treeWithProbe() {
+  return (
+    <LogProvider>
+      <AppSettingsProvider>
+        <PlaybackConfigProvider>
+          <TempoProbe />
+          <PlaybackTab onEditTrackSelection={() => {}} />
+        </PlaybackConfigProvider>
+      </AppSettingsProvider>
+    </LogProvider>
+  );
+}
+
+describe("PlaybackTab loading a save with and without the global settings option", () => {
+  const SAVED_TEMPO = 90;
+  const START_TEMPO = 100;
+  const SAVE_PATH = `C:${"\\"}saves${"\\"}first.json`;
+
+  async function openSave() {
+    tauriMocks.listSaves.mockResolvedValue([saveSummary("first", "a.mid", SAVED_TEMPO)]);
+    render(treeWithProbe());
+    await waitFor(() => expect(document.querySelectorAll(".saved-songs-card .save-card").length).toBe(1));
+    fireEvent.click(screen.getByText("first"));
+    await waitFor(() => expect(document.querySelector(".load-save-dialog__details-title")).not.toBeNull());
+  }
+
+  beforeEach(() => {
+    engine.resumeSave.mockReset();
+    engine.loadSaveForEditing.mockReset();
+    engine.loadSaveWithCurrentSettings.mockReset();
+  });
+
+  it("with the option off, Load plays the save as saved and takes its tempo", async () => {
+    await openSave();
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
+    expect(engine.resumeSave).toHaveBeenCalledWith(SAVE_PATH, "first");
+    expect(engine.loadSaveWithCurrentSettings).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId("tempo").textContent).toBe(String(SAVED_TEMPO)));
+  });
+
+  it("with the option on, Load reopens the save with the current settings and keeps the current tempo", async () => {
+    tauriMocks.loadAppConfig.mockResolvedValue({ use_global_settings: true });
+    await openSave();
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
+    await waitFor(() =>
+      expect(engine.loadSaveWithCurrentSettings).toHaveBeenCalledWith(SAVE_PATH, "first"),
+    );
+    expect(engine.resumeSave).not.toHaveBeenCalled();
+    expect(screen.getByTestId("tempo").textContent).toBe(String(START_TEMPO));
+  });
+
+  it("with the option on, Load and Edit still opens the save with its own settings", async () => {
+    tauriMocks.loadAppConfig.mockResolvedValue({ use_global_settings: true });
+    await openSave();
+    fireEvent.click(screen.getByRole("button", { name: "Load and Edit" }));
+    expect(engine.loadSaveForEditing).toHaveBeenCalledWith(SAVE_PATH, "first");
+    expect(engine.loadSaveWithCurrentSettings).not.toHaveBeenCalled();
+  });
+
+  it("closes the dialog after loading", async () => {
+    tauriMocks.loadAppConfig.mockResolvedValue({ use_global_settings: true });
+    await openSave();
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
+    await waitFor(() => expect(document.querySelector(".load-save-dialog")).toBeNull());
   });
 });
 
@@ -331,5 +407,152 @@ describe("PlaybackTab humanize card reset buttons", () => {
     fireEvent.click(cardReset("HANDS & IMPERFECTION"));
     await waitFor(() => expect(switchNamed("Hand Drift").getAttribute("aria-checked")).toBe("false"));
     expect(switchNamed("Vary Timing").getAttribute("aria-checked")).toBe("true");
+  });
+});
+
+describe("PlaybackTab humanize presets", () => {
+  async function openHumanize() {
+    render(tree());
+    fireEvent.click(screen.getByText("Humanize"));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Vary Timing" })).toBeTruthy());
+  }
+
+  function switchNamed(name: string): HTMLElement {
+    return screen.getByRole("switch", { name });
+  }
+
+  function isOn(name: string): boolean {
+    return switchNamed(name).getAttribute("aria-checked") === "true";
+  }
+
+  function pressedPreset(): string[] {
+    const row = document.querySelector(".preset-row") as HTMLElement;
+    return [...row.querySelectorAll("button[aria-pressed='true']")].map((b) => b.textContent ?? "");
+  }
+
+  function createPreset(name: string) {
+    fireEvent.click(screen.getByRole("button", { name: "New preset" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: name } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  }
+
+  it("puts a PRESETS card above the three humanize cards, none nested inside another card", async () => {
+    await openHumanize();
+    const titles = [...document.querySelectorAll(".playback-tab__humanize-page .card__title")].map((t) => t.textContent);
+    expect(titles).toEqual(["PRESETS", "GENERAL SETTINGS", "TIMING & FEEL", "HANDS & IMPERFECTION"]);
+    expect(document.querySelectorAll(".playback-tab__humanize-page .card .card")).toHaveLength(0);
+  });
+
+  it("starts on Off with every switch off", async () => {
+    await openHumanize();
+    expect(pressedPreset()).toEqual(["Off"]);
+    for (const name of ["Vary Timing", "Vary Articulation", "Tempo Sway", "Hand Drift", "Mistake Chance"]) {
+      expect(isOn(name)).toBe(false);
+    }
+  });
+
+  it("a preset turns on the switches it uses and Off turns them all off again", async () => {
+    await openHumanize();
+    fireEvent.click(screen.getByRole("button", { name: "Average" }));
+    await waitFor(() => expect(isOn("Vary Timing")).toBe(true));
+    for (const name of ["Vary Articulation", "Tempo Sway", "Hand Drift", "Mistake Chance"]) {
+      expect(isOn(name)).toBe(true);
+    }
+    expect(pressedPreset()).toEqual(["Average"]);
+    fireEvent.click(screen.getByRole("button", { name: "Off" }));
+    await waitFor(() => expect(isOn("Vary Timing")).toBe(false));
+    expect(isOn("Mistake Chance")).toBe(false);
+    expect(pressedPreset()).toEqual(["Off"]);
+  });
+
+  it("Pro leaves mistakes off", async () => {
+    await openHumanize();
+    fireEvent.click(screen.getByRole("button", { name: "Pro" }));
+    await waitFor(() => expect(isOn("Vary Timing")).toBe(true));
+    expect(isOn("Mistake Chance")).toBe(false);
+  });
+
+  it("changing one setting after a preset switches to Custom", async () => {
+    await openHumanize();
+    fireEvent.click(screen.getByRole("button", { name: "Noob" }));
+    await waitFor(() => expect(pressedPreset()).toEqual(["Noob"]));
+    fireEvent.click(switchNamed("Hand Drift"));
+    await waitFor(() => expect(pressedPreset()).toEqual(["Custom"]));
+  });
+
+  it("a config saved by an older version with humanization on opens as Custom", async () => {
+    tauriMocks.loadAppConfig.mockResolvedValue({ enable_vary_timing: true, value_timing_variance: 0.037 });
+    await openHumanize();
+    await waitFor(() => expect(pressedPreset()).toEqual(["Custom"]));
+    expect(isOn("Vary Timing")).toBe(true);
+  });
+
+  it("a config saved by an older version with nothing on opens as Off", async () => {
+    tauriMocks.loadAppConfig.mockResolvedValue({ enable_vary_timing: false, tempo: 120 });
+    await openHumanize();
+    expect(pressedPreset()).toEqual(["Off"]);
+  });
+
+  it("New preset saves the current settings under the typed name and selects it", async () => {
+    await openHumanize();
+    fireEvent.click(switchNamed("Vary Timing"));
+    await waitFor(() => expect(pressedPreset()).toEqual(["Custom"]));
+    createPreset("Mine");
+    await waitFor(() => expect(pressedPreset()).toEqual(["Mine"]));
+    expect(screen.queryByText("New preset", { selector: ".modal__title" })).toBeNull();
+    await waitFor(() =>
+      expect(tauriMocks.saveAppConfig).toHaveBeenCalledWith(
+        expect.objectContaining({
+          humanize_user_presets: [expect.objectContaining({ name: "Mine" })],
+        }),
+      ),
+    );
+  });
+
+  it("selecting a user preset applies its settings", async () => {
+    await openHumanize();
+    fireEvent.click(switchNamed("Vary Timing"));
+    createPreset("Mine");
+    await waitFor(() => expect(pressedPreset()).toEqual(["Mine"]));
+    fireEvent.click(screen.getByRole("button", { name: "Off" }));
+    await waitFor(() => expect(isOn("Vary Timing")).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Mine" }));
+    await waitFor(() => expect(isOn("Vary Timing")).toBe(true));
+    expect(isOn("Hand Drift")).toBe(false);
+  });
+
+  it("a refused name keeps the dialog open and adds nothing", async () => {
+    await openHumanize();
+    createPreset("Pro");
+    expect(screen.getByText("That name is already used.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete Pro" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("user presets saved earlier are listed after a restart", async () => {
+    tauriMocks.loadAppConfig.mockResolvedValue({
+      humanize_user_presets: [{ name: "Saved", settings: presetSettings("Pro") }],
+    });
+    await openHumanize();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Saved" })).toBeTruthy());
+  });
+
+  it("deleting a user preset removes it and keeps the current settings", async () => {
+    await openHumanize();
+    fireEvent.click(switchNamed("Vary Timing"));
+    createPreset("Mine");
+    await waitFor(() => expect(pressedPreset()).toEqual(["Mine"]));
+    fireEvent.click(screen.getByRole("button", { name: "Delete Mine" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Mine" })).toBeNull());
+    expect(isOn("Vary Timing")).toBe(true);
+    expect(pressedPreset()).toEqual(["Custom"]);
+  });
+
+  it("the Mistake Chance slider stops at 5 percent", async () => {
+    await openHumanize();
+    const row = screen.getByText("Mistake Chance").closest(".hum-row") as HTMLElement;
+    const spinbox = row.querySelector(".slider-spinbox__spinbox") as HTMLInputElement;
+    expect(spinbox.max).toBe("5");
   });
 });

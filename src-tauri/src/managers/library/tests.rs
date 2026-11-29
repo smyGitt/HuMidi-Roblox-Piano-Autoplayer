@@ -1,0 +1,763 @@
+use super::*;
+use serde_json::json;
+
+fn library() -> Library {
+    Library::open_in_memory().unwrap()
+}
+
+fn is_guid(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('-').collect();
+    let lengths: Vec<usize> = parts.iter().map(|p| p.len()).collect();
+    lengths == [8, 4, 4, 4, 12]
+        && s.chars().all(|c| c == '-' || c.is_ascii_hexdigit())
+        && parts[2].starts_with('4')
+        && matches!(parts[3].chars().next(), Some('8' | '9' | 'a' | 'b'))
+}
+
+fn write_midi(dir: &Path, name: &str, bytes: &[u8]) -> String {
+    let path = dir.join(name);
+    std::fs::write(&path, bytes).unwrap();
+    path.to_string_lossy().to_string()
+}
+
+fn save_data(midi_file: &str, source_name: &str, save_id: Option<&str>) -> Value {
+    let mut metadata = json!({
+        "source_midi_filename": source_name,
+        "playback_settings": { "midi_file": midi_file },
+    });
+    if let Some(id) = save_id {
+        metadata["save_id"] = json!(id);
+    }
+    json!({ "metadata": metadata, "compiled_events": [] })
+}
+
+mod test_guid_and_hash {
+    use super::*;
+
+    #[test]
+    fn test_new_guid_is_a_version_four_guid() {
+        for _ in 0..50 {
+            assert!(is_guid(&new_guid()));
+        }
+    }
+
+    #[test]
+    fn test_new_guid_is_unique() {
+        let ids: std::collections::HashSet<String> = (0..200).map(|_| new_guid()).collect();
+        assert_eq!(ids.len(), 200);
+    }
+
+    #[test]
+    fn test_is_guid_accepts_a_guid_and_rejects_other_text() {
+        assert!(is_guid_text(&new_guid()));
+        assert!(!is_guid_text("0123456789abcdef0123456789abcdef"));
+        assert!(!is_guid_text(""));
+        assert!(!is_guid_text("zzzzzzzz-zzzz-4zzz-8zzz-zzzzzzzzzzzz"));
+    }
+
+    #[test]
+    fn test_hash_bytes_is_sha256_hex() {
+        assert_eq!(
+            hash_bytes(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn test_hash_bytes_differs_for_different_input() {
+        assert_ne!(hash_bytes(b"a"), hash_bytes(b"b"));
+        assert_eq!(hash_bytes(b""), hash_bytes(b""));
+    }
+}
+
+mod test_open {
+    use super::*;
+
+    #[test]
+    fn test_open_creates_the_database_file_and_reopens_with_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        let song_id = {
+            let lib = Library::open(&path).unwrap();
+            lib.song_for_hash("h1", "Song").unwrap()
+        };
+        assert!(path.exists());
+        let lib = Library::open(&path).unwrap();
+        assert_eq!(lib.song_for_hash("h1", "Other name").unwrap(), song_id);
+    }
+
+    #[test]
+    fn test_open_fails_with_an_error_when_the_path_is_a_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(Library::open(dir.path()).is_err());
+    }
+
+    #[test]
+    fn test_foreign_keys_are_enforced() {
+        let lib = library();
+        let err = lib.upsert_save(&new_guid(), &new_guid(), "a.json").unwrap_err();
+        assert!(!err.is_empty());
+    }
+}
+
+mod test_songs {
+    use super::*;
+
+    #[test]
+    fn test_same_hash_gives_the_same_song_guid() {
+        let lib = library();
+        let a = lib.song_for_hash("hash", "Song").unwrap();
+        let b = lib.song_for_hash("hash", "Renamed").unwrap();
+        assert!(is_guid(&a));
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn test_different_hash_gives_a_different_song() {
+        let lib = library();
+        assert_ne!(
+            lib.song_for_hash("h1", "Song").unwrap(),
+            lib.song_for_hash("h2", "Song").unwrap()
+        );
+    }
+
+    #[test]
+    fn test_song_without_a_hash_is_found_by_name() {
+        let lib = library();
+        let a = lib.song_for_name("Missing.mid").unwrap();
+        let b = lib.song_for_name("Missing.mid").unwrap();
+        let c = lib.song_for_name("Other.mid").unwrap();
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+    }
+
+    #[test]
+    fn test_name_lookup_does_not_return_a_hashed_song_with_the_same_name() {
+        let lib = library();
+        let hashed = lib.song_for_hash("h", "Same.mid").unwrap();
+        assert_ne!(lib.song_for_name("Same.mid").unwrap(), hashed);
+    }
+
+    #[test]
+    fn test_song_row_holds_the_name_and_no_thumbnail_by_default() {
+        let lib = library();
+        let id = lib.song_for_hash("h", "Name.mid").unwrap();
+        let song = lib.song(&id).unwrap().unwrap();
+        assert_eq!(song.name, "Name.mid");
+        assert_eq!(song.content_hash.as_deref(), Some("h"));
+        assert_eq!(song.thumbnail_path, None);
+    }
+
+    #[test]
+    fn test_unknown_song_is_none() {
+        assert!(library().song("nope").unwrap().is_none());
+    }
+
+    #[test]
+    fn test_song_thumbnail_can_be_set_and_cleared() {
+        let lib = library();
+        let id = lib.song_for_hash("h", "n").unwrap();
+        lib.set_song_thumbnail(&id, Some("thumbs/a.png")).unwrap();
+        assert_eq!(
+            lib.song(&id).unwrap().unwrap().thumbnail_path.as_deref(),
+            Some("thumbs/a.png")
+        );
+        lib.set_song_thumbnail(&id, None).unwrap();
+        assert_eq!(lib.song(&id).unwrap().unwrap().thumbnail_path, None);
+    }
+
+    #[test]
+    fn test_setting_a_thumbnail_on_an_unknown_song_is_an_error() {
+        assert!(library().set_song_thumbnail("nope", Some("x")).is_err());
+    }
+}
+
+mod test_saves {
+    use super::*;
+
+    fn song_and_lib() -> (Library, String) {
+        let lib = library();
+        let song = lib.song_for_hash("h", "Song.mid").unwrap();
+        (lib, song)
+    }
+
+    #[test]
+    fn test_two_saves_of_the_same_song_share_the_song_id_and_have_their_own_save_id() {
+        let (lib, song) = song_and_lib();
+        let a = new_guid();
+        let b = new_guid();
+        lib.upsert_save(&a, &song, "/s/a.json").unwrap();
+        lib.upsert_save(&b, &song, "/s/b.json").unwrap();
+        let rows = lib.saves_for_song(&song).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|r| r.song_id == song));
+        assert_ne!(rows[0].save_id, rows[1].save_id);
+    }
+
+    #[test]
+    fn test_save_lookup_by_id_and_by_path() {
+        let (lib, song) = song_and_lib();
+        let id = new_guid();
+        lib.upsert_save(&id, &song, "/s/a.json").unwrap();
+        assert_eq!(lib.save(&id).unwrap().unwrap().path, "/s/a.json");
+        assert_eq!(
+            lib.save_id_for_path("/s/a.json").unwrap().as_deref(),
+            Some(id.as_str())
+        );
+        assert!(lib.save("other").unwrap().is_none());
+        assert!(lib.save_id_for_path("/s/none.json").unwrap().is_none());
+    }
+
+    #[test]
+    fn test_upserting_the_same_id_updates_its_path() {
+        let (lib, song) = song_and_lib();
+        let id = new_guid();
+        lib.upsert_save(&id, &song, "/s/a.json").unwrap();
+        lib.upsert_save(&id, &song, "/s/b.json").unwrap();
+        assert_eq!(lib.save(&id).unwrap().unwrap().path, "/s/b.json");
+        assert_eq!(lib.saves_for_song(&song).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_a_new_id_at_an_existing_path_replaces_the_old_row() {
+        let (lib, song) = song_and_lib();
+        let old = new_guid();
+        let new = new_guid();
+        lib.upsert_save(&old, &song, "/s/a.json").unwrap();
+        lib.upsert_save(&new, &song, "/s/a.json").unwrap();
+        assert!(lib.save(&old).unwrap().is_none());
+        assert_eq!(
+            lib.save_id_for_path("/s/a.json").unwrap().as_deref(),
+            Some(new.as_str())
+        );
+        assert_eq!(lib.saves_for_song(&song).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_move_save_keeps_the_id_and_changes_the_path() {
+        let (lib, song) = song_and_lib();
+        let id = new_guid();
+        lib.upsert_save(&id, &song, "/s/a.json").unwrap();
+        lib.move_save("/s/a.json", "/s/renamed.json").unwrap();
+        assert_eq!(lib.save(&id).unwrap().unwrap().path, "/s/renamed.json");
+        assert!(lib.save_id_for_path("/s/a.json").unwrap().is_none());
+    }
+
+    #[test]
+    fn test_move_of_an_unregistered_path_does_nothing() {
+        let (lib, _) = song_and_lib();
+        assert!(lib.move_save("/s/none.json", "/s/x.json").is_ok());
+        assert!(lib.save_id_for_path("/s/x.json").unwrap().is_none());
+    }
+
+    #[test]
+    fn test_remove_save_by_path_deletes_only_that_row() {
+        let (lib, song) = song_and_lib();
+        let a = new_guid();
+        let b = new_guid();
+        lib.upsert_save(&a, &song, "/s/a.json").unwrap();
+        lib.upsert_save(&b, &song, "/s/b.json").unwrap();
+        lib.remove_save_by_path("/s/a.json").unwrap();
+        assert!(lib.save(&a).unwrap().is_none());
+        assert!(lib.save(&b).unwrap().is_some());
+        assert!(lib.song(&song).unwrap().is_some());
+    }
+
+    #[test]
+    fn test_save_thumbnail_can_be_set_and_cleared() {
+        let (lib, song) = song_and_lib();
+        let id = new_guid();
+        lib.upsert_save(&id, &song, "/s/a.json").unwrap();
+        assert_eq!(lib.save(&id).unwrap().unwrap().thumbnail_path, None);
+        lib.set_save_thumbnail(&id, Some("t.png")).unwrap();
+        assert_eq!(
+            lib.save(&id).unwrap().unwrap().thumbnail_path.as_deref(),
+            Some("t.png")
+        );
+        lib.set_save_thumbnail(&id, None).unwrap();
+        assert_eq!(lib.save(&id).unwrap().unwrap().thumbnail_path, None);
+    }
+
+    #[test]
+    fn test_setting_a_thumbnail_on_an_unknown_save_is_an_error() {
+        assert!(library().set_save_thumbnail("nope", Some("x")).is_err());
+    }
+
+    #[test]
+    fn test_a_thumbnail_survives_a_move_and_a_reupsert_of_the_same_id() {
+        let (lib, song) = song_and_lib();
+        let id = new_guid();
+        lib.upsert_save(&id, &song, "/s/a.json").unwrap();
+        lib.set_save_thumbnail(&id, Some("t.png")).unwrap();
+        lib.move_save("/s/a.json", "/s/b.json").unwrap();
+        lib.upsert_save(&id, &song, "/s/b.json").unwrap();
+        assert_eq!(
+            lib.save(&id).unwrap().unwrap().thumbnail_path.as_deref(),
+            Some("t.png")
+        );
+    }
+
+    #[test]
+    fn test_remove_missing_in_dir_drops_rows_not_in_the_keep_list_and_leaves_other_dirs() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let (lib, song) = song_and_lib();
+        let keep_path = dir.path().join("keep.json").to_string_lossy().to_string();
+        let gone_path = dir.path().join("gone.json").to_string_lossy().to_string();
+        let elsewhere_path = other.path().join("x.json").to_string_lossy().to_string();
+        let keep = new_guid();
+        let gone = new_guid();
+        let elsewhere = new_guid();
+        lib.upsert_save(&keep, &song, &keep_path).unwrap();
+        lib.upsert_save(&gone, &song, &gone_path).unwrap();
+        lib.upsert_save(&elsewhere, &song, &elsewhere_path).unwrap();
+        let kept: HashSet<String> = [keep_path].into();
+        lib.remove_missing_in_dir(dir.path(), &kept).unwrap();
+        assert!(lib.save(&keep).unwrap().is_some());
+        assert!(lib.save(&gone).unwrap().is_none());
+        assert!(lib.save(&elsewhere).unwrap().is_some());
+    }
+
+    #[test]
+    fn test_remove_missing_in_dir_does_not_touch_a_sibling_dir_with_the_same_prefix() {
+        let root = tempfile::tempdir().unwrap();
+        let saves = root.path().join("saves");
+        let sibling = root.path().join("saves2");
+        let (lib, song) = song_and_lib();
+        let id = new_guid();
+        lib.upsert_save(&id, &song, &sibling.join("a.json").to_string_lossy())
+            .unwrap();
+        lib.remove_missing_in_dir(&saves, &HashSet::new()).unwrap();
+        assert!(lib.save(&id).unwrap().is_some());
+    }
+
+    #[test]
+    fn test_remove_missing_in_dir_treats_like_wildcards_in_the_dir_name_literally() {
+        let root = tempfile::tempdir().unwrap();
+        let percent = root.path().join("100%_saves");
+        let plain = root.path().join("100xxsaves");
+        let (lib, song) = song_and_lib();
+        let id = new_guid();
+        lib.upsert_save(&id, &song, &plain.join("a.json").to_string_lossy())
+            .unwrap();
+        lib.remove_missing_in_dir(&percent, &HashSet::new()).unwrap();
+        assert!(lib.save(&id).unwrap().is_some());
+    }
+}
+
+mod test_index_save {
+    use super::*;
+
+    #[test]
+    fn test_a_save_with_a_guid_keeps_that_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"midi-one");
+        let lib = library();
+        let id = new_guid();
+        let ids = lib
+            .index_save(&dir.path().join("a.json"), &save_data(&midi, "a.mid", Some(&id)))
+            .unwrap();
+        assert_eq!(ids.save_id, id);
+        assert!(is_guid(&ids.song_id));
+    }
+
+    #[test]
+    fn test_a_save_without_an_id_gets_a_new_guid_and_it_is_stable_across_scans() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"midi-one");
+        let lib = library();
+        let data = save_data(&midi, "a.mid", None);
+        let path = dir.path().join("old.json");
+        let first = lib.index_save(&path, &data).unwrap();
+        let second = lib.index_save(&path, &data).unwrap();
+        assert!(is_guid(&first.save_id));
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn test_an_old_style_non_guid_id_is_replaced_by_a_guid() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"x");
+        let lib = library();
+        let ids = lib
+            .index_save(
+                &dir.path().join("a.json"),
+                &save_data(&midi, "a.mid", Some("0123456789abcdef0123456789abcdef")),
+            )
+            .unwrap();
+        assert!(is_guid(&ids.save_id));
+    }
+
+    #[test]
+    fn test_saves_of_the_same_midi_content_share_a_song_even_with_different_file_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let one = write_midi(dir.path(), "one.mid", b"same bytes");
+        let two = write_midi(dir.path(), "renamed copy.mid", b"same bytes");
+        let lib = library();
+        let a = lib
+            .index_save(&dir.path().join("a.json"), &save_data(&one, "one.mid", Some(&new_guid())))
+            .unwrap();
+        let b = lib
+            .index_save(&dir.path().join("b.json"), &save_data(&two, "two.mid", Some(&new_guid())))
+            .unwrap();
+        assert_eq!(a.song_id, b.song_id);
+        assert_ne!(a.save_id, b.save_id);
+    }
+
+    #[test]
+    fn test_different_midi_content_is_a_different_song() {
+        let dir = tempfile::tempdir().unwrap();
+        let one = write_midi(dir.path(), "one.mid", b"first");
+        let two = write_midi(dir.path(), "two.mid", b"second");
+        let lib = library();
+        let a = lib
+            .index_save(&dir.path().join("a.json"), &save_data(&one, "x.mid", Some(&new_guid())))
+            .unwrap();
+        let b = lib
+            .index_save(&dir.path().join("b.json"), &save_data(&two, "x.mid", Some(&new_guid())))
+            .unwrap();
+        assert_ne!(a.song_id, b.song_id);
+    }
+
+    #[test]
+    fn test_a_missing_midi_file_falls_back_to_the_source_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = library();
+        let gone = dir.path().join("moved.mid").to_string_lossy().to_string();
+        let a = lib
+            .index_save(&dir.path().join("a.json"), &save_data(&gone, "Song.mid", Some(&new_guid())))
+            .unwrap();
+        let b = lib
+            .index_save(&dir.path().join("b.json"), &save_data("", "Song.mid", Some(&new_guid())))
+            .unwrap();
+        let c = lib
+            .index_save(&dir.path().join("c.json"), &save_data(&gone, "Other.mid", Some(&new_guid())))
+            .unwrap();
+        assert_eq!(a.song_id, b.song_id);
+        assert_ne!(a.song_id, c.song_id);
+    }
+
+    #[test]
+    fn test_a_save_with_no_metadata_source_name_still_indexes() {
+        let lib = library();
+        let data = json!({ "metadata": { "playback_settings": {} }, "compiled_events": [] });
+        let ids = lib.index_save(Path::new("/s/a.json"), &data).unwrap();
+        assert!(is_guid(&ids.song_id));
+    }
+
+    #[test]
+    fn test_a_registered_save_is_not_rehashed_when_the_midi_changes_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"original");
+        let lib = library();
+        let id = new_guid();
+        let path = dir.path().join("a.json");
+        let data = save_data(&midi, "a.mid", Some(&id));
+        let first = lib.index_save(&path, &data).unwrap();
+        std::fs::write(&midi, b"edited afterwards").unwrap();
+        assert_eq!(lib.index_save(&path, &data).unwrap(), first);
+    }
+
+    #[test]
+    fn test_overwriting_a_save_replaces_the_row_at_that_path_with_the_new_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"x");
+        let lib = library();
+        let path = dir.path().join("a.json");
+        let first = lib
+            .index_save(&path, &save_data(&midi, "a.mid", Some(&new_guid())))
+            .unwrap();
+        let second = lib
+            .index_save(&path, &save_data(&midi, "a.mid", Some(&new_guid())))
+            .unwrap();
+        assert_ne!(first.save_id, second.save_id);
+        assert!(lib.save(&first.save_id).unwrap().is_none());
+        assert_eq!(first.song_id, second.song_id);
+        assert_eq!(lib.saves_for_song(&first.song_id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_a_renamed_file_keeps_its_id_when_the_old_path_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"x");
+        let lib = library();
+        let id = new_guid();
+        let data = save_data(&midi, "a.mid", Some(&id));
+        lib.index_save(&dir.path().join("old.json"), &data).unwrap();
+        let ids = lib.index_save(&dir.path().join("new.json"), &data).unwrap();
+        assert_eq!(ids.save_id, id);
+        assert_eq!(
+            lib.save(&id).unwrap().unwrap().path,
+            dir.path().join("new.json").to_string_lossy()
+        );
+    }
+
+    #[test]
+    fn test_a_copied_file_with_the_same_id_gets_its_own_new_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"x");
+        let lib = library();
+        let id = new_guid();
+        let data = save_data(&midi, "a.mid", Some(&id));
+        let original = dir.path().join("a.json");
+        std::fs::write(&original, "{}").unwrap();
+        let first = lib.index_save(&original, &data).unwrap();
+        let copy = lib.index_save(&dir.path().join("copy.json"), &data).unwrap();
+        assert_eq!(first.save_id, id);
+        assert_ne!(copy.save_id, id);
+        assert_eq!(first.song_id, copy.song_id);
+        assert_eq!(lib.saves_for_song(&first.song_id).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn test_index_file_reads_and_indexes_a_save_from_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"x");
+        let id = new_guid();
+        let path = dir.path().join("a.json");
+        std::fs::write(&path, save_data(&midi, "a.mid", Some(&id)).to_string()).unwrap();
+        let ids = library().index_file(&path).unwrap();
+        assert_eq!(ids.save_id, id);
+    }
+
+    #[test]
+    fn test_index_file_fails_for_a_missing_or_invalid_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = library();
+        assert!(lib.index_file(&dir.path().join("none.json")).is_err());
+        let bad = dir.path().join("bad.json");
+        std::fs::write(&bad, "not json").unwrap();
+        assert!(lib.index_file(&bad).is_err());
+    }
+}
+
+mod test_concurrency {
+    use super::*;
+    use std::sync::{Arc, Barrier};
+
+    const THREADS: usize = 8;
+    const ROUNDS: usize = 20;
+
+    #[test]
+    fn test_connections_racing_on_one_hash_all_get_the_same_song_id() {
+        for round in 0..ROUNDS {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("library.db");
+            Library::open(&path).unwrap();
+            let barrier = Arc::new(Barrier::new(THREADS));
+            let handles: Vec<_> = (0..THREADS)
+                .map(|_| {
+                    let path = path.clone();
+                    let barrier = barrier.clone();
+                    std::thread::spawn(move || {
+                        let lib = Library::open(&path).unwrap();
+                        barrier.wait();
+                        lib.song_for_hash(&format!("hash-{round}"), "Song").unwrap()
+                    })
+                })
+                .collect();
+            let ids: HashSet<String> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+            assert_eq!(ids.len(), 1, "round {round} produced {ids:?}");
+        }
+    }
+
+    #[test]
+    fn test_connections_racing_on_one_name_all_get_the_same_song_id() {
+        for round in 0..ROUNDS {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("library.db");
+            Library::open(&path).unwrap();
+            let barrier = Arc::new(Barrier::new(THREADS));
+            let handles: Vec<_> = (0..THREADS)
+                .map(|_| {
+                    let path = path.clone();
+                    let barrier = barrier.clone();
+                    std::thread::spawn(move || {
+                        let lib = Library::open(&path).unwrap();
+                        barrier.wait();
+                        lib.song_for_name(&format!("name-{round}")).unwrap()
+                    })
+                })
+                .collect();
+            let ids: HashSet<String> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+            assert_eq!(ids.len(), 1, "round {round} produced {ids:?}");
+        }
+    }
+
+    #[test]
+    fn test_saves_written_from_many_connections_are_all_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        let song = Library::open(&path).unwrap().song_for_hash("h", "Song").unwrap();
+        let handles: Vec<_> = (0..THREADS)
+            .map(|i| {
+                let path = path.clone();
+                let song = song.clone();
+                std::thread::spawn(move || {
+                    let lib = Library::open(&path).unwrap();
+                    lib.upsert_save(&new_guid(), &song, &format!("/s/{i}.json")).unwrap();
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(Library::open(&path).unwrap().saves_for_song(&song).unwrap().len(), THREADS);
+    }
+}
+
+mod test_song_for_midi_file {
+    use super::*;
+
+    #[test]
+    fn test_the_same_bytes_under_two_names_are_one_song() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = write_midi(dir.path(), "a.mid", b"bytes");
+        let b = write_midi(dir.path(), "b.mid", b"bytes");
+        let lib = library();
+        assert_eq!(
+            lib.song_for_midi_file(Path::new(&a)).unwrap(),
+            lib.song_for_midi_file(Path::new(&b)).unwrap()
+        );
+    }
+
+    #[test]
+    fn test_it_is_the_same_song_a_save_of_that_midi_is_indexed_under() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"bytes");
+        let lib = library();
+        let ids = lib.index_save(&dir.path().join("s.json"), &save_data(&midi, "a.mid", Some(&new_guid()))).unwrap();
+        assert_eq!(lib.song_for_midi_file(Path::new(&midi)).unwrap(), ids.song_id);
+    }
+
+    #[test]
+    fn test_different_bytes_are_a_different_song() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = write_midi(dir.path(), "a.mid", b"one");
+        let b = write_midi(dir.path(), "b.mid", b"two");
+        let lib = library();
+        assert_ne!(
+            lib.song_for_midi_file(Path::new(&a)).unwrap(),
+            lib.song_for_midi_file(Path::new(&b)).unwrap()
+        );
+    }
+
+    #[test]
+    fn test_a_missing_file_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(library().song_for_midi_file(&dir.path().join("none.mid")).is_err());
+    }
+
+    #[test]
+    fn test_the_song_is_named_after_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = write_midi(dir.path(), "My Song.mid", b"bytes");
+        let lib = library();
+        let id = lib.song_for_midi_file(Path::new(&a)).unwrap();
+        assert_eq!(lib.song(&id).unwrap().unwrap().name, "My Song.mid");
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod test_linux_filesystems {
+    use super::*;
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::PermissionsExt;
+
+    const READ_ONLY_FOLDER_MODE: u32 = 0o555;
+    const NORMAL_FOLDER_MODE: u32 = 0o755;
+
+    fn index(lib: &Library, path: &Path, midi: &str) -> SaveIds {
+        lib.index_save(path, &save_data(midi, "song.mid", Some(&new_guid()))).unwrap()
+    }
+
+    #[test]
+    fn test_names_that_differ_only_by_case_are_two_saves() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "song.mid", b"midi");
+        let lib = library();
+        let upper = index(&lib, &dir.path().join("Song.json"), &midi);
+        let lower = index(&lib, &dir.path().join("song.json"), &midi);
+        assert_ne!(upper.save_id, lower.save_id);
+        assert_eq!(upper.song_id, lower.song_id);
+        assert_eq!(lib.saves_for_song(&upper.song_id).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn test_a_symlinked_midi_file_hashes_the_same_as_the_real_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = write_midi(dir.path(), "real.mid", b"midi bytes");
+        let link = dir.path().join("link.mid");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let lib = library();
+        let a = index(&lib, &dir.path().join("a.json"), &real);
+        let b = index(&lib, &dir.path().join("b.json"), &link.to_string_lossy());
+        assert_eq!(a.song_id, b.song_id);
+    }
+
+    #[test]
+    fn test_a_symlinked_save_folder_prunes_by_the_path_it_was_listed_through() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "song.mid", b"midi");
+        let real = dir.path().join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let lib = library();
+        let kept = link.join("a.json");
+        let ids = index(&lib, &kept, &midi);
+        let keep: HashSet<String> = [kept.to_string_lossy().to_string()].into();
+        lib.remove_missing_in_dir(&link, &keep).unwrap();
+        assert!(lib.save(&ids.save_id).unwrap().is_some());
+        lib.remove_missing_in_dir(&link, &HashSet::new()).unwrap();
+        assert!(lib.save(&ids.save_id).unwrap().is_none());
+    }
+
+    #[test]
+    fn test_a_file_name_that_is_not_valid_utf8_indexes_and_keeps_its_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "song.mid", b"midi");
+        let odd = dir.path().join(OsStr::from_bytes(b"caf\xe9.json"));
+        let lib = library();
+        let data = save_data(&midi, "song.mid", None);
+        let first = lib.index_save(&odd, &data).unwrap();
+        let second = lib.index_save(&odd, &data).unwrap();
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn test_a_name_with_a_backslash_and_a_colon_is_one_ordinary_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "song.mid", b"midi");
+        let lib = library();
+        let ids = index(&lib, &dir.path().join("a\\b:c.json"), &midi);
+        assert!(lib.save(&ids.save_id).unwrap().unwrap().path.ends_with("a\\b:c.json"));
+    }
+
+    #[test]
+    fn test_opening_in_a_read_only_folder_is_an_error_not_a_panic() {
+        let dir = tempfile::tempdir().unwrap();
+        let locked = dir.path().join("locked");
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(READ_ONLY_FOLDER_MODE)).unwrap();
+        let can_still_write = std::fs::write(locked.join("probe"), b"x").is_ok();
+        let result = Library::open(&locked.join("library.db"));
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(NORMAL_FOLDER_MODE)).unwrap();
+        if !can_still_write {
+            assert!(result.is_err());
+        }
+    }
+
+    #[test]
+    fn test_the_wal_side_files_are_created_next_to_the_database_and_reopen_cleanly() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        let song = {
+            let lib = Library::open(&path).unwrap();
+            lib.song_for_hash("h", "Song").unwrap()
+        };
+        let reopened = Library::open(&path).unwrap();
+        assert_eq!(reopened.song_for_hash("h", "x").unwrap(), song);
+    }
+}

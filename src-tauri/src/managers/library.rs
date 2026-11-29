@@ -1,0 +1,347 @@
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::Value;
+use std::collections::HashSet;
+use std::path::Path;
+
+const GUID_BYTES: usize = 16;
+const GUID_VERSION_BYTE: usize = 6;
+const GUID_VARIANT_BYTE: usize = 8;
+const GUID_VERSION_CLEAR: u8 = 0x0f;
+const GUID_VERSION_SET: u8 = 0x40;
+const GUID_VARIANT_CLEAR: u8 = 0x3f;
+const GUID_VARIANT_SET: u8 = 0x80;
+const GUID_GROUP_LENGTHS: [usize; 5] = [8, 4, 4, 4, 12];
+const GUID_GROUP_BYTES: [usize; 5] = [4, 2, 2, 2, 6];
+const BUSY_TIMEOUT_MS: u64 = 5000;
+const UNKNOWN_SONG_NAME: &str = "Unknown MIDI";
+
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS songs (
+    song_id TEXT PRIMARY KEY,
+    content_hash TEXT UNIQUE,
+    name TEXT NOT NULL,
+    thumbnail_path TEXT
+);
+CREATE TABLE IF NOT EXISTS saves (
+    save_id TEXT PRIMARY KEY,
+    song_id TEXT NOT NULL REFERENCES songs(song_id) ON DELETE CASCADE,
+    path TEXT NOT NULL UNIQUE,
+    thumbnail_path TEXT
+);
+CREATE INDEX IF NOT EXISTS saves_by_song ON saves(song_id);
+CREATE UNIQUE INDEX IF NOT EXISTS songs_by_name_without_hash ON songs(name) WHERE content_hash IS NULL;
+";
+
+pub struct Library {
+    conn: Connection,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SongRow {
+    pub song_id: String,
+    pub content_hash: Option<String>,
+    pub name: String,
+    pub thumbnail_path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveRow {
+    pub save_id: String,
+    pub song_id: String,
+    pub path: String,
+    pub thumbnail_path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveIds {
+    pub save_id: String,
+    pub song_id: String,
+}
+
+fn sql_error(e: rusqlite::Error) -> String {
+    e.to_string()
+}
+
+pub fn new_guid() -> String {
+    let mut bytes: [u8; GUID_BYTES] = rand::random();
+    bytes[GUID_VERSION_BYTE] = (bytes[GUID_VERSION_BYTE] & GUID_VERSION_CLEAR) | GUID_VERSION_SET;
+    bytes[GUID_VARIANT_BYTE] = (bytes[GUID_VARIANT_BYTE] & GUID_VARIANT_CLEAR) | GUID_VARIANT_SET;
+    let mut groups = Vec::with_capacity(GUID_GROUP_BYTES.len());
+    let mut start = 0;
+    for len in GUID_GROUP_BYTES {
+        let group: String = bytes[start..start + len].iter().map(|b| format!("{b:02x}")).collect();
+        groups.push(group);
+        start += len;
+    }
+    groups.join("-")
+}
+
+pub fn is_guid_text(s: &str) -> bool {
+    let groups: Vec<&str> = s.split('-').collect();
+    groups.len() == GUID_GROUP_LENGTHS.len()
+        && groups
+            .iter()
+            .zip(GUID_GROUP_LENGTHS)
+            .all(|(g, len)| g.len() == len && g.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+pub fn hash_bytes(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn song_from_row(row: &rusqlite::Row) -> rusqlite::Result<SongRow> {
+    Ok(SongRow {
+        song_id: row.get(0)?,
+        content_hash: row.get(1)?,
+        name: row.get(2)?,
+        thumbnail_path: row.get(3)?,
+    })
+}
+
+fn save_from_row(row: &rusqlite::Row) -> rusqlite::Result<SaveRow> {
+    Ok(SaveRow {
+        save_id: row.get(0)?,
+        song_id: row.get(1)?,
+        path: row.get(2)?,
+        thumbnail_path: row.get(3)?,
+    })
+}
+
+impl Library {
+    fn from_connection(conn: Connection, write_ahead_log: bool) -> Result<Self, String> {
+        conn.busy_timeout(std::time::Duration::from_millis(BUSY_TIMEOUT_MS))
+            .map_err(sql_error)?;
+        if write_ahead_log {
+            conn.execute_batch("PRAGMA journal_mode=WAL;").map_err(sql_error)?;
+        }
+        conn.pragma_update(None, "foreign_keys", true).map_err(sql_error)?;
+        conn.execute_batch(SCHEMA).map_err(sql_error)?;
+        Ok(Library { conn })
+    }
+
+    pub fn open(path: &Path) -> Result<Self, String> {
+        Self::from_connection(Connection::open(path).map_err(sql_error)?, true)
+    }
+
+    pub fn open_in_memory() -> Result<Self, String> {
+        Self::from_connection(Connection::open_in_memory().map_err(sql_error)?, false)
+    }
+
+    pub fn song_for_hash(&self, hash: &str, name: &str) -> Result<String, String> {
+        self.conn
+            .execute(
+                "INSERT INTO songs (song_id, content_hash, name) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(content_hash) DO NOTHING",
+                params![new_guid(), hash, name],
+            )
+            .map_err(sql_error)?;
+        self.conn
+            .query_row("SELECT song_id FROM songs WHERE content_hash = ?1", [hash], |r| r.get(0))
+            .map_err(sql_error)
+    }
+
+    pub fn song_for_name(&self, name: &str) -> Result<String, String> {
+        self.conn
+            .execute(
+                "INSERT INTO songs (song_id, name) VALUES (?1, ?2)
+                 ON CONFLICT(name) WHERE content_hash IS NULL DO NOTHING",
+                params![new_guid(), name],
+            )
+            .map_err(sql_error)?;
+        self.conn
+            .query_row(
+                "SELECT song_id FROM songs WHERE content_hash IS NULL AND name = ?1",
+                [name],
+                |r| r.get(0),
+            )
+            .map_err(sql_error)
+    }
+
+    pub fn song_for_midi_file(&self, path: &Path) -> Result<String, String> {
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| UNKNOWN_SONG_NAME.to_string());
+        self.song_for_hash(&hash_bytes(&bytes), &name)
+    }
+
+    pub fn song(&self, song_id: &str) -> Result<Option<SongRow>, String> {
+        self.conn
+            .query_row(
+                "SELECT song_id, content_hash, name, thumbnail_path FROM songs WHERE song_id = ?1",
+                [song_id],
+                song_from_row,
+            )
+            .optional()
+            .map_err(sql_error)
+    }
+
+    pub fn set_song_thumbnail(&self, song_id: &str, thumbnail: Option<&str>) -> Result<(), String> {
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE songs SET thumbnail_path = ?2 WHERE song_id = ?1",
+                params![song_id, thumbnail],
+            )
+            .map_err(sql_error)?;
+        if changed == 0 {
+            return Err(format!("No song with id {song_id}."));
+        }
+        Ok(())
+    }
+
+    pub fn upsert_save(&self, save_id: &str, song_id: &str, path: &str) -> Result<(), String> {
+        let tx = self.conn.unchecked_transaction().map_err(sql_error)?;
+        tx.execute(
+            "DELETE FROM saves WHERE path = ?1 AND save_id != ?2",
+            params![path, save_id],
+        )
+        .map_err(sql_error)?;
+        tx.execute(
+            "INSERT INTO saves (save_id, song_id, path) VALUES (?1, ?2, ?3)
+             ON CONFLICT(save_id) DO UPDATE SET song_id = excluded.song_id, path = excluded.path",
+            params![save_id, song_id, path],
+        )
+        .map_err(sql_error)?;
+        tx.commit().map_err(sql_error)
+    }
+
+    pub fn save(&self, save_id: &str) -> Result<Option<SaveRow>, String> {
+        self.conn
+            .query_row(
+                "SELECT save_id, song_id, path, thumbnail_path FROM saves WHERE save_id = ?1",
+                [save_id],
+                save_from_row,
+            )
+            .optional()
+            .map_err(sql_error)
+    }
+
+    pub fn save_id_for_path(&self, path: &str) -> Result<Option<String>, String> {
+        self.conn
+            .query_row("SELECT save_id FROM saves WHERE path = ?1", [path], |r| r.get(0))
+            .optional()
+            .map_err(sql_error)
+    }
+
+    pub fn saves_for_song(&self, song_id: &str) -> Result<Vec<SaveRow>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT save_id, song_id, path, thumbnail_path FROM saves WHERE song_id = ?1 ORDER BY path",
+            )
+            .map_err(sql_error)?;
+        let rows = stmt.query_map([song_id], save_from_row).map_err(sql_error)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(sql_error)
+    }
+
+    pub fn move_save(&self, old_path: &str, new_path: &str) -> Result<(), String> {
+        let tx = self.conn.unchecked_transaction().map_err(sql_error)?;
+        tx.execute(
+            "DELETE FROM saves WHERE path = ?2 AND path != ?1",
+            params![old_path, new_path],
+        )
+        .map_err(sql_error)?;
+        tx.execute(
+            "UPDATE saves SET path = ?2 WHERE path = ?1",
+            params![old_path, new_path],
+        )
+        .map_err(sql_error)?;
+        tx.commit().map_err(sql_error)
+    }
+
+    pub fn remove_save_by_path(&self, path: &str) -> Result<(), String> {
+        self.conn
+            .execute("DELETE FROM saves WHERE path = ?1", [path])
+            .map_err(sql_error)?;
+        Ok(())
+    }
+
+    pub fn set_save_thumbnail(&self, save_id: &str, thumbnail: Option<&str>) -> Result<(), String> {
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE saves SET thumbnail_path = ?2 WHERE save_id = ?1",
+                params![save_id, thumbnail],
+            )
+            .map_err(sql_error)?;
+        if changed == 0 {
+            return Err(format!("No save with id {save_id}."));
+        }
+        Ok(())
+    }
+
+    pub fn remove_missing_in_dir(&self, dir: &Path, keep: &HashSet<String>) -> Result<(), String> {
+        let mut stmt = self.conn.prepare("SELECT path FROM saves").map_err(sql_error)?;
+        let stale: Vec<String> = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(sql_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(sql_error)?
+            .into_iter()
+            .filter(|p| Path::new(p).parent() == Some(dir) && !keep.contains(p))
+            .collect();
+        for path in stale {
+            self.remove_save_by_path(&path)?;
+        }
+        Ok(())
+    }
+
+    fn song_for_save_data(&self, data: &Value) -> Result<String, String> {
+        let metadata = data.get("metadata");
+        let name = metadata
+            .and_then(|m| m.get("source_midi_filename"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(UNKNOWN_SONG_NAME);
+        let midi_file = metadata
+            .and_then(|m| m.get("playback_settings"))
+            .and_then(|s| s.get("midi_file"))
+            .and_then(|v| v.as_str())
+            .filter(|p| !p.is_empty());
+        match midi_file.and_then(|p| std::fs::read(p).ok()) {
+            Some(bytes) => self.song_for_hash(&hash_bytes(&bytes), name),
+            None => self.song_for_name(name),
+        }
+    }
+
+    pub fn index_save(&self, path: &Path, data: &Value) -> Result<SaveIds, String> {
+        let path_text = path.to_string_lossy().to_string();
+        let file_id = data
+            .get("metadata")
+            .and_then(|m| m.get("save_id"))
+            .and_then(|v| v.as_str())
+            .filter(|s| is_guid_text(s));
+
+        let save_id = match file_id {
+            Some(id) => match self.save(id)? {
+                Some(row) if row.path == path_text => {
+                    return Ok(SaveIds { save_id: row.save_id, song_id: row.song_id });
+                }
+                Some(row) if Path::new(&row.path).exists() => new_guid(),
+                _ => id.to_string(),
+            },
+            None => match self.save_id_for_path(&path_text)? {
+                Some(id) => {
+                    let row = self.save(&id)?.ok_or("Save row disappeared.")?;
+                    return Ok(SaveIds { save_id: row.save_id, song_id: row.song_id });
+                }
+                None => new_guid(),
+            },
+        };
+
+        let song_id = self.song_for_save_data(data)?;
+        self.upsert_save(&save_id, &song_id, &path_text)?;
+        Ok(SaveIds { save_id, song_id })
+    }
+
+    pub fn index_file(&self, path: &Path) -> Result<SaveIds, String> {
+        let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let data: Value = serde_json::from_str(&content).map_err(|e| e.to_string())?;
+        self.index_save(path, &data)
+    }
+}
+
+#[cfg(test)]
+mod tests;

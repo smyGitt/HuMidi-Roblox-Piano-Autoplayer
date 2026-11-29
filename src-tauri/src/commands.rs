@@ -27,6 +27,7 @@ use crate::managers::hotkey_manager::{
     SAVE_HOTKEY_CONFIG_KEY,
 };
 use crate::managers::injected_echo::EchoTrackingDriver;
+use crate::managers::library::{new_guid, Library};
 use crate::managers::keyboard_hook::{active_hook, rdev_hook_runs_on, HookSource, ACTIVE_DEVICES};
 use crate::state::{AppState, PlaybackCommand, PlaybackHandle, PlaybackSession};
 use tauri::{path::BaseDirectory, Emitter, Manager, State};
@@ -901,6 +902,73 @@ pub fn read_image_data_url_logic(path: &Path) -> Result<String, String> {
     Ok(format!("data:{mime};base64,{encoded}"))
 }
 
+const THUMBNAILS_DIR_NAME: &str = "thumbnails";
+
+pub fn song_thumbnail_logic(library: &Library, midi: &Path) -> Result<Option<String>, String> {
+    let song_id = library.song_for_midi_file(midi)?;
+    let stored = library.song(&song_id)?.and_then(|s| s.thumbnail_path);
+    Ok(stored.and_then(|p| read_image_data_url_logic(Path::new(&p)).ok()))
+}
+
+pub fn set_song_thumbnail_logic(
+    library: &Library,
+    thumbnails_dir: &Path,
+    midi: &Path,
+    image: Option<&Path>,
+) -> Result<Option<String>, String> {
+    let song_id = library.song_for_midi_file(midi)?;
+    let previous = library.song(&song_id)?.and_then(|s| s.thumbnail_path);
+    let Some(image) = image else {
+        library.set_song_thumbnail(&song_id, None)?;
+        if let Some(old) = previous {
+            let _ = std::fs::remove_file(old);
+        }
+        return Ok(None);
+    };
+    let data_url = read_image_data_url_logic(image)?;
+    let extension = image
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    std::fs::create_dir_all(thumbnails_dir).map_err(|e| e.to_string())?;
+    let dest = thumbnails_dir.join(format!("{song_id}.{extension}"));
+    std::fs::copy(image, &dest).map_err(|e| e.to_string())?;
+    let dest_text = dest.to_string_lossy().to_string();
+    library.set_song_thumbnail(&song_id, Some(&dest_text))?;
+    if let Some(old) = previous.filter(|p| *p != dest_text) {
+        let _ = std::fs::remove_file(old);
+    }
+    Ok(Some(data_url))
+}
+
+#[tauri::command]
+pub fn get_song_thumbnail(state: State<AppState>, midi_path: String) -> Result<Option<String>, String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    song_thumbnail_logic(&library, Path::new(&midi_path))
+}
+
+#[tauri::command]
+pub fn set_song_thumbnail(
+    state: State<AppState>,
+    midi_path: String,
+    image_path: Option<String>,
+) -> Result<Option<String>, String> {
+    let thumbnails_dir = state
+        .config_manager
+        .lock()
+        .map_err(|e| e.to_string())?
+        .config_dir
+        .join(THUMBNAILS_DIR_NAME);
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    set_song_thumbnail_logic(
+        &library,
+        &thumbnails_dir,
+        Path::new(&midi_path),
+        image_path.as_deref().map(Path::new),
+    )
+}
+
 #[tauri::command]
 pub fn read_image_data_url(path: String) -> Result<String, String> {
     read_image_data_url_logic(Path::new(&path))
@@ -941,24 +1009,24 @@ fn ser_save_event(ev: &KeyEvent) -> Value {
     })
 }
 
-fn save_output_path(save_dir: &Path, save_name: &str) -> Result<(String, std::path::PathBuf), String> {
+fn save_output_path(save_dir: &Path, save_name: &str, overwrite: bool) -> Result<(String, std::path::PathBuf), String> {
     let name = sanitize_save_name(save_name)?;
     let output_path = save_dir.join(format!("{name}.json"));
-    if output_path.exists() {
+    if output_path.exists() && !overwrite {
         return Err(format!("A save named \"{name}\" already exists."));
     }
     Ok((name, output_path))
 }
 
 #[tauri::command]
-pub fn check_save_name(state: State<AppState>, name: String) -> Result<String, String> {
+pub fn check_save_name(state: State<AppState>, name: String, overwrite: bool) -> Result<String, String> {
     let save_dir = state
         .config_manager
         .lock()
         .map_err(|e| e.to_string())?
         .save_dir
         .clone();
-    save_output_path(&save_dir, &name).map(|(cleaned, _)| cleaned)
+    save_output_path(&save_dir, &name, overwrite).map(|(cleaned, _)| cleaned)
 }
 
 pub fn save_playback_logic(
@@ -969,8 +1037,9 @@ pub fn save_playback_logic(
     save_dir: &Path,
     original_filename: &str,
     save_name: &str,
+    overwrite: bool,
 ) -> Result<String, String> {
-    save_output_path(save_dir, save_name)?;
+    save_output_path(save_dir, save_name, overwrite)?;
     let events = session
         .merged_events
         .as_deref()
@@ -1018,8 +1087,10 @@ pub fn save_playback_logic(
     }
 
     let now_iso = chrono::Local::now().to_rfc3339();
+    let save_id = new_guid();
     let config_value = serde_json::to_value(config).map_err(|e| e.to_string())?;
     let metadata = serde_json::json!({
+        "save_id": save_id,
         "creation_timestamp": now_iso,
         "last_accessed": now_iso,
         "source_midi_filename": original_filename,
@@ -1032,7 +1103,7 @@ pub fn save_playback_logic(
         "compiled_events": serialized_events,
     });
 
-    let (_, output_path) = save_output_path(save_dir, save_name)?;
+    let (_, output_path) = save_output_path(save_dir, save_name, overwrite)?;
 
     write_json_atomic(&output_path, &save_data).map_err(|e| e.to_string())?;
 
@@ -1046,6 +1117,7 @@ pub async fn save_playback<R: tauri::Runtime>(
     selected_tracks_info: Vec<(i32, String)>,
     original_filename: String,
     save_name: String,
+    overwrite: bool,
 ) -> Result<String, String> {
     run_blocking(move || {
         let state = app.state::<AppState>();
@@ -1063,7 +1135,7 @@ pub async fn save_playback<R: tauri::Runtime>(
             .clone();
 
         let session = state.playback_session.lock().map_err(|e| e.to_string())?;
-        save_playback_logic(
+        let saved_path = save_playback_logic(
             &config,
             &session,
             &tracks,
@@ -1071,7 +1143,13 @@ pub async fn save_playback<R: tauri::Runtime>(
             &save_dir,
             &original_filename,
             &save_name,
-        )
+            overwrite,
+        )?;
+        drop(session);
+        if let Ok(library) = state.library.lock() {
+            let _ = library.index_file(Path::new(&saved_path));
+        }
+        Ok(saved_path)
     })
     .await
 }
@@ -1474,6 +1552,8 @@ pub struct SaveSummary {
     pub pedal_style: String,
     pub use_88_key_layout: bool,
     pub humanization: Vec<String>,
+    pub save_id: String,
+    pub song_id: String,
 }
 
 fn parse_save_timestamp(s: &str) -> chrono::DateTime<chrono::Utc> {
@@ -1564,10 +1644,12 @@ fn build_save_summary(path: &Path, data: &Value) -> Option<SaveSummary> {
         pedal_style,
         use_88_key_layout,
         humanization,
+        save_id: String::new(),
+        song_id: String::new(),
     })
 }
 
-pub fn list_saves_logic(dir: &Path) -> Vec<SaveSummary> {
+fn scan_saves(dir: &Path, mut on_summary: impl FnMut(&Path, &Value, &mut SaveSummary)) -> Vec<SaveSummary> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -1587,7 +1669,8 @@ pub fn list_saves_logic(dir: &Path) -> Vec<SaveSummary> {
         if validate_save_data(&data).is_err() {
             continue;
         }
-        if let Some(summary) = build_save_summary(&path, &data) {
+        if let Some(mut summary) = build_save_summary(&path, &data) {
+            on_summary(&path, &data, &mut summary);
             out.push(summary);
         }
     }
@@ -1598,9 +1681,30 @@ pub fn list_saves_logic(dir: &Path) -> Vec<SaveSummary> {
     out
 }
 
+pub fn list_saves_logic(dir: &Path) -> Vec<SaveSummary> {
+    scan_saves(dir, |_, _, _| {})
+}
+
+pub fn list_saves_indexed(dir: &Path, library: &Library) -> Vec<SaveSummary> {
+    let listed = scan_saves(dir, |path, data, summary| {
+        if let Ok(ids) = library.index_save(path, data) {
+            summary.save_id = ids.save_id;
+            summary.song_id = ids.song_id;
+        }
+    });
+    if std::fs::read_dir(dir).is_ok() {
+        let present: HashSet<String> = listed.iter().map(|s| s.path.clone()).collect();
+        let _ = library.remove_missing_in_dir(dir, &present);
+    }
+    listed
+}
+
 #[tauri::command]
-pub fn list_saves(dir: String) -> Vec<SaveSummary> {
-    list_saves_logic(Path::new(&dir))
+pub fn list_saves(state: State<AppState>, dir: String) -> Vec<SaveSummary> {
+    match state.library.lock() {
+        Ok(library) => list_saves_indexed(Path::new(&dir), &library),
+        Err(_) => list_saves_logic(Path::new(&dir)),
+    }
 }
 
 pub fn delete_save_logic(path: &Path) -> Result<(), String> {
@@ -1613,9 +1717,15 @@ pub fn delete_save_logic(path: &Path) -> Result<(), String> {
     std::fs::remove_file(path).map_err(|e| e.to_string())
 }
 
+pub fn delete_save_indexed(library: &Library, path: &Path) -> Result<(), String> {
+    delete_save_logic(path)?;
+    library.remove_save_by_path(&path.to_string_lossy())
+}
+
 #[tauri::command]
-pub fn delete_save(filepath: String) -> Result<(), String> {
-    delete_save_logic(Path::new(&filepath))
+pub fn delete_save(state: State<AppState>, filepath: String) -> Result<(), String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    delete_save_indexed(&library, Path::new(&filepath))
 }
 
 fn sanitize_save_name(raw: &str) -> Result<String, String> {
@@ -1675,9 +1785,16 @@ pub fn rename_save_logic(path: &Path, new_name: &str) -> Result<String, String> 
     Ok(new_path.to_string_lossy().to_string())
 }
 
+pub fn rename_save_indexed(library: &Library, path: &Path, new_name: &str) -> Result<String, String> {
+    let new_path = rename_save_logic(path, new_name)?;
+    library.move_save(&path.to_string_lossy(), &new_path)?;
+    Ok(new_path)
+}
+
 #[tauri::command]
-pub fn rename_save(filepath: String, new_name: String) -> Result<String, String> {
-    rename_save_logic(Path::new(&filepath), &new_name)
+pub fn rename_save(state: State<AppState>, filepath: String, new_name: String) -> Result<String, String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    rename_save_indexed(&library, Path::new(&filepath), &new_name)
 }
 
 #[tauri::command]

@@ -200,3 +200,13 @@ describe("PedalAiCard threshold explanation", () => {
     expect(document.querySelector(".pedal-ai-card__hint")).toBeNull();
   });
 });
+
+describe("PedalAiCard Regenerate button", () => {
+  it("is a square tile through the Button tile preset and has no bespoke class", () => {
+    const stats: PedalAiStats = { avgDur: 0.5, minDur: 0.3, maxDur: 1.0, pressesPerMin: 50 };
+    render(<PedalAiCard {...baseProps({ stats })} />);
+    const regenerate = screen.getByText(/Regenerate/).closest("button") as HTMLButtonElement;
+    expect(regenerate.className).toContain("btn--tile");
+    expect(regenerate.className).not.toContain("pedal-ai-card__regen");
+  });
+});

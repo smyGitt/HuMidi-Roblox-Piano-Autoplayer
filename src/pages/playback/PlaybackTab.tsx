@@ -18,12 +18,34 @@ import { usePlaybackConfig } from "../../state/PlaybackConfigContext";
 import { useAppSettings } from "../../state/AppSettingsContext";
 import { usePlaybackEngine } from "../../state/PlaybackEngineContext";
 import { useLog } from "../../state/LogContext";
-import { isTauri, getSaveDir, listSaves, renameSave, deleteSave, type SaveSummary } from "../../lib/tauri";
+import {
+  isTauri,
+  getSaveDir,
+  listSaves,
+  renameSave,
+  deleteSave,
+  type SaveSummary,
+} from "../../lib/tauri";
 import { Checkbox } from "../../components/Field";
 import { formatSaveTime } from "../../lib/formatSaveTime";
 import { NO_PEDAL_STYLE } from "./types";
 import { ResetButton } from "../../components/ResetButton";
-import { HANDS_AND_IMPERFECTION_DEFAULTS, TIMING_AND_FEEL_DEFAULTS } from "./humanizeDefaults";
+import {
+  HANDS_AND_IMPERFECTION_DEFAULTS,
+  TIMING_AND_FEEL_DEFAULTS,
+} from "./humanizeDefaults";
+import { HumanizePresetsCard } from "./HumanizePresetsCard";
+import { HumanizePresetDialog } from "../../dialogs/HumanizePresetDialog";
+import {
+  HUMANIZE_PRESETS,
+  MISTAKE_CHANCE_MAX,
+  addUserPreset,
+  detectPreset,
+  parseUserPresets,
+  presetSettings,
+  removeUserPreset,
+  type UserPreset,
+} from "./humanizePresets";
 
 const TABS = ["Info", "Playback", "Humanize"] as const;
 
@@ -54,8 +76,34 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
 
   const [saves, setSaves] = useState<SaveSummary[]>([]);
   const [loadDialogOpen, setLoadDialogOpen] = useState(false);
-  const [loadDialogSelected, setLoadDialogSelected] = useState<string | null>(null);
-  const { maxVisibleSaves } = useAppSettings();
+  const [loadDialogSelected, setLoadDialogSelected] = useState<string | null>(
+    null,
+  );
+  const { maxVisibleSaves, useGlobalSettings } = useAppSettings();
+  const [userPresets, setUserPresets] = usePersistedState<UserPreset[]>(
+    "humanize_user_presets",
+    [],
+    {
+      parse: parseUserPresets,
+    },
+  );
+  const [presetDialogOpen, setPresetDialogOpen] = useState(false);
+  const activePreset = detectPreset(config, userPresets);
+
+  function selectPreset(name: string) {
+    const builtIn = HUMANIZE_PRESETS.find((preset) => preset === name);
+    if (builtIn) {
+      updateConfig(presetSettings(builtIn));
+      return;
+    }
+    const own = userPresets.find((preset) => preset.name === name);
+    if (own) updateConfig(own.settings);
+  }
+
+  function createPreset(name: string) {
+    setUserPresets(addUserPreset(userPresets, name, config));
+    setPresetDialogOpen(false);
+  }
 
   function openLoadDialog(selectedFilepath: string | null) {
     setLoadDialogSelected(selectedFilepath);
@@ -142,19 +190,217 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
             />
           )
         }
-      >          {subTab === 0 && (            <div className="playback-tab__file-page"> <SavedSongsPanel saves={saves.slice(0, maxVisibleSaves).map((s) => ({ filepath: s.path, saveName: s.filename.replace(/\.json$/i, ""), songName: s.song_name, timeStr: formatSaveTime(s.last_accessed), }))} onRefresh={() => void refreshSaves()} onOpenAll={() => openLoadDialog(null)} onSaveClick={(save) => openLoadDialog(save.filepath)} /> </div>          )}          {subTab === 1 && (            <div className="playback-tab__playback-page">              <div className="playback-tab__two-col">                <PerformanceCard                  config={config}                  onChange={updateConfig}                  onReset={() => updateConfig({ transpose: 0, pedal_style: "ai", pedal_before_humanize: true })}                  midiPedalAvailable={false}                />                <OptionsCard                  config={config}                  onChange={updateConfig}                  onReset={() => updateConfig({ use_88_key_layout: false, countdown: true, release_pedal_on_start: false, debug_mode: false })}                />              </div>              <TempoCard                tempo={config.tempo}                originalBpm={engine.originalBpm}                onTempoChange={(v) => updateConfig({ tempo: v })}              />              <PedalAiCard
-                hasThresholds={engine.hasCompiledPedal && engine.aiCurves !== null}
-                confidence={engine.pedalConfidence}
-                generateEnabled={engine.hasCompiledNotes && config.pedal_style !== NO_PEDAL_STYLE}
-                curves={{ on: config.pedal_curve_on, off: config.pedal_curve_off }}
-                stats={engine.aiStats}
-                onGenerate={engine.generatePedal}
-                onCurvesChange={(curves) => updateConfig({ pedal_curve_on: curves.on, pedal_curve_off: curves.off })}
-                onReset={() => {
-                  const curves = engine.defaultAiCurves;
-                  if (curves) updateConfig({ pedal_curve_on: curves.on, pedal_curve_off: curves.off });
-                }}
-              />            </div>          )}          {subTab === 2 && (            <div className="playback-tab__humanize-page">              <HumanizeMasterRow                humanizeAll={humanizeAll}                simulateHands={config.simulate_hands}                chordRoll={config.enable_chord_roll}                onHumanizeAllChange={toggleAll}                onSimulateHandsChange={(v) => updateConfig({ simulate_hands: v })}                onChordRollChange={(v) => updateConfig({ enable_chord_roll: v })}                onReset={() => updateConfig({ simulate_hands: false, enable_chord_roll: false })}              />              <Card title="TIMING & FEEL" titleButtons={<ResetButton onReset={() => updateConfig(TIMING_AND_FEEL_DEFAULTS)} />}>                <HumRow                  name="Vary Timing"                  desc="notes start a little early or late, like a real player"                  checked={config.vary_timing}                  onCheckedChange={(v) => updateConfig({ vary_timing: v })}                  min={0}                  max={0.1}                  value={config.timing_variance}                  suffix=" s"                  decimals={3}                  onValueChange={(v) => updateConfig({ timing_variance: v })}                />                <HumRow                  name="Vary Articulation"                  desc="some notes get held a bit longer or shorter"                  checked={config.vary_articulation}                  onCheckedChange={(v) => updateConfig({ vary_articulation: v })}                  min={50}                  max={100}                  value={config.articulation}                  suffix="%"                  decimals={1}                  onValueChange={(v) => updateConfig({ articulation: v })}                />                <HumRow                  name="Tempo Sway"                  desc="the speed drifts a little faster and slower as the song goes"                  checked={config.enable_tempo_sway}                  onCheckedChange={(v) => updateConfig({ enable_tempo_sway: v })}                  min={0}                  max={0.1}                  value={config.tempo_sway_intensity}                  suffix=" s"                  decimals={3}                  onValueChange={(v) => updateConfig({ tempo_sway_intensity: v })}                />                <div className="control-row hum-row__indent">                  <label className="check-pair__inline">                    <Checkbox                      disabled={!config.enable_tempo_sway}                      checked={config.invert_tempo_sway}                      onChange={(e) => updateConfig({ invert_tempo_sway: e.target.checked })}                    />                    Invert Sway                  </label>                  <InfoTip text="makes the speed changes go the opposite way" />                </div>              </Card>              <Card title="HANDS & IMPERFECTION" titleButtons={<ResetButton onReset={() => updateConfig(HANDS_AND_IMPERFECTION_DEFAULTS)} />}>                <HumRow                  name="Hand Drift"                  desc="your hands slowly slip out of sync with each other"                  checked={config.enable_drift_correction}                  onCheckedChange={(v) => updateConfig({ enable_drift_correction: v })}                  min={0}                  max={100}                  value={config.drift_decay_factor}                  suffix="%"                  decimals={1}                  onValueChange={(v) => updateConfig({ drift_decay_factor: v })}                />                <HumRow                  name="Mistake Chance"                  desc="once in a while a note gets missed or played wrong"                  checked={config.enable_mistakes}                  onCheckedChange={(v) => updateConfig({ enable_mistakes: v })}                  min={0}                  max={10}                  value={config.mistake_chance}                  suffix="%"                  decimals={1}                  onValueChange={(v) => updateConfig({ mistake_chance: v })}                />              </Card>            </div>          )}
+      >
+        {" "}
+        {subTab === 0 && (
+          <div className="playback-tab__file-page">
+            {" "}
+            <SavedSongsPanel
+              saves={saves
+                .slice(0, maxVisibleSaves)
+                .map((s) => ({
+                  filepath: s.path,
+                  saveName: s.filename.replace(/\.json$/i, ""),
+                  songName: s.song_name,
+                  timeStr: formatSaveTime(s.last_accessed),
+                }))}
+              onRefresh={() => void refreshSaves()}
+              onOpenAll={() => openLoadDialog(null)}
+              onSaveClick={(save) => openLoadDialog(save.filepath)}
+            />{" "}
+          </div>
+        )}{" "}
+        {subTab === 1 && (
+          <div className="playback-tab__playback-page">
+            {" "}
+            <div className="playback-tab__two-col">
+              {" "}
+              <PerformanceCard
+                config={config}
+                onChange={updateConfig}
+                onReset={() =>
+                  updateConfig({
+                    transpose: 0,
+                    pedal_style: "ai",
+                    pedal_before_humanize: true,
+                  })
+                }
+                midiPedalAvailable={false}
+              />{" "}
+              <OptionsCard
+                config={config}
+                onChange={updateConfig}
+                onReset={() =>
+                  updateConfig({
+                    use_88_key_layout: false,
+                    countdown: true,
+                    release_pedal_on_start: false,
+                    debug_mode: false,
+                  })
+                }
+              />{" "}
+            </div>{" "}
+            <TempoCard
+              tempo={config.tempo}
+              originalBpm={engine.originalBpm}
+              onTempoChange={(v) => updateConfig({ tempo: v })}
+            />{" "}
+            <PedalAiCard
+              hasThresholds={
+                engine.hasCompiledPedal && engine.aiCurves !== null
+              }
+              confidence={engine.pedalConfidence}
+              generateEnabled={
+                engine.hasCompiledNotes && config.pedal_style !== NO_PEDAL_STYLE
+              }
+              curves={{
+                on: config.pedal_curve_on,
+                off: config.pedal_curve_off,
+              }}
+              stats={engine.aiStats}
+              onGenerate={engine.generatePedal}
+              onCurvesChange={(curves) =>
+                updateConfig({
+                  pedal_curve_on: curves.on,
+                  pedal_curve_off: curves.off,
+                })
+              }
+              onReset={() => {
+                const curves = engine.defaultAiCurves;
+                if (curves)
+                  updateConfig({
+                    pedal_curve_on: curves.on,
+                    pedal_curve_off: curves.off,
+                  });
+              }}
+            />{" "}
+          </div>
+        )}{" "}
+        {subTab === 2 && (
+          <div className="playback-tab__humanize-page">
+            {" "}
+            <HumanizePresetsCard
+              active={activePreset}
+              userPresets={userPresets}
+              onSelect={selectPreset}
+              onCreate={() => setPresetDialogOpen(true)}
+              onRemove={(name) =>
+                setUserPresets(removeUserPreset(userPresets, name))
+              }
+            />{" "}
+            <HumanizeMasterRow
+              humanizeAll={humanizeAll}
+              simulateHands={config.simulate_hands}
+              chordRoll={config.enable_chord_roll}
+              onHumanizeAllChange={toggleAll}
+              onSimulateHandsChange={(v) => updateConfig({ simulate_hands: v })}
+              onChordRollChange={(v) => updateConfig({ enable_chord_roll: v })}
+              onReset={() =>
+                updateConfig({
+                  simulate_hands: false,
+                  enable_chord_roll: false,
+                })
+              }
+            />{" "}
+            <Card
+              title="TIMING & FEEL"
+              titleButtons={
+                <ResetButton
+                  onReset={() => updateConfig(TIMING_AND_FEEL_DEFAULTS)}
+                />
+              }
+            >
+              {" "}
+              <HumRow
+                name="Vary Timing"
+                desc="notes start a little early or late, like a real player"
+                checked={config.vary_timing}
+                onCheckedChange={(v) => updateConfig({ vary_timing: v })}
+                min={0}
+                max={0.1}
+                value={config.timing_variance}
+                suffix=" s"
+                decimals={3}
+                onValueChange={(v) => updateConfig({ timing_variance: v })}
+              />{" "}
+              <HumRow
+                name="Vary Articulation"
+                desc="some notes get held a bit longer or shorter"
+                checked={config.vary_articulation}
+                onCheckedChange={(v) => updateConfig({ vary_articulation: v })}
+                min={50}
+                max={100}
+                value={config.articulation}
+                suffix="%"
+                decimals={1}
+                onValueChange={(v) => updateConfig({ articulation: v })}
+              />{" "}
+              <HumRow
+                name="Tempo Sway"
+                desc="the speed drifts a little faster and slower as the song goes"
+                checked={config.enable_tempo_sway}
+                onCheckedChange={(v) => updateConfig({ enable_tempo_sway: v })}
+                min={0}
+                max={0.1}
+                value={config.tempo_sway_intensity}
+                suffix=" s"
+                decimals={3}
+                onValueChange={(v) => updateConfig({ tempo_sway_intensity: v })}
+              />{" "}
+              <div className="control-row hum-row__indent">
+                {" "}
+                <label className="check-pair__inline">
+                  {" "}
+                  <Checkbox
+                    disabled={!config.enable_tempo_sway}
+                    checked={config.invert_tempo_sway}
+                    onChange={(e) =>
+                      updateConfig({ invert_tempo_sway: e.target.checked })
+                    }
+                  />{" "}
+                  Invert Sway{" "}
+                </label>{" "}
+                <InfoTip text="makes the speed changes go the opposite way" />{" "}
+              </div>{" "}
+            </Card>{" "}
+            <Card
+              title="HANDS & IMPERFECTION"
+              titleButtons={
+                <ResetButton
+                  onReset={() => updateConfig(HANDS_AND_IMPERFECTION_DEFAULTS)}
+                />
+              }
+            >
+              {" "}
+              <HumRow
+                name="Hand Drift"
+                desc="your hands slowly slip out of sync with each other"
+                checked={config.enable_drift_correction}
+                onCheckedChange={(v) =>
+                  updateConfig({ enable_drift_correction: v })
+                }
+                min={0}
+                max={100}
+                value={config.drift_decay_factor}
+                suffix="%"
+                decimals={1}
+                onValueChange={(v) => updateConfig({ drift_decay_factor: v })}
+              />{" "}
+              <HumRow
+                name="Mistake Chance"
+                desc="once in a while a note gets missed or played wrong"
+                checked={config.enable_mistakes}
+                onCheckedChange={(v) => updateConfig({ enable_mistakes: v })}
+                min={0}
+                max={MISTAKE_CHANCE_MAX}
+                value={config.mistake_chance}
+                suffix="%"
+                decimals={1}
+                onValueChange={(v) => updateConfig({ mistake_chance: v })}
+              />{" "}
+            </Card>{" "}
+          </div>
+        )}
       </TabPage>
 
       <ApplyToast
@@ -163,21 +409,41 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
         onDiscard={engine.discardConfigChanges}
       />
 
+      {presetDialogOpen && (
+        <HumanizePresetDialog
+          userPresets={userPresets}
+          onCancel={() => setPresetDialogOpen(false)}
+          onSave={createPreset}
+        />
+      )}
+
       {loadDialogOpen && (
         <LoadSaveDialog
           saves={saves.map(toSaveEntry)}
           initialSelected={loadDialogSelected}
           onCancel={() => setLoadDialogOpen(false)}
           onLoad={(save) => {
-            updateConfig({ tempo: save.tempo, use_88_key_layout: save.use88Key });
-            void engine.resumeSave(save.filepath, save.saveName);
+            if (useGlobalSettings) {
+              void engine.loadSaveWithCurrentSettings(
+                save.filepath,
+                save.saveName,
+              );
+            } else {
+              updateConfig({
+                tempo: save.tempo,
+                use_88_key_layout: save.use88Key,
+              });
+              void engine.resumeSave(save.filepath, save.saveName);
+            }
             setLoadDialogOpen(false);
           }}
           onLoadAndEdit={(save) => {
             void engine.loadSaveForEditing(save.filepath, save.saveName);
             setLoadDialogOpen(false);
           }}
-          onRename={(filepath, newName) => void handleRenameSave(filepath, newName)}
+          onRename={(filepath, newName) =>
+            void handleRenameSave(filepath, newName)
+          }
           onDelete={(filepath) => void handleDeleteSave(filepath)}
         />
       )}

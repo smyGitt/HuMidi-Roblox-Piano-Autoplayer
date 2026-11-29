@@ -88,3 +88,13 @@ describe("LoadSaveDialog footer", () => {
     expect(handlers.onLoadAndEdit).not.toHaveBeenCalled();
   });
 });
+
+describe("LoadSaveDialog save rows", () => {
+  it("indent the save rows through the Button indent preset", () => {
+    renderDialog();
+    for (const name of ["first", "second"]) {
+      const row = screen.getByText(name).closest("button") as HTMLButtonElement;
+      expect(row.className.split(" ")).toEqual(expect.arrayContaining(["btn--item", "btn--indent"]));
+    }
+  });
+});

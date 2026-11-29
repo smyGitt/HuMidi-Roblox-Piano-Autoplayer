@@ -7,7 +7,13 @@ use crate::core::config::PlaybackConfig;
 use crate::core::midi::get_time_group_indices;
 use crate::core::models::{MusicalSection, Note};
 
-const DRIFT_NOISE_SIGMA: f64 = 0.004;
+const DRIFT_NOISE_SIGMA: f64 = 0.002;
+const DRIFT_LIMIT: f64 = 0.02;
+
+fn step_drift(drift: f64, noise: f64) -> f64 {
+    let bound = DRIFT_LIMIT.max(drift.abs());
+    (drift + noise).clamp(-bound, bound)
+}
 
 pub fn round_resync_key(t: f64) -> i64 {
     (t * 100.0).round() as i64
@@ -120,9 +126,9 @@ impl Humanizer {
             if enable_drift {
                 let drift_noise = sample_gaussian(&mut rng, 0.0, DRIFT_NOISE_SIGMA);
                 if hand == "left" {
-                    self.left_hand_drift += drift_noise;
+                    self.left_hand_drift = step_drift(self.left_hand_drift, drift_noise);
                 } else {
-                    self.right_hand_drift += drift_noise;
+                    self.right_hand_drift = step_drift(self.right_hand_drift, drift_noise);
                 }
             }
         }

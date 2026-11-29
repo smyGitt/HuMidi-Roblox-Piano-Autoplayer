@@ -37,6 +37,8 @@ pub fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> 
         commands::import_theme_file,
         commands::write_text_file,
         commands::read_image_data_url,
+        commands::get_song_thumbnail,
+        commands::set_song_thumbnail,
         commands::save_playback,
         commands::check_save_name,
         commands::load_save_file,

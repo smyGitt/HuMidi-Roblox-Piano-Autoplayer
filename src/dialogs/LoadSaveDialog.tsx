@@ -85,6 +85,7 @@ export function LoadSaveDialog({ saves, initialSelected = null, onCancel, onLoad
                 <Button
                   key={s.filepath}
                   variant="item"
+                  indent
                   active={selected === s.filepath}
                   onClick={() => setSelected(s.filepath)}
                 >

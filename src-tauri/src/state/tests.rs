@@ -82,3 +82,40 @@ mod test_from_config_manager {
         assert!(state.hook_seen.is_duplicate(RawKey::Char('g'), true));
     }
 }
+
+mod test_library {
+    use super::*;
+
+    #[test]
+    fn test_the_library_database_lives_in_the_config_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::from_config_manager(config_manager_in(dir.path()));
+        assert!(dir.path().join("library.db").exists());
+        let library = state.library.lock().unwrap();
+        let song = library.song_for_hash("h", "Song").unwrap();
+        assert!(library.song(&song).unwrap().is_some());
+    }
+
+    #[test]
+    fn test_the_library_survives_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let song = {
+            let state = AppState::from_config_manager(config_manager_in(dir.path()));
+            let library = state.library.lock().unwrap();
+            library.song_for_hash("h", "Song").unwrap()
+        };
+        let state = AppState::from_config_manager(config_manager_in(dir.path()));
+        assert_eq!(state.library.lock().unwrap().song_for_hash("h", "x").unwrap(), song);
+    }
+
+    #[test]
+    fn test_an_unusable_config_folder_falls_back_to_a_working_in_memory_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let not_a_folder = dir.path().join("file");
+        std::fs::write(&not_a_folder, "x").unwrap();
+        let state = AppState::from_config_manager(config_manager_in(&not_a_folder));
+        let library = state.library.lock().unwrap();
+        let song = library.song_for_hash("h", "Song").unwrap();
+        assert!(library.song(&song).unwrap().is_some());
+    }
+}

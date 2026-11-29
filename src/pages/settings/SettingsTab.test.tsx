@@ -283,6 +283,63 @@ describe("SettingsTab > System page", () => {
   });
 });
 
+describe("SettingsTab > System page > Saves card", () => {
+  const OVERWRITE_LABEL = "Allow overwriting saves";
+  const GLOBAL_LABEL = "Use global settings when loading saves";
+
+  function switchNamed(name: string): HTMLElement {
+    return screen.getByRole("switch", { name });
+  }
+
+  function tipOf(label: string): string | null {
+    const row = screen.getByText(label).closest(".control-row") as HTMLElement;
+    const tip = row.querySelector(".info-tip") as HTMLElement;
+    expect(tip).not.toBeNull();
+    fireEvent.mouseEnter(tip);
+    const text = screen.getByRole("tooltip").textContent;
+    fireEvent.mouseLeave(tip);
+    return text;
+  }
+
+  it("is a card titled Saves with both switches off by default", () => {
+    renderSettings();
+    fireEvent.click(screen.getByText("System"));
+    expect(screen.getByText("Saves").closest(".card__title-row")).not.toBeNull();
+    expect(switchNamed(OVERWRITE_LABEL).getAttribute("aria-checked")).toBe("false");
+    expect(switchNamed(GLOBAL_LABEL).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("each switch persists under its own key", async () => {
+    renderSettings();
+    fireEvent.click(screen.getByText("System"));
+    fireEvent.click(switchNamed(OVERWRITE_LABEL));
+    await waitFor(() => expect(tauriMocks.saveAppConfig).toHaveBeenCalledWith({ allow_overwrite_saves: true }));
+    expect(switchNamed(GLOBAL_LABEL).getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(switchNamed(GLOBAL_LABEL));
+    await waitFor(() => expect(tauriMocks.saveAppConfig).toHaveBeenCalledWith({ use_global_settings: true }));
+    expect(switchNamed(OVERWRITE_LABEL).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("shows the saved choices after a restart", async () => {
+    tauriMocks.loadAppConfig.mockResolvedValue({ allow_overwrite_saves: true, use_global_settings: true });
+    renderSettings();
+    fireEvent.click(screen.getByText("System"));
+    await waitFor(() => expect(switchNamed(OVERWRITE_LABEL).getAttribute("aria-checked")).toBe("true"));
+    expect(switchNamed(GLOBAL_LABEL).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("explains each option behind an info icon", () => {
+    renderSettings();
+    fireEvent.click(screen.getByText("System"));
+    expect(tipOf(OVERWRITE_LABEL)).toBe(
+      "Saving under a name that already exists replaces that save instead of showing an error.",
+    );
+    expect(tipOf(GLOBAL_LABEL)).toBe(
+      "Load opens a save with the settings you are using now, instead of the settings stored in the save. Load and Edit still uses the save's own settings.",
+    );
+  });
+});
+
 const KEYBOARD_CARD_TITLE = "Keyboard access (Linux)";
 const KEYBOARD_SWITCH_LABEL = "Always listen to keys (Linux)";
 const KEYBOARD_WARNING =

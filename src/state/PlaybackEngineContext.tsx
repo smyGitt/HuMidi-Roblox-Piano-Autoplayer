@@ -83,9 +83,10 @@ interface PlaybackEngineValue {
   seek: (time: number) => Promise<void>;
   isSaving: boolean;
   saveCount: number;
-  save: (name?: string) => Promise<SaveResult>;
+  save: (name?: string, overwrite?: boolean) => Promise<SaveResult>;
   resumeSave: (filepath: string, label: string) => Promise<void>;
   loadSaveForEditing: (filepath: string, label: string) => Promise<void>;
+  loadSaveWithCurrentSettings: (filepath: string, label: string) => Promise<void>;
   loadError: string | null;
   dismissLoadError: () => void;
   playbackError: string | null;
@@ -530,7 +531,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     await invokeSeekPlayback(time);
   }
 
-  async function save(name?: string): Promise<SaveResult> {
+  async function save(name?: string, overwrite = false): Promise<SaveResult> {
     if (!isTauri()) {
       appendLog("Save unavailable outside the desktop app");
       return { error: "Save unavailable outside the desktop app" };
@@ -557,6 +558,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
         selectedTracksInfo,
         fileName,
         name ?? defaultSaveName(fileName),
+        overwrite,
       );
       appendLog(`Saved to ${path}`);
       setSaveCount((c) => c + 1);
@@ -614,8 +616,16 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
   }
 
   async function loadSaveForEditing(filepath: string, label: string) {
+    await openSaveFromMidi(filepath, label, false);
+  }
+
+  async function loadSaveWithCurrentSettings(filepath: string, label: string) {
+    await openSaveFromMidi(filepath, label, true);
+  }
+
+  async function openSaveFromMidi(filepath: string, label: string, useCurrentSettings: boolean) {
     if (!isTauri()) {
-      appendLog("Load and Edit unavailable outside the desktop app");
+      appendLog(useCurrentSettings ? "Load unavailable outside the desktop app" : "Load and Edit unavailable outside the desktop app");
       return;
     }
     setLoadError(null);
@@ -624,11 +634,18 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     try {
       plan = await invokeLoadSaveForEdit(filepath);
     } catch (e) {
+      if (useCurrentSettings) {
+        appendLog(`Could not reopen ${label} with the current settings, loading it as saved: ${String(e)}`);
+        await resumeSave(filepath, label);
+        return;
+      }
       appendLog(`Failed to open ${label} for editing: ${String(e)}`);
       setLoadError(String(e));
       return;
     }
-    const settings = fromBackendConfig(plan.settings);
+    const settings = useCurrentSettings
+      ? { ...configRef.current, midi_file: plan.midi_file, pedal_curve_on: [], pedal_curve_off: [] }
+      : fromBackendConfig(plan.settings);
     const info: SelectedTrackInfo[] = plan.tracks.map((t) => [t.index, t.role]);
     const version = beginSong(plan.midi_file, fileNameFromPath(plan.midi_file));
     let parsed: ParsedMidiStructure;
@@ -636,6 +653,11 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
       parsed = await parseMidiStructure(plan.midi_file);
     } catch (e) {
       if (version !== songVersionRef.current) return;
+      if (useCurrentSettings) {
+        appendLog(`Could not read the MIDI file of ${label}, loading it as saved: ${String(e)}`);
+        await resumeSave(filepath, label);
+        return;
+      }
       appendLog(`Failed to parse MIDI: ${String(e)}`);
       setLoadError(`The MIDI file could not be read: ${String(e)}`);
       return;
@@ -645,10 +667,10 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     setOriginalBpm(parsed.initial_bpm);
     setSelectedTracksInfo(info);
     setParts(plan.tracks.map((t) => toTrackPart(t.name, t.note_count, t.role)));
-    setLegacyThresholdNotice(plan.legacy_pedal_thresholds);
+    setLegacyThresholdNotice(useCurrentSettings ? false : plan.legacy_pedal_thresholds);
     updateSnapshot({ tempo: `${Math.round(parsed.initial_bpm)} BPM` });
     updateConfig(settings);
-    appendLog(`Opened ${label} for editing`);
+    appendLog(useCurrentSettings ? `Opened ${label} with the current settings` : `Opened ${label} for editing`);
     if (await compileNotesNow(info, settings)) await compilePedalNow(settings);
   }
 
@@ -778,6 +800,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     save,
     resumeSave,
     loadSaveForEditing,
+    loadSaveWithCurrentSettings,
     loadError,
     dismissLoadError: () => setLoadError(null),
     playbackError,

@@ -6,6 +6,7 @@ use crate::managers::config_manager::ConfigManager;
 use crate::managers::hook_seen::HookSeen;
 use crate::managers::hotkey_manager::HotkeyManager;
 use crate::managers::injected_echo::InjectedEchoes;
+use crate::managers::library::Library;
 use crate::managers::theme_manager::ThemeManager;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
@@ -37,6 +38,8 @@ pub struct PlaybackHandle {
     pub thread: JoinHandle<()>,
 }
 
+const LIBRARY_FILE_NAME: &str = "library.db";
+
 pub struct AppState {
     pub pedal_model: Mutex<Option<Arc<PedalModel>>>,
     pub parsed_tracks: Mutex<Option<Vec<MidiTrack>>>,
@@ -52,6 +55,7 @@ pub struct AppState {
     pub app_config: Mutex<serde_json::Value>,
     pub theme_manager: Mutex<ThemeManager>,
     pub uinput_sink: Mutex<Option<SharedSink>>,
+    pub library: Mutex<Library>,
 }
 
 impl Default for AppState {
@@ -63,6 +67,9 @@ impl Default for AppState {
 impl AppState {
     pub fn from_config_manager(mut config_manager: ConfigManager) -> Self {
         let app_config = config_manager.load();
+        let library = Library::open(&config_manager.config_dir.join(LIBRARY_FILE_NAME))
+            .or_else(|_| Library::open_in_memory())
+            .expect("an in-memory library always opens");
         let mut hotkey_manager = HotkeyManager::new();
         hotkey_manager.restore_from_config(&app_config);
         AppState {
@@ -80,6 +87,7 @@ impl AppState {
             app_config: Mutex::new(app_config),
             theme_manager: Mutex::new(ThemeManager::new()),
             uinput_sink: Mutex::new(None),
+            library: Mutex::new(library),
         }
     }
 }

@@ -140,6 +140,8 @@ export interface SaveSummary {
   pedal_style: string;
   use_88_key_layout: boolean;
   humanization: string[];
+  save_id: string;
+  song_id: string;
 }
 
 export type TempoEvent = [number, number];
@@ -336,6 +338,14 @@ export async function writeTextFile(path: string, contents: string): Promise<voi
   return invoke("write_text_file", { path, contents });
 }
 
+export async function getSongThumbnail(midiPath: string): Promise<string | null> {
+  return invoke("get_song_thumbnail", { midiPath });
+}
+
+export async function setSongThumbnail(midiPath: string, imagePath: string | null): Promise<string | null> {
+  return invoke("set_song_thumbnail", { midiPath, imagePath });
+}
+
 export async function readImageDataUrl(path: string): Promise<string> {
   return invoke("read_image_data_url", { path });
 }
@@ -350,17 +360,19 @@ export async function savePlayback(
   selectedTracksInfo: SelectedTrackInfo[],
   originalFilename: string,
   saveName: string,
+  overwrite: boolean,
 ): Promise<string> {
   return invoke("save_playback", {
     config: toBackendConfig(config, midiFile),
     selectedTracksInfo,
     originalFilename,
     saveName,
+    overwrite,
   });
 }
 
-export async function checkSaveName(name: string): Promise<string> {
-  return invoke("check_save_name", { name });
+export async function checkSaveName(name: string, overwrite: boolean): Promise<string> {
+  return invoke("check_save_name", { name, overwrite });
 }
 
 export async function loadSaveFile(filepath: string): Promise<unknown> {

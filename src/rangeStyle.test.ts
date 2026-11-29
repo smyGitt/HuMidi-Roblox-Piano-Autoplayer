@@ -100,13 +100,13 @@ describe("control row label", () => {
 });
 
 describe("info tip highlight", () => {
-  it("is only the icon: no background box on hover, no padding around it", () => {
-    expect(ruleBody(".info-tip .btn")).toMatch(/padding:\s*0/);
-    expect(ruleBody(".info-tip .btn--icon:hover:not(:disabled)")).toMatch(/background:\s*transparent/);
+  it("is only the icon: the bare variant has no padding and no hover box", () => {
+    expect(ruleBody(".btn--bare")).toMatch(/padding:\s*0/);
+    expect(appCss).not.toMatch(/\n\.btn--bare:hover/);
   });
 
-  it("lights the icon itself while the message is open", () => {
-    expect(ruleBody('.info-tip .btn[aria-expanded="true"]')).toMatch(/color:\s*var\(--text_primary\)/);
+  it("lights the icon itself while the message is open, through the bare variant's active state", () => {
+    expect(ruleBody(".btn--bare.btn--active")).toMatch(/color:\s*var\(--text_primary\)/);
   });
 });
 

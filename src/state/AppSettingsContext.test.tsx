@@ -221,3 +221,53 @@ describe("AppSettingsContext (Tauri mode, isTauri() = true)", () => {
     expect(tauriMocks.saveAppConfig).toHaveBeenCalledWith({ auto_check_updates: false });
   });
 });
+
+describe("AppSettingsContext save options (default off)", () => {
+  it("both start off", () => {
+    const { result } = renderHook(() => useAppSettings(), { wrapper });
+    expect(result.current.allowOverwriteSaves).toBe(false);
+    expect(result.current.useGlobalSettings).toBe(false);
+  });
+
+  it("hydrates both from the config file", async () => {
+    tauriMocks.isTauri.mockReturnValue(true);
+    tauriMocks.loadAppConfig.mockReturnValue(
+      Promise.resolve({ allow_overwrite_saves: true, use_global_settings: true }),
+    );
+    const { result } = renderHook(() => useAppSettings(), { wrapper });
+    await waitFor(() => expect(result.current.allowOverwriteSaves).toBe(true));
+    expect(result.current.useGlobalSettings).toBe(true);
+  });
+
+  it("ignores values of the wrong type", async () => {
+    tauriMocks.isTauri.mockReturnValue(true);
+    tauriMocks.loadAppConfig.mockReturnValue(
+      Promise.resolve({ allow_overwrite_saves: "yes", use_global_settings: 1 }),
+    );
+    const { result } = renderHook(() => useAppSettings(), { wrapper });
+    await waitFor(() => expect(tauriMocks.loadAppConfig).toHaveBeenCalled());
+    expect(result.current.allowOverwriteSaves).toBe(false);
+    expect(result.current.useGlobalSettings).toBe(false);
+  });
+
+  it("each setter persists under its own key and leaves the other alone", async () => {
+    tauriMocks.isTauri.mockReturnValue(true);
+    const { result } = renderHook(() => useAppSettings(), { wrapper });
+    await act(async () => result.current.setAllowOverwriteSaves(true));
+    expect(result.current.allowOverwriteSaves).toBe(true);
+    expect(result.current.useGlobalSettings).toBe(false);
+    expect(tauriMocks.saveAppConfig).toHaveBeenCalledWith({ allow_overwrite_saves: true });
+    await act(async () => result.current.setUseGlobalSettings(true));
+    expect(result.current.useGlobalSettings).toBe(true);
+    expect(tauriMocks.saveAppConfig).toHaveBeenCalledWith({ use_global_settings: true });
+  });
+
+  it("setters change local state only in preview mode", () => {
+    const { result } = renderHook(() => useAppSettings(), { wrapper });
+    act(() => result.current.setAllowOverwriteSaves(true));
+    act(() => result.current.setUseGlobalSettings(true));
+    expect(result.current.allowOverwriteSaves).toBe(true);
+    expect(result.current.useGlobalSettings).toBe(true);
+    expect(tauriMocks.saveAppConfig).not.toHaveBeenCalled();
+  });
+});

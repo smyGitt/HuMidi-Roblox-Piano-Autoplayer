@@ -109,7 +109,7 @@ export function PedalAiCard({
                     <span>Presses/min: {stats.pressesPerMin.toFixed(1)}</span>
                   </div>
                 )}
-                <Button className="pedal-ai-card__regen" onClick={onGenerate}>
+                <Button tile onClick={onGenerate}>
                   <ArrowClockwiseIcon weight="fill" />
                   Regenerate
                 </Button>
