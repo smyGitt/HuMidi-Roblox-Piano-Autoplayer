@@ -11,20 +11,18 @@ function hasRule(selector: string): boolean {
 }
 
 describe("Button tab variant carries its whole look", () => {
-  it("has the tab outline, top corners, centered label and positioning in the variant itself", () => {
+  it("has the top corners, centered label and positioning in the variant itself, with no outline", () => {
     const body = ruleBody(".btn--tab");
-    expect(body).toMatch(/border:\s*var\(--border-width\)\s+solid\s+var\(--border\)/);
-    expect(body).toMatch(/border-bottom:\s*none/);
+    expect(body).toMatch(/border:\s*none/);
     expect(body).toMatch(/border-radius:\s*var\(--radius\)\s+var\(--radius\)\s+0\s+0/);
     expect(body).toMatch(/position:\s*relative/);
     expect(body).toMatch(/text-align:\s*center/);
   });
 
-  it("paints the active tab in the page color and lets it overlap the row's edge, inside the variant", () => {
+  it("paints the active tab in the page color, inside the variant", () => {
     const body = ruleBody(".btn--tab.btn--active");
     expect(body).toMatch(/color:\s*var\(--accent\)/);
     expect(body).toMatch(/background:\s*var\(--bg_primary\)/);
-    expect(body).toMatch(/margin-bottom:\s*calc\(var\(--border-width\)\s*\*\s*-1\)/);
   });
 
   it("no longer needs rules scoped under the tab row", () => {

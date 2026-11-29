@@ -1,15 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { ThemeProvider, useTheme } from "./theme/ThemeProvider";
-import { AppSettingsProvider, useAppSettings } from "./state/AppSettingsContext";
-import { PlaybackConfigProvider, usePlaybackConfig } from "./state/PlaybackConfigContext";
+import {
+  AppSettingsProvider,
+  useAppSettings,
+} from "./state/AppSettingsContext";
+import {
+  PlaybackConfigProvider,
+  usePlaybackConfig,
+} from "./state/PlaybackConfigContext";
 import { LogProvider, useLog } from "./state/LogContext";
-import { PlaybackEngineProvider, usePlaybackEngine } from "./state/PlaybackEngineContext";
-import { SongImageProvider, useSongImage } from "./state/SongImageContext";
+import {
+  PlaybackEngineProvider,
+  usePlaybackEngine,
+} from "./state/PlaybackEngineContext";
+import { SongImageProvider } from "./state/SongImageContext";
 import { Sidebar } from "./components/Sidebar";
 import { TransportBar } from "./components/TransportBar";
 import { FileHeader } from "./components/FileHeader";
-import { HeaderGlass } from "./components/HeaderGlass";
-import { TrackSelectionDialog, type HandRole } from "./dialogs/TrackSelectionDialog";
+import {
+  TrackSelectionDialog,
+  type HandRole,
+} from "./dialogs/TrackSelectionDialog";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
 import { PlaybackTab } from "./pages/playback/PlaybackTab";
 import { VisualizerTab } from "./pages/visualizer/VisualizerTab";
@@ -40,10 +51,18 @@ const PAGE_TITLES: Record<PageId, string> = {
 };
 
 function AppShell() {
-  const [activePage, setActivePage] = usePersistedState<PageId>("ui_active_page", "playback", {
-    parse: parseOneOf(PAGE_IDS),
-  });
-  const [isCollapsed, setIsCollapsed] = usePersistedState("ui_collapsed", false, { parse: parseBoolean });
+  const [activePage, setActivePage] = usePersistedState<PageId>(
+    "ui_active_page",
+    "playback",
+    {
+      parse: parseOneOf(PAGE_IDS),
+    },
+  );
+  const [isCollapsed, setIsCollapsed] = usePersistedState(
+    "ui_collapsed",
+    false,
+    { parse: parseBoolean },
+  );
   const [trackSelectionOpen, setTrackSelectionOpen] = useState(false);
   const windowRef = useRef<HTMLDivElement>(null);
   const { appendLog } = useLog();
@@ -62,7 +81,6 @@ function AppShell() {
     dismissUpdateAvailable,
   } = useAppSettings();
   const engine = usePlaybackEngine();
-  const songImage = useSongImage();
   const { config } = usePlaybackConfig();
 
   useEffect(() => {
@@ -84,17 +102,25 @@ function AppShell() {
   const wasRunningRef = useRef(false);
 
   useEffect(() => {
-    if (playbackRunning && !wasRunningRef.current && switchOnPlayRef.current && visualizerAvailableRef.current) {
+    if (
+      playbackRunning &&
+      !wasRunningRef.current &&
+      switchOnPlayRef.current &&
+      visualizerAvailableRef.current
+    ) {
       setActivePage("visualizer");
     }
     wasRunningRef.current = playbackRunning;
   }, [playbackRunning, setActivePage]);
 
   useEffect(() => {
-    if (engine.tracks.length > 0 && engine.parts.length === 0) setTrackSelectionOpen(true);
+    if (engine.tracks.length > 0 && engine.parts.length === 0)
+      setTrackSelectionOpen(true);
   }, [engine.tracks]);
 
-  async function confirmTrackSelection(selection: { index: number; role: HandRole }[]) {
+  async function confirmTrackSelection(
+    selection: { index: number; role: HandRole }[],
+  ) {
     await engine.confirmTrackSelection(selection);
     setTrackSelectionOpen(false);
   }
@@ -108,10 +134,19 @@ function AppShell() {
         : engine.hasCompiledPedal
           ? "ready"
           : "loaded";
-  const statusLabel = { unloaded: "NO MIDI", loaded: "NO PEDAL", loading: "GEN PEDAL", ready: "READY" }[status];
+  const statusLabel = {
+    unloaded: "NO MIDI",
+    loaded: "NO PEDAL",
+    loading: "GEN PEDAL",
+    ready: "READY",
+  }[status];
 
   return (
-    <div ref={windowRef} className={`app-window${isCollapsed ? " app-window--collapsed" : ""}`} style={{ opacity: opacity / 100 }}>
+    <div
+      ref={windowRef}
+      className={`app-window${isCollapsed ? " app-window--collapsed" : ""}`}
+      style={{ opacity: opacity / 100 }}
+    >
       {!isCollapsed && (
         <div className="app-body">
           <Sidebar
@@ -119,12 +154,13 @@ function AppShell() {
             onNavigate={setActivePage}
             visualizerDisabled={!showTimeline && !showPiano}
           />
-          <div className={`app-page-area glass-host${songImage.image ? " glass-host--cover" : ""}`}>
-            <HeaderGlass />
+          <div className="app-page-area">
             <FileHeader />
             <div className="app-page-content">
               {activePage === "playback" ? (
-                <PlaybackTab onEditTrackSelection={() => setTrackSelectionOpen(true)} />
+                <PlaybackTab
+                  onEditTrackSelection={() => setTrackSelectionOpen(true)}
+                />
               ) : activePage === "visualizer" ? (
                 <VisualizerTab />
               ) : activePage === "settings" ? (
@@ -143,12 +179,7 @@ function AppShell() {
         </div>
       )}
 
-      {isCollapsed && (
-        <div className={`glass-host${songImage.image ? " glass-host--cover" : ""}`}>
-          <HeaderGlass />
-          <FileHeader />
-        </div>
-      )}
+      {isCollapsed && <FileHeader />}
 
       <TransportBar
         isPlaying={engine.isPlaying && !engine.isPaused}
@@ -189,13 +220,28 @@ function AppShell() {
       )}
 
       {engine.blockedInput !== null && (
-        <BlockedInputDialog message={engine.blockedInput} onDismiss={engine.dismissBlockedInput} />
+        <BlockedInputDialog
+          message={engine.blockedInput}
+          onDismiss={engine.dismissBlockedInput}
+        />
       )}
-      {engine.loadError !== null && <LoadFailedDialog message={engine.loadError} onDismiss={engine.dismissLoadError} />}
+      {engine.loadError !== null && (
+        <LoadFailedDialog
+          message={engine.loadError}
+          onDismiss={engine.dismissLoadError}
+        />
+      )}
       {engine.playbackError !== null && (
-        <PlaybackFailedDialog message={engine.playbackError} onDismiss={engine.dismissPlaybackError} />
+        <PlaybackFailedDialog
+          message={engine.playbackError}
+          onDismiss={engine.dismissPlaybackError}
+        />
       )}
-      {engine.legacyThresholdNotice && <LegacyThresholdsDialog onDismiss={engine.dismissLegacyThresholdNotice} />}
+      {engine.legacyThresholdNotice && (
+        <LegacyThresholdsDialog
+          onDismiss={engine.dismissLegacyThresholdNotice}
+        />
+      )}
       {showUpdatePrompt && <UpdateCheckPrompt onChoice={resolveUpdatePrompt} />}
       {updateAvailable && (
         <UpdateAvailableModal

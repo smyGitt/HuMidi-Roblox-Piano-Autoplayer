@@ -9,11 +9,11 @@ import {
 import { Button } from "./Button";
 import { usePlaybackEngine } from "../state/PlaybackEngineContext";
 import { checkSaveName, isTauri } from "../lib/tauri";
+import { useOpenMidiFile } from "../lib/useOpenMidiFile";
 import { defaultSaveName } from "../lib/saveName";
 import { SaveDialog } from "../dialogs/SaveDialog";
 import { SavingDialog } from "../dialogs/SavingDialog";
 import { SongImageFailedDialog } from "../dialogs/SongImageFailedDialog";
-import { pickMidiFile } from "../lib/pickMidiFile";
 import { Label } from "./Label";
 import { useAppSettings } from "../state/AppSettingsContext";
 import { useSongImage } from "../state/SongImageContext";
@@ -25,6 +25,7 @@ export function FileHeader() {
   const [saveDialogName, setSaveDialogName] = useState("");
   const [saveError, setSaveError] = useState<string | null>(null);
   const songImage = useSongImage();
+  const openFile = useOpenMidiFile();
   const image = songImage.image;
   const meta = engine.fileName ? `${engine.parts.length} track(s)` : "";
 
@@ -53,16 +54,8 @@ export function FileHeader() {
     }
   }
 
-  function handleReplace() {
-    if (isTauri()) {
-      void engine.openFileBrowser();
-      return;
-    }
-    pickMidiFile((name) => void engine.loadFile(name, name));
-  }
-
   return (
-    <div className={image ? "file-header file-header--cover" : "file-header"}>
+    <div className="file-header">
       <Button
         variant="bare"
         className="file-header__tile"
@@ -107,22 +100,23 @@ export function FileHeader() {
           subtle
           glow
           size="md"
-          onClick={openSaveDialog}
-          disabled={!engine.hasCompiledNotes}
-          aria-label="Save playback"
-          title="Save playback"
+          onClick={openFile}
+          aria-label="Open file"
+          title="Open file"
         >
-          <FloppyDiskIcon weight="fill" />
+          <FolderOpenIcon weight="fill" />
         </Button>
         <Button
           variant="icon"
           subtle
           glow
           size="md"
-          onClick={handleReplace}
-          aria-label="Replace"
+          onClick={openSaveDialog}
+          disabled={!engine.hasCompiledNotes}
+          aria-label="Save playback"
+          title="Save playback"
         >
-          <FolderOpenIcon weight="fill" />
+          <FloppyDiskIcon weight="fill" />
         </Button>
         <Button
           variant="icon"

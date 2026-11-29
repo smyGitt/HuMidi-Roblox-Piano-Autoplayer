@@ -11,7 +11,7 @@ describe("debug page layout with the right panel", () => {
   });
 
   it("leaves room on the right for the collapsed panel handle, as TabPage does", () => {
-    expect(ruleBody(".debug-tab__main")).toMatch(/margin-right:\s*calc\(var\(--space-5\) \+ var\(--border-width\)\)/);
+    expect(ruleBody(".debug-tab__main")).toMatch(/margin-right:\s*var\(--space-5\);/);
   });
 
   it("stacks the panel cards and scrolls them", () => {

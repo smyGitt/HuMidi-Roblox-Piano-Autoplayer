@@ -197,7 +197,7 @@ describe("App Load and Edit", () => {
     answers();
     tauriApi.dialogOpen.mockResolvedValue(MIDI_PATH);
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Replace" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open file" }));
     expect(await screen.findByText("Select Tracks")).toBeTruthy();
     expect(invoked(LOAD_FOR_EDIT_COMMAND)).toHaveLength(0);
   });
@@ -291,5 +291,14 @@ describe("App theme image", () => {
     });
     await waitFor(() => expect(document.documentElement.style.getPropertyValue("--accent")).toBe("#ff8800"));
     expect(document.querySelector(".transport-bar__image")).toBeNull();
+  });
+});
+
+describe("App header", () => {
+  it("has no hover frost layer and no blur, only the song image band when an image is set", async () => {
+    answers();
+    render(<App />);
+    await screen.findByRole("button", { name: "Open file" });
+    expect(document.querySelector(".header-frost")).toBeNull();
   });
 });

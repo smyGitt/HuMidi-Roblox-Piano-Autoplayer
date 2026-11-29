@@ -8,6 +8,9 @@ const tauriMocks = vi.hoisted(() => ({
   checkSaveName: vi.fn<(name: string, overwrite: boolean) => Promise<string>>(),
 }));
 
+const pickMock = vi.hoisted(() => ({ pickMidiFile: vi.fn<(onPicked: (name: string) => void) => void>() }));
+vi.mock("../lib/pickMidiFile", () => pickMock);
+
 const songImage = vi.hoisted(() => ({
   image: null as string | null,
   error: null as string | null,
@@ -41,6 +44,9 @@ function nameInput(): HTMLInputElement {
 
 beforeEach(() => {
   tauriMocks.isTauri.mockReturnValue(true);
+  pickMock.pickMidiFile.mockReset();
+  engine.openFileBrowser.mockReset();
+  engine.loadFile.mockReset();
   songImage.image = null;
   songImage.error = null;
   songImage.canChoose = true;
@@ -176,19 +182,38 @@ describe("FileHeader save flow with overwriting allowed", () => {
   });
 });
 
-describe("FileHeader folder icon", () => {
-  it("draws the Replace button with the filled open-folder icon", () => {
+describe("FileHeader open file button", () => {
+  function openButton(): HTMLElement {
+    return screen.getByLabelText("Open file");
+  }
+
+  it("draws the filled open-folder icon at the medium size", () => {
     render(<FileHeader />);
     const paths = (html: string) => [...html.matchAll(/ d="([^"]+)"/g)].map((match) => match[1]);
-    const actual = paths((screen.getByLabelText("Replace") as HTMLElement).innerHTML);
     const expected = render(<FolderOpenIcon weight="fill" />);
-    const expectedPaths = paths(expected.container.innerHTML);
-    expect(actual).toEqual(expectedPaths);
+    expect(paths(openButton().innerHTML)).toEqual(paths(expected.container.innerHTML));
+    expect(openButton().className).toContain("btn--md");
   });
 
-  it("keeps the Replace button at its current medium size", () => {
+  it("opens the app's file browser in the desktop app", () => {
     render(<FileHeader />);
-    expect(screen.getByLabelText("Replace").className).toContain("btn--md");
+    fireEvent.click(openButton());
+    expect(engine.openFileBrowser).toHaveBeenCalledTimes(1);
+    expect(pickMock.pickMidiFile).not.toHaveBeenCalled();
+  });
+
+  it("uses the browser file picker outside the desktop app and loads the picked file", () => {
+    tauriMocks.isTauri.mockReturnValue(false);
+    render(<FileHeader />);
+    fireEvent.click(openButton());
+    expect(engine.openFileBrowser).not.toHaveBeenCalled();
+    pickMock.pickMidiFile.mock.calls[0][0]("song.mid");
+    expect(engine.loadFile).toHaveBeenCalledWith("song.mid", "song.mid");
+  });
+
+  it("has no Replace button any more", () => {
+    render(<FileHeader />);
+    expect(screen.queryByLabelText("Replace")).toBeNull();
   });
 });
 
@@ -203,7 +228,6 @@ describe("FileHeader song image", () => {
     render(<FileHeader />);
     expect(tile().querySelector("svg")).not.toBeNull();
     expect(document.querySelector(".file-header__image")).toBeNull();
-    expect(document.querySelector(".file-header")!.classList.contains("file-header--cover")).toBe(false);
     expect(screen.queryByLabelText("Remove song image")).toBeNull();
   });
 
@@ -212,7 +236,6 @@ describe("FileHeader song image", () => {
     render(<FileHeader />);
     expect((document.querySelector(".file-header__image") as HTMLImageElement).src).toBe(IMAGE_URL);
     expect(tile().querySelector("svg")).toBeNull();
-    expect(document.querySelector(".file-header")!.classList.contains("file-header--cover")).toBe(true);
     expect(screen.getByLabelText("Remove song image")).toBeTruthy();
   });
 
@@ -265,9 +288,9 @@ describe("FileHeader button group", () => {
     return document.querySelector(".file-header__actions") as HTMLElement;
   }
 
-  it("keeps Save, Replace and Clear together in one group", () => {
+  it("keeps Open file, Save and Clear together in one group", () => {
     render(<FileHeader />);
-    for (const label of ["Save playback", "Replace", "Clear"]) {
+    for (const label of ["Open file", "Save playback", "Clear"]) {
       expect(actions().contains(screen.getByLabelText(label))).toBe(true);
     }
     expect(actions().querySelectorAll("button")).toHaveLength(3);
@@ -277,7 +300,7 @@ describe("FileHeader button group", () => {
     songImage.image = "data:image/png;base64,AAEC";
     render(<FileHeader />);
     const buttons = [...actions().querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
-    expect(buttons).toEqual(["Remove song image", "Save playback", "Replace", "Clear"]);
+    expect(buttons).toEqual(["Remove song image", "Open file", "Save playback", "Clear"]);
   });
 
   it("keeps the song tile and the name outside the group", () => {
