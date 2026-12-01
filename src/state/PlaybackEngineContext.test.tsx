@@ -111,9 +111,9 @@ describe("PlaybackEngineContext (preview mode, isTauri() = false)", () => {
     expect(result.current.engine.hasCompiledPedal).toBe(false);
   });
 
-  it("playTranslatedSheet logs unavailability and does not call compile_notes_from_sheet", async () => {
+  it("loadTranslatedSheet logs unavailability and does not call compile_notes_from_sheet", async () => {
     const { result } = renderEngine();
-    await act(async () => result.current.engine.playTranslatedSheet("a b c", 120));
+    await act(async () => result.current.engine.loadTranslatedSheet("a b c", 120));
     expect(result.current.log.entries.some((e) => e.line.toLowerCase().includes("unavailable"))).toBe(true);
     expect(tauriMocks.compileNotesFromSheet).not.toHaveBeenCalled();
     expect(tauriMocks.startPlayback).not.toHaveBeenCalled();
@@ -1021,7 +1021,7 @@ describe("PlaybackEngineContext (Tauri mode, isTauri() = true)", () => {
     expect(tauriMocks.startPlayback).toHaveBeenCalledTimes(1);
   });
 
-  it("playTranslatedSheet compiles from the sheet, compiles pedal, then starts playback", async () => {
+  it("loadTranslatedSheet compiles from the sheet and the pedal and does not start playback", async () => {
     tauriMocks.compileNotesFromSheet.mockResolvedValue({
       final_notes: [
         { id: 0, pitch: 60, velocity: 64, start_time: 0, duration: 0.25, hand: "right", original_track_index: 0, channel: 0 },
@@ -1041,7 +1041,7 @@ describe("PlaybackEngineContext (Tauri mode, isTauri() = true)", () => {
     await act(async () => result.current.engine.clock.setDuration(60));
     await act(async () => result.current.engine.seek(17.5));
 
-    await act(async () => result.current.engine.playTranslatedSheet("y y y", 140));
+    await act(async () => result.current.engine.loadTranslatedSheet("y y y", 140));
 
     expect(tauriMocks.compileNotesFromSheet).toHaveBeenCalledTimes(1);
     const [config, sheetText, bpm] = tauriMocks.compileNotesFromSheet.mock.calls[0];
@@ -1053,20 +1053,61 @@ describe("PlaybackEngineContext (Tauri mode, isTauri() = true)", () => {
     expect(result.current.engine.totalDuration).toBe(0.25);
     expect(result.current.engine.hasCompiledNotes).toBe(true);
     expect(tauriMocks.compilePedal).toHaveBeenCalledTimes(1);
-    expect(tauriMocks.startPlayback).toHaveBeenCalledTimes(1);
-    expect(tauriMocks.startPlayback.mock.calls[0][2]).toBe(0);
+    expect(tauriMocks.startPlayback).not.toHaveBeenCalled();
     expect(result.current.engine.clock.time()).toBe(0);
     expect(result.current.engine.tempoEvents).toEqual([[0, 428_571]]);
   });
 
-  it("playTranslatedSheet logs a failure and never reaches startPlayback when compile_notes_from_sheet rejects", async () => {
+  it("the transport Play starts the loaded sheet from the start", async () => {
+    tauriMocks.compileNotesFromSheet.mockResolvedValue({
+      final_notes: [],
+      played_notes: [],
+      total_dur: 1,
+      tempo_events: [],
+      time_signatures: [],
+      measure_boundaries: [],
+    });
+    tauriMocks.compilePedal.mockResolvedValue({ pedal_intervals: [], curve_on: [], curve_off: [], confidence: [], confidence_fps: PEDAL_FPS });
+    tauriMocks.startPlayback.mockResolvedValue(undefined);
+    const { result } = renderEngine();
+    await act(async () => result.current.engine.loadTranslatedSheet("y y y", 140));
+    expect(result.current.engine.hasCompiledNotes).toBe(true);
+    await act(async () => result.current.engine.play());
+    expect(tauriMocks.startPlayback).toHaveBeenCalledTimes(1);
+    expect(tauriMocks.startPlayback.mock.calls[0][1]).toBe("");
+    expect(tauriMocks.startPlayback.mock.calls[0][2]).toBe(0);
+  });
+
+  it("loadTranslatedSheet stops a song that is playing before it loads the sheet", async () => {
+    tauriMocks.stopPlayback.mockResolvedValue(undefined);
+    tauriMocks.compileNotesFromSheet.mockRejectedValue(new Error("no notes"));
+    const { result } = renderEngine();
+    await waitFor(() => expect(eventHandlers.has("playback_started")).toBe(true));
+    await act(async () => {
+      eventHandlers.get("playback_started")?.(null);
+    });
+    await act(async () => result.current.engine.loadTranslatedSheet("y y y", 140));
+    expect(tauriMocks.stopPlayback).toHaveBeenCalledTimes(1);
+    expect(tauriMocks.stopPlayback.mock.invocationCallOrder[0]).toBeLessThan(
+      tauriMocks.compileNotesFromSheet.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("loadTranslatedSheet does not call stop when nothing is playing", async () => {
+    tauriMocks.compileNotesFromSheet.mockRejectedValue(new Error("no notes"));
+    const { result } = renderEngine();
+    await act(async () => result.current.engine.loadTranslatedSheet("y y y", 140));
+    expect(tauriMocks.stopPlayback).not.toHaveBeenCalled();
+  });
+
+  it("loadTranslatedSheet logs a failure and never compiles the pedal when compile_notes_from_sheet rejects", async () => {
     tauriMocks.compileNotesFromSheet.mockRejectedValue(new Error("Sheet produced zero playable notes."));
     const { result } = renderEngine();
-    await act(async () => result.current.engine.playTranslatedSheet("~~~", 120));
+    await act(async () => result.current.engine.loadTranslatedSheet("~~~", 120));
     expect(tauriMocks.compilePedal).not.toHaveBeenCalled();
     expect(tauriMocks.startPlayback).not.toHaveBeenCalled();
     expect(
-      result.current.log.entries.some((e) => e.level === "WARN" && e.line.includes("Failed to play translated sheet")),
+      result.current.log.entries.some((e) => e.level === "WARN" && e.line.includes("Failed to load translated sheet")),
     ).toBe(true);
   });
 
@@ -1134,7 +1175,7 @@ describe("PlaybackEngineContext (Tauri mode, isTauri() = true)", () => {
       expect(result.current.log.snapshot.pedal).toBe("9 presses");
     });
 
-    it("playTranslatedSheet clears the snapshot then sets file/source/tempo for the pasted sheet", async () => {
+    it("loadTranslatedSheet clears the snapshot then sets file/source/tempo for the pasted sheet", async () => {
       tauriMocks.compileNotesFromSheet.mockResolvedValue({
         final_notes: [],
         played_notes: [],
@@ -1146,7 +1187,7 @@ describe("PlaybackEngineContext (Tauri mode, isTauri() = true)", () => {
       tauriMocks.compilePedal.mockResolvedValue({ pedal_intervals: [], curve_on: [], curve_off: [], confidence: [], confidence_fps: PEDAL_FPS });
       tauriMocks.startPlayback.mockResolvedValue(undefined);
       const { result } = renderEngine();
-      await act(async () => result.current.engine.playTranslatedSheet("y y y", 140));
+      await act(async () => result.current.engine.loadTranslatedSheet("y y y", 140));
       expect(result.current.log.snapshot.file).toBe("(pasted sheet)");
       expect(result.current.log.snapshot.source).toBe("Virtual Piano import");
       expect(result.current.log.snapshot.tempo).toBe("140 BPM");
@@ -1772,17 +1813,18 @@ describe("PlaybackEngineContext playback start failures (Tauri mode)", () => {
     expect(result.current.engine.playbackError).toBeNull();
   });
 
-  it("a sheet whose playback cannot start shows the error", async () => {
+  it("loading a sheet never starts playback, so it raises no playback error", async () => {
     tauriMocks.startPlayback.mockRejectedValue(ACCESS_MESSAGE);
     const { result } = renderEngine();
-    await act(async () => result.current.engine.playTranslatedSheet("y y y", 140));
-    expect(result.current.engine.playbackError).toBe(ACCESS_MESSAGE);
+    await act(async () => result.current.engine.loadTranslatedSheet("y y y", 140));
+    expect(tauriMocks.startPlayback).not.toHaveBeenCalled();
+    expect(result.current.engine.playbackError).toBeNull();
   });
 
   it("a sheet that cannot be compiled is not a playback error", async () => {
     tauriMocks.compileNotesFromSheet.mockRejectedValue(new Error("Sheet produced zero playable notes."));
     const { result } = renderEngine();
-    await act(async () => result.current.engine.playTranslatedSheet("~~~", 120));
+    await act(async () => result.current.engine.loadTranslatedSheet("~~~", 120));
     expect(result.current.engine.playbackError).toBeNull();
   });
 });

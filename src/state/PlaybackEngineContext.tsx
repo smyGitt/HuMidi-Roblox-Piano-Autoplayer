@@ -92,7 +92,7 @@ interface PlaybackEngineValue {
   dismissLoadError: () => void;
   playbackError: string | null;
   dismissPlaybackError: () => void;
-  playTranslatedSheet: (sheetText: string, bpm: number) => Promise<void>;
+  loadTranslatedSheet: (sheetText: string, bpm: number) => Promise<void>;
   clearSong: () => Promise<void>;
   blockedInput: string | null;
   dismissBlockedInput: () => void;
@@ -671,11 +671,12 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     if (await compileNotesNow(info, settings)) await compilePedalNow(settings);
   }
 
-  async function playTranslatedSheet(sheetText: string, bpm: number) {
+  async function loadTranslatedSheet(sheetText: string, bpm: number) {
     if (!isTauri()) {
-      appendLog("Sheet playback unavailable outside the desktop app");
+      appendLog("Sheet loading unavailable outside the desktop app");
       return;
     }
+    if (isPlayingRef.current) await stop();
     try {
       const timeline = await invokeCompileNotesFromSheet(configRef.current, sheetText, bpm);
       setFinalNotes(timeline.final_notes);
@@ -702,13 +703,8 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
       setIsPaused(false);
       clock.jump(0);
       setPlaybackError(null);
-      try {
-        await invokeStartPlayback(configRef.current, "", 0);
-      } catch (e) {
-        reportPlaybackStartFailure(e);
-      }
     } catch (e) {
-      appendLog(`Failed to play translated sheet: ${String(e)}`);
+      appendLog(`Failed to load translated sheet: ${String(e)}`);
     }
   }
 
@@ -802,7 +798,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     dismissLoadError: () => setLoadError(null),
     playbackError,
     dismissPlaybackError: () => setPlaybackError(null),
-    playTranslatedSheet,
+    loadTranslatedSheet,
     clearSong,
     blockedInput,
     dismissBlockedInput: () => setBlockedInput(null),

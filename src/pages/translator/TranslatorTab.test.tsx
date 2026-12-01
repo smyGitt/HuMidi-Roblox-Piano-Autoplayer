@@ -6,6 +6,7 @@ import { TranslatorTab } from "./TranslatorTab";
 const tauriMocks = vi.hoisted(() => ({
   isTauri: vi.fn(() => false),
   notesToSheet: vi.fn<() => Promise<string>>(),
+  translateSheetToNotes: vi.fn<(text: string, bpm: number, use88: boolean) => Promise<unknown[]>>(),
   writeTextFile: vi.fn<(path: string, contents: string) => Promise<void>>(),
 }));
 const logMocks = vi.hoisted(() => ({ appendLog: vi.fn() }));
@@ -15,14 +16,15 @@ const engineMock = vi.hoisted(() => ({
   finalNotes: [] as unknown[],
   tempoEvents: [],
   timeSignatures: [],
-  playTranslatedSheet: () => Promise.resolve(),
+  loadTranslatedSheet: vi.fn<(text: string, bpm: number) => Promise<void>>(() => Promise.resolve()),
+  play: vi.fn(),
 }));
 
 vi.mock("../../lib/tauri", () => ({
   isTauri: tauriMocks.isTauri,
   loadAppConfig: vi.fn(() => Promise.resolve({})),
   saveAppConfig: vi.fn(() => Promise.resolve()),
-  translateSheetToNotes: vi.fn(),
+  translateSheetToNotes: tauriMocks.translateSheetToNotes,
   notesToSheet: tauriMocks.notesToSheet,
   writeTextFile: tauriMocks.writeTextFile,
 }));
@@ -131,7 +133,8 @@ describe("TranslatorTab full-screen text box", () => {
     const children = [...workspace().children].map((child) => child.className.split(" ")[0] || child.tagName);
     expect(children).toEqual(["field", "translator-tab__action-bar"]);
     expect(workspace().lastElementChild?.className).toBe("translator-tab__action-bar");
-    expect(workspace().lastElementChild?.textContent).toContain("Play Sheet");
+    expect(workspace().lastElementChild?.textContent).toContain("Submit");
+    expect(workspace().lastElementChild?.textContent).not.toContain("Play");
   });
 
   it("has a read-only output text box and then the buttons on the Export page, no cards", () => {
@@ -155,13 +158,68 @@ describe("TranslatorTab full-screen text box", () => {
   });
 });
 
-describe("TranslatorTab Play Sheet position", () => {
-  it("keeps Play Sheet last in the bar, and the right-side marker on the button before it", () => {
+describe("TranslatorTab Submit position", () => {
+  it("keeps Submit last in the bar, and the right-side marker on the button before it", () => {
     render(<TranslatorTab />);
-    const play = screen.getByText("Play Sheet");
-    expect(play.className).not.toContain("translator-tab__end");
-    expect(workspace().lastElementChild?.lastElementChild).toBe(play);
-    expect(play.previousElementSibling?.className).toContain("translator-tab__end");
+    const submit = screen.getByText("Submit");
+    expect(submit.className).not.toContain("translator-tab__end");
+    expect(workspace().lastElementChild?.lastElementChild).toBe(submit);
+    expect(submit.previousElementSibling?.className).toContain("translator-tab__end");
+  });
+
+  it("has no Play Sheet button", () => {
+    render(<TranslatorTab />);
+    expect(screen.queryByText("Play Sheet")).toBeNull();
+  });
+});
+
+describe("TranslatorTab Submit", () => {
+  function submitText(value: string) {
+    fireEvent.change(workspace().querySelector("textarea") as HTMLTextAreaElement, { target: { value } });
+  }
+
+  beforeEach(() => {
+    engineMock.loadTranslatedSheet.mockClear();
+    engineMock.play.mockClear();
+    tauriMocks.translateSheetToNotes.mockReset();
+  });
+
+  it("is disabled until there is sheet text", () => {
+    render(<TranslatorTab />);
+    expect((screen.getByText("Submit") as HTMLButtonElement).disabled).toBe(true);
+    submitText("   ");
+    expect((screen.getByText("Submit") as HTMLButtonElement).disabled).toBe(true);
+    submitText("t y u");
+    expect((screen.getByText("Submit") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("loads the sheet into the engine at the chosen BPM and never plays it", async () => {
+    tauriMocks.isTauri.mockReturnValue(true);
+    tauriMocks.translateSheetToNotes.mockResolvedValue([{}, {}, {}]);
+    render(<TranslatorTab />);
+    submitText("t y u");
+    fireEvent.click(screen.getByText("Submit"));
+    await waitFor(() => expect(engineMock.loadTranslatedSheet).toHaveBeenCalledWith("t y u", 120));
+    expect(engineMock.play).not.toHaveBeenCalled();
+    expect(logMocks.appendLog).toHaveBeenCalledWith("Translated sheet: 3 notes successful");
+  });
+
+  it("logs the failure and loads nothing when the sheet cannot be translated", async () => {
+    tauriMocks.isTauri.mockReturnValue(true);
+    tauriMocks.translateSheetToNotes.mockRejectedValue("bad sheet");
+    render(<TranslatorTab />);
+    submitText("~~~");
+    fireEvent.click(screen.getByText("Submit"));
+    await waitFor(() => expect(logMocks.appendLog).toHaveBeenCalledWith("Failed to translate sheet: bad sheet"));
+    expect(engineMock.loadTranslatedSheet).not.toHaveBeenCalled();
+  });
+
+  it("does nothing outside the desktop app", () => {
+    render(<TranslatorTab />);
+    submitText("t y u");
+    fireEvent.click(screen.getByText("Submit"));
+    expect(tauriMocks.translateSheetToNotes).not.toHaveBeenCalled();
+    expect(engineMock.loadTranslatedSheet).not.toHaveBeenCalled();
   });
 });
 
@@ -292,17 +350,17 @@ describe("TranslatorTab import save button", () => {
     return [...html.matchAll(/ d="([^"]+)"/g)].map((match) => match[1]);
   }
 
-  it("is an icon-only filled floppy disk button immediately to the left of Play Sheet", () => {
+  it("is an icon-only filled floppy disk button immediately to the left of Submit", () => {
     render(<TranslatorTab />);
     expect(save().textContent).toBe("");
     const expected = render(<FloppyDiskIcon weight="fill" />);
     expect(pathsOf(save().innerHTML)).toEqual(pathsOf(expected.container.innerHTML));
     expect(save().title).toBe("Save sheet");
-    expect(save().nextElementSibling).toBe(screen.getByText("Play Sheet"));
+    expect(save().nextElementSibling).toBe(screen.getByText("Submit"));
     expect(save().className).toContain("translator-tab__end");
   });
 
-  it("is disabled until there is sheet text, like Play Sheet", () => {
+  it("is disabled until there is sheet text, like Submit", () => {
     render(<TranslatorTab />);
     expect(save().disabled).toBe(true);
     typeSheet("   ");

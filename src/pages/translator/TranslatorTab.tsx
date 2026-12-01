@@ -51,12 +51,12 @@ export function TranslatorTab() {
   const engine = usePlaybackEngine();
   const { appendLog } = useLog();
 
-  async function playSheet() {
+  async function submitSheet() {
     if (!isTauri()) return;
     try {
       const notes = await translateSheetToNotes(importText, bpm, config.use_88_key_layout);
       appendLog(`Translated sheet: ${notes.length} notes successful`);
-      await engine.playTranslatedSheet(importText, bpm);
+      await engine.loadTranslatedSheet(importText, bpm);
     } catch (e) {
       appendLog(`Failed to translate sheet: ${String(e)}`);
     }
@@ -151,8 +151,8 @@ export function TranslatorTab() {
             >
               <FloppyDiskIcon weight="fill" />
             </Button>
-            <Button variant="accent" disabled={!importText.trim()} onClick={playSheet}>
-              Play Sheet
+            <Button variant="accent" disabled={!importText.trim()} onClick={submitSheet}>
+              Submit
             </Button>
           </div>
         </div>
