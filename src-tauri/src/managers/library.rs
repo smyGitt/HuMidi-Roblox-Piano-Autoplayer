@@ -71,6 +71,7 @@ fn sql_error(e: rusqlite::Error) -> String {
 }
 
 const NAME_USED_MESSAGE: &str = "That name is already used.";
+const FOLDER_HAS_SAVES_MESSAGE: &str = "That folder still has saves.";
 
 pub fn new_guid() -> String {
     let mut bytes: [u8; GUID_BYTES] = rand::random();
@@ -137,7 +138,9 @@ impl Library {
         if !has_midi_column {
             conn.execute_batch("ALTER TABLE songs ADD COLUMN midi_path TEXT;").map_err(sql_error)?;
         }
-        Ok(Library { conn })
+        let library = Library { conn };
+        library.merge_folder_duplicates()?;
+        Ok(library)
     }
 
     pub fn open(path: &Path) -> Result<Self, String> {
@@ -255,7 +258,22 @@ impl Library {
                 )
                 .map_err(sql_error)?;
         }
-        Ok(())
+        self.merge_folder_duplicates()
+    }
+
+    pub fn delete_song(&self, song_id: &str) -> Result<Option<String>, String> {
+        let song = self.song(song_id)?.ok_or_else(|| format!("No song with id {song_id}."))?;
+        let has_saves: bool = self
+            .conn
+            .query_row("SELECT EXISTS(SELECT 1 FROM saves WHERE song_id = ?1)", [song_id], |r| r.get(0))
+            .map_err(sql_error)?;
+        if has_saves {
+            return Err(FOLDER_HAS_SAVES_MESSAGE.to_string());
+        }
+        self.conn
+            .execute("DELETE FROM songs WHERE song_id = ?1", [song_id])
+            .map_err(sql_error)?;
+        Ok(song.thumbnail_path)
     }
 
     pub fn rename_song(&self, song_id: &str, name: &str) -> Result<(), String> {
@@ -284,10 +302,47 @@ impl Library {
         Ok(())
     }
 
+    pub fn merge_folder_duplicates(&self) -> Result<(), String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT f.song_id, h.song_id FROM songs f
+                 JOIN songs h ON h.midi_path = f.midi_path AND h.content_hash IS NOT NULL
+                 WHERE f.content_hash IS NULL AND f.midi_path IS NOT NULL
+                 ORDER BY f.name, f.song_id",
+            )
+            .map_err(sql_error)?;
+        let pairs = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(sql_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(sql_error)?;
+        for (folder, duplicate) in pairs {
+            self.conn
+                .execute("UPDATE saves SET song_id = ?1 WHERE song_id = ?2", params![folder, duplicate])
+                .map_err(sql_error)?;
+            self.conn
+                .execute(
+                    "UPDATE songs SET thumbnail_path = (SELECT thumbnail_path FROM songs WHERE song_id = ?2)
+                     WHERE song_id = ?1 AND thumbnail_path IS NULL",
+                    params![folder, duplicate],
+                )
+                .map_err(sql_error)?;
+            self.conn
+                .execute("DELETE FROM songs WHERE song_id = ?1", [duplicate])
+                .map_err(sql_error)?;
+        }
+        Ok(())
+    }
+
     pub fn list_songs(&self) -> Result<Vec<SongEntry>, String> {
         let mut stmt = self
             .conn
-            .prepare("SELECT song_id, name, midi_path FROM songs ORDER BY name, song_id")
+            .prepare(
+                "SELECT song_id, name, midi_path FROM songs
+                 WHERE content_hash IS NULL OR EXISTS(SELECT 1 FROM saves WHERE saves.song_id = songs.song_id)
+                 ORDER BY name, song_id",
+            )
             .map_err(sql_error)?;
         let rows = stmt
             .query_map([], |r| {
@@ -408,6 +463,17 @@ impl Library {
         Ok(())
     }
 
+    fn folder_for_midi_path(&self, midi_path: &str) -> Result<Option<String>, String> {
+        self.conn
+            .query_row(
+                "SELECT song_id FROM songs WHERE content_hash IS NULL AND midi_path = ?1 ORDER BY name, song_id LIMIT 1",
+                [midi_path],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(sql_error)
+    }
+
     fn song_for_save_data(&self, data: &Value) -> Result<String, String> {
         let metadata = data.get("metadata");
         let name = metadata
@@ -419,7 +485,14 @@ impl Library {
             .and_then(|s| s.get("midi_file"))
             .and_then(|v| v.as_str())
             .filter(|p| !p.is_empty());
-        match midi_file.and_then(|p| std::fs::read(p).ok().map(|bytes| (p, bytes))) {
+        let readable = midi_file.and_then(|p| std::fs::read(p).ok().map(|bytes| (p, bytes)));
+        if let Some((path, _)) = &readable {
+            if let Some(folder) = self.folder_for_midi_path(path)? {
+                self.merge_folder_duplicates()?;
+                return Ok(folder);
+            }
+        }
+        match readable {
             Some((path, bytes)) => {
                 let song_id = self.song_for_hash(&hash_bytes(&bytes), name)?;
                 self.remember_midi_path(&song_id, path)?;

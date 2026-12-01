@@ -4806,6 +4806,48 @@ mod test_song_folders {
     }
 
     #[test]
+    fn test_deleting_a_folder_removes_it_from_the_listing() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        delete_song_folder_logic(&f.library, &folder.song_id).unwrap();
+        assert!(list_song_folders_logic(&f.library).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_deleting_a_folder_removes_its_thumbnail_file() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        let picture = f.file("pic.png", b"png");
+        f.library.set_song_thumbnail(&folder.song_id, Some(&picture.to_string_lossy())).unwrap();
+        delete_song_folder_logic(&f.library, &folder.song_id).unwrap();
+        assert!(!picture.exists());
+    }
+
+    #[test]
+    fn test_deleting_a_folder_with_a_missing_thumbnail_file_still_works() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        f.library.set_song_thumbnail(&folder.song_id, Some("does-not-exist.png")).unwrap();
+        delete_song_folder_logic(&f.library, &folder.song_id).unwrap();
+        assert!(list_song_folders_logic(&f.library).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_a_folder_with_saves_cannot_be_deleted() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        f.library.upsert_save(&crate::managers::library::new_guid(), &folder.song_id, "saves/a.json").unwrap();
+        assert_eq!(delete_song_folder_logic(&f.library, &folder.song_id).unwrap_err(), "That folder still has saves.");
+        assert_eq!(list_song_folders_logic(&f.library).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_deleting_an_unknown_folder_says_it_is_not_in_the_library() {
+        let f = Fixture::new();
+        assert_eq!(delete_song_folder_logic(&f.library, "nope").unwrap_err(), "That song is not in the library.");
+    }
+
+    #[test]
     fn test_renaming_a_folder_returns_it_with_the_trimmed_name() {
         let f = Fixture::new();
         let folder = create_song_folder_logic(&f.library).unwrap();
@@ -4914,5 +4956,125 @@ mod test_song_folders {
         let f = Fixture::new();
         let error = set_song_midi_logic(&f.library, "no-such-song", &f.file("a.mid", b"x")).unwrap_err();
         assert_eq!(error, "That song is not in the library.");
+    }
+}
+
+mod test_saving_into_folders {
+    use super::*;
+    use crate::managers::library::Library;
+    use crate::state::PlaybackSession;
+
+    const RIGHT_HAND: &str = "Right Hand";
+    const MIDI_NAME: &str = "Etude.mid";
+
+    struct Fixture {
+        _midi_dir: tempfile::TempDir,
+        save_dir: tempfile::TempDir,
+        library: Library,
+        midi: std::path::PathBuf,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let midi_dir = tempfile::tempdir().unwrap();
+            let midi = midi_dir.path().join(MIDI_NAME);
+            std::fs::copy(write_temp_midi_single_note(), &midi).unwrap();
+            Fixture {
+                _midi_dir: midi_dir,
+                save_dir: tempfile::tempdir().unwrap(),
+                library: Library::open_in_memory().unwrap(),
+                midi,
+            }
+        }
+
+        fn folder_for_the_midi(&self) -> String {
+            let folder = create_song_folder_logic(&self.library).unwrap();
+            set_song_midi_logic(&self.library, &folder.song_id, &self.midi).unwrap();
+            folder.song_id
+        }
+
+        fn save(&self, name: &str, overwrite: bool) -> String {
+            let mut config = PlaybackConfig::default();
+            config.midi_file = self.midi.to_string_lossy().to_string();
+            let selected = [(0, RIGHT_HAND.to_string())];
+            let mut session = PlaybackSession::default();
+            compile_notes_logic(&config, &selected, &mut session).unwrap();
+            compile_pedal_logic(&config, None, &mut session).unwrap();
+            let saved = save_playback_logic(
+                &config,
+                &session,
+                &[track_fixture()],
+                &selected,
+                self.save_dir.path(),
+                MIDI_NAME,
+                name,
+                overwrite,
+            )
+            .unwrap();
+            self.library.index_file(Path::new(&saved)).unwrap();
+            saved
+        }
+
+        fn folder_count(&self) -> usize {
+            list_song_folders_logic(&self.library).unwrap().len()
+        }
+    }
+
+    #[test]
+    fn test_a_real_save_of_the_folders_midi_lands_in_that_folder() {
+        let f = Fixture::new();
+        let folder = f.folder_for_the_midi();
+        f.save("first", false);
+        assert_eq!(f.library.saves_for_song(&folder).unwrap().len(), 1);
+        assert_eq!(f.folder_count(), 1);
+    }
+
+    #[test]
+    fn test_a_second_real_save_under_another_name_lands_in_the_same_folder() {
+        let f = Fixture::new();
+        let folder = f.folder_for_the_midi();
+        f.save("first", false);
+        f.save("second", false);
+        assert_eq!(f.library.saves_for_song(&folder).unwrap().len(), 2);
+        assert_eq!(f.folder_count(), 1);
+    }
+
+    #[test]
+    fn test_overwriting_a_real_save_keeps_one_row_in_the_folder() {
+        let f = Fixture::new();
+        let folder = f.folder_for_the_midi();
+        f.save("first", false);
+        f.save("first", true);
+        assert_eq!(f.library.saves_for_song(&folder).unwrap().len(), 1);
+        assert_eq!(f.folder_count(), 1);
+    }
+
+    #[test]
+    fn test_a_real_save_made_before_the_folder_existed_moves_into_it_when_the_midi_is_added() {
+        let f = Fixture::new();
+        f.save("early", false);
+        assert_eq!(f.folder_count(), 1);
+        let folder = f.folder_for_the_midi();
+        assert_eq!(f.library.saves_for_song(&folder).unwrap().len(), 1);
+        assert_eq!(f.folder_count(), 1);
+    }
+
+    #[test]
+    fn test_a_real_save_after_the_folder_was_renamed_still_lands_in_it() {
+        let f = Fixture::new();
+        let folder = f.folder_for_the_midi();
+        rename_song_logic(&f.library, &folder, "My etude").unwrap();
+        f.save("first", false);
+        assert_eq!(f.library.saves_for_song(&folder).unwrap().len(), 1);
+        assert_eq!(f.folder_count(), 1);
+    }
+
+    #[test]
+    fn test_a_folder_that_got_its_save_cannot_be_deleted() {
+        let f = Fixture::new();
+        let folder = f.folder_for_the_midi();
+        f.save("first", false);
+        assert_eq!(delete_song_folder_logic(&f.library, &folder).unwrap_err(), "That folder still has saves.");
+        assert_eq!(f.library.saves_for_song(&folder).unwrap().len(), 1);
     }
 }

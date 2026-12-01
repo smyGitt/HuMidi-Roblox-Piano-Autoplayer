@@ -722,6 +722,238 @@ mod test_song_folders {
     }
 
     #[test]
+    fn test_a_save_of_a_folders_midi_goes_into_that_folder_and_makes_no_new_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let lib = library();
+        let folder = lib.create_empty_song("New folder").unwrap();
+        lib.set_song_midi(&folder, &midi).unwrap();
+        let ids = lib.index_save(&dir.path().join("s.json"), &save_data(&midi, "Etude.mid", Some(&new_guid()))).unwrap();
+        assert_eq!(ids.song_id, folder);
+        assert_eq!(lib.saves_for_song(&folder).unwrap().len(), 1);
+        assert_eq!(lib.list_songs().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_a_second_save_of_the_same_midi_goes_into_the_same_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let lib = library();
+        let folder = lib.create_empty_song("New folder").unwrap();
+        lib.set_song_midi(&folder, &midi).unwrap();
+        lib.index_save(&dir.path().join("a.json"), &save_data(&midi, "Etude.mid", Some(&new_guid()))).unwrap();
+        let second = lib.index_save(&dir.path().join("b.json"), &save_data(&midi, "Etude.mid", Some(&new_guid()))).unwrap();
+        assert_eq!(second.song_id, folder);
+        assert_eq!(lib.saves_for_song(&folder).unwrap().len(), 2);
+        assert_eq!(lib.list_songs().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_a_save_of_a_different_midi_does_not_go_into_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let other = write_midi(dir.path(), "Other.mid", b"other bytes");
+        let lib = library();
+        let folder = lib.create_empty_song("New folder").unwrap();
+        lib.set_song_midi(&folder, &midi).unwrap();
+        let ids = lib.index_save(&dir.path().join("s.json"), &save_data(&other, "Other.mid", Some(&new_guid()))).unwrap();
+        assert_ne!(ids.song_id, folder);
+        assert_eq!(lib.saves_for_song(&folder).unwrap().len(), 0);
+        assert_eq!(lib.list_songs().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn test_a_same_named_midi_in_another_place_does_not_go_into_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let twin = write_midi(elsewhere.path(), "Etude.mid", b"different bytes");
+        let lib = library();
+        let folder = lib.create_empty_song("New folder").unwrap();
+        lib.set_song_midi(&folder, &midi).unwrap();
+        let ids = lib.index_save(&dir.path().join("s.json"), &save_data(&twin, "Etude.mid", Some(&new_guid()))).unwrap();
+        assert_ne!(ids.song_id, folder);
+    }
+
+    #[test]
+    fn test_with_two_folders_for_different_midis_each_save_goes_to_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = write_midi(dir.path(), "A.mid", b"a bytes");
+        let b = write_midi(dir.path(), "B.mid", b"b bytes");
+        let lib = library();
+        let folder_a = lib.create_empty_song("New folder").unwrap();
+        let folder_b = lib.create_empty_song("New folder").unwrap();
+        lib.set_song_midi(&folder_a, &a).unwrap();
+        lib.set_song_midi(&folder_b, &b).unwrap();
+        let save_b = lib.index_save(&dir.path().join("b.json"), &save_data(&b, "B.mid", Some(&new_guid()))).unwrap();
+        let save_a = lib.index_save(&dir.path().join("a.json"), &save_data(&a, "A.mid", Some(&new_guid()))).unwrap();
+        assert_eq!(save_a.song_id, folder_a);
+        assert_eq!(save_b.song_id, folder_b);
+    }
+
+    fn hashed_song_with_path(lib: &Library, hash: &str, midi: &str) -> String {
+        let id = lib.song_for_hash(hash, "Etude.mid").unwrap();
+        lib.set_song_midi(&id, midi).unwrap();
+        id
+    }
+
+    #[test]
+    fn test_listing_hides_songs_with_a_hash_and_no_saves_but_keeps_empty_folders() {
+        let lib = library();
+        let empty_folder = lib.create_empty_song("New folder").unwrap();
+        lib.song_for_hash("made-by-loading-a-midi", "Loaded.mid").unwrap();
+        let listed: Vec<String> = lib.list_songs().unwrap().into_iter().map(|s| s.song_id).collect();
+        assert_eq!(listed, vec![empty_folder]);
+    }
+
+    #[test]
+    fn test_listing_keeps_a_song_with_a_hash_once_it_has_a_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"bytes");
+        let lib = library();
+        let ids = lib.index_save(&dir.path().join("s.json"), &save_data(&midi, "a.mid", Some(&new_guid()))).unwrap();
+        let listed: Vec<String> = lib.list_songs().unwrap().into_iter().map(|s| s.song_id).collect();
+        assert_eq!(listed, vec![ids.song_id]);
+    }
+
+    #[test]
+    fn test_merging_moves_the_saves_of_a_hashed_song_into_the_folder_with_the_same_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let lib = library();
+        let hashed = hashed_song_with_path(&lib, "h1", &midi);
+        lib.upsert_save(&new_guid(), &hashed, "C:\\saves\\old.json").unwrap();
+        let folder = lib.create_empty_song("New folder").unwrap();
+        lib.conn.execute("UPDATE songs SET midi_path = ?2 WHERE song_id = ?1", params![folder, midi]).unwrap();
+        lib.merge_folder_duplicates().unwrap();
+        assert_eq!(lib.saves_for_song(&folder).unwrap().len(), 1);
+        assert!(lib.song(&hashed).unwrap().is_none());
+        assert_eq!(lib.list_songs().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_merging_keeps_the_folders_thumbnail_and_otherwise_takes_the_duplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let lib = library();
+        let hashed = hashed_song_with_path(&lib, "h1", &midi);
+        lib.upsert_save(&new_guid(), &hashed, "C:\\saves\\old.json").unwrap();
+        lib.set_song_thumbnail(&hashed, Some("dup.png")).unwrap();
+        let with_own = lib.create_empty_song("Own").unwrap();
+        lib.conn.execute("UPDATE songs SET midi_path = ?2 WHERE song_id = ?1", params![with_own, midi]).unwrap();
+        lib.set_song_thumbnail(&with_own, Some("own.png")).unwrap();
+        lib.merge_folder_duplicates().unwrap();
+        assert_eq!(lib.song(&with_own).unwrap().unwrap().thumbnail_path, Some("own.png".to_string()));
+
+        let lib = library();
+        let hashed = hashed_song_with_path(&lib, "h1", &midi);
+        lib.upsert_save(&new_guid(), &hashed, "C:\\saves\\old.json").unwrap();
+        lib.set_song_thumbnail(&hashed, Some("dup.png")).unwrap();
+        let bare = lib.create_empty_song("Bare").unwrap();
+        lib.conn.execute("UPDATE songs SET midi_path = ?2 WHERE song_id = ?1", params![bare, midi]).unwrap();
+        lib.merge_folder_duplicates().unwrap();
+        assert_eq!(lib.song(&bare).unwrap().unwrap().thumbnail_path, Some("dup.png".to_string()));
+    }
+
+    #[test]
+    fn test_merging_leaves_a_hashed_song_with_a_different_path_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let other = write_midi(dir.path(), "Other.mid", b"other");
+        let lib = library();
+        let hashed = hashed_song_with_path(&lib, "h1", &other);
+        lib.upsert_save(&new_guid(), &hashed, "C:\\saves\\old.json").unwrap();
+        let folder = lib.create_empty_song("New folder").unwrap();
+        lib.set_song_midi(&folder, &midi).unwrap();
+        lib.merge_folder_duplicates().unwrap();
+        assert!(lib.song(&hashed).unwrap().is_some());
+        assert_eq!(lib.saves_for_song(&folder).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn test_a_new_save_lands_in_the_folder_together_with_the_old_saves_of_the_duplicate() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let lib = library();
+        let hashed = hashed_song_with_path(&lib, &hash_bytes(b"bytes"), &midi);
+        lib.upsert_save(&new_guid(), &hashed, "C:\\saves\\old.json").unwrap();
+        let folder = lib.create_empty_song("New folder").unwrap();
+        lib.conn.execute("UPDATE songs SET midi_path = ?2 WHERE song_id = ?1", params![folder, midi]).unwrap();
+        let ids = lib.index_save(&dir.path().join("new.json"), &save_data(&midi, "Etude.mid", Some(&new_guid()))).unwrap();
+        assert_eq!(ids.song_id, folder);
+        assert_eq!(lib.saves_for_song(&folder).unwrap().len(), 2);
+        assert_eq!(lib.list_songs().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_choosing_a_midi_for_a_folder_merges_a_song_already_holding_saves_for_that_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let lib = library();
+        let hashed = hashed_song_with_path(&lib, "h1", &midi);
+        lib.upsert_save(&new_guid(), &hashed, "C:\\saves\\old.json").unwrap();
+        let folder = lib.create_empty_song("New folder").unwrap();
+        lib.set_song_midi(&folder, &midi).unwrap();
+        assert_eq!(lib.saves_for_song(&folder).unwrap().len(), 1);
+        assert!(lib.song(&hashed).unwrap().is_none());
+        assert_eq!(lib.list_songs().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_opening_a_library_merges_the_duplicates_it_already_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("library.db");
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let folder;
+        {
+            let lib = Library::open(&db).unwrap();
+            let hashed = hashed_song_with_path(&lib, "h1", &midi);
+            lib.upsert_save(&new_guid(), &hashed, "C:\\saves\\old.json").unwrap();
+            folder = lib.create_empty_song("New folder").unwrap();
+            lib.conn.execute("UPDATE songs SET midi_path = ?2 WHERE song_id = ?1", params![folder, midi]).unwrap();
+        }
+        let reopened = Library::open(&db).unwrap();
+        assert_eq!(reopened.saves_for_song(&folder).unwrap().len(), 1);
+        assert_eq!(reopened.list_songs().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_deleting_an_empty_folder_removes_it_and_leaves_the_others() {
+        let lib = library();
+        let gone = lib.create_empty_song("Gone").unwrap();
+        let kept = lib.create_empty_song("Kept").unwrap();
+        lib.delete_song(&gone).unwrap();
+        assert!(lib.song(&gone).unwrap().is_none());
+        let listed: Vec<String> = lib.list_songs().unwrap().into_iter().map(|s| s.song_id).collect();
+        assert_eq!(listed, vec![kept]);
+    }
+
+    #[test]
+    fn test_deleting_returns_the_thumbnail_path_so_the_file_can_be_removed() {
+        let lib = library();
+        let with_picture = lib.create_empty_song("Pic").unwrap();
+        lib.set_song_thumbnail(&with_picture, Some("pic.png")).unwrap();
+        let without = lib.create_empty_song("Plain").unwrap();
+        assert_eq!(lib.delete_song(&with_picture).unwrap(), Some("pic.png".to_string()));
+        assert_eq!(lib.delete_song(&without).unwrap(), None);
+    }
+
+    #[test]
+    fn test_a_folder_with_saves_is_not_deleted_and_keeps_its_saves() {
+        let lib = library();
+        let folder = lib.create_empty_song("Busy").unwrap();
+        lib.upsert_save(&new_guid(), &folder, "saves/a.json").unwrap();
+        assert_eq!(lib.delete_song(&folder).unwrap_err(), "That folder still has saves.");
+        assert!(lib.song(&folder).unwrap().is_some());
+        assert_eq!(lib.saves_for_song(&folder).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_deleting_an_unknown_folder_is_an_error() {
+        assert!(library().delete_song(&new_guid()).is_err());
+    }
+
+    #[test]
     fn test_renaming_a_song_changes_only_its_name() {
         let lib = library();
         let id = lib.create_empty_song("New folder").unwrap();

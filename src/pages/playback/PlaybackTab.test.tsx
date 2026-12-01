@@ -544,7 +544,7 @@ describe("PlaybackTab MIDI folders", () => {
         { song_id: "f0", name: "a.mid", midi_path: PATHS[0] },
         { song_id: "f1", name: "b.midi", midi_path: PATHS[1] },
       ]);
-      fireEvent.click(screen.getByTitle("Refresh"));
+      fireEvent.click(screen.getByRole("button", { name: "Refresh list" }));
       expect(await screen.findByRole("button", { name: "a.mid, 0 saves" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "b.midi, 0 saves" })).toBeTruthy();
     });
@@ -623,25 +623,32 @@ describe("PlaybackTab MIDI folders", () => {
     fireEvent.click(await screen.findByRole("button", { name: "New folder, 0 saves" }));
   }
 
-  it("Choose MIDI picks a MIDI file, assigns it to the folder and refreshes", async () => {
+  async function browseFromEdit() {
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const modal = within(document.querySelector(".modal") as HTMLElement);
+    fireEvent.click(modal.getByRole("button", { name: "Browse" }));
+    return modal;
+  }
+
+  it("Browse in the Edit dialog picks a MIDI file, assigns it to the folder and refreshes", async () => {
     await openEmptyFolder();
     dialogMocks.open.mockResolvedValue(MIDI);
     tauriMocks.setSongMidi.mockImplementation(async () => {
       tauriMocks.listSongFolders.mockResolvedValue([{ song_id: "f1", name: "Etude.mid", midi_path: MIDI }]);
       return { song_id: "f1", name: "Etude.mid", midi_path: MIDI };
     });
-    fireEvent.click(screen.getByRole("button", { name: "Choose MIDI" }));
+    const modal = await browseFromEdit();
     await waitFor(() => expect(tauriMocks.setSongMidi).toHaveBeenCalledWith("f1", MIDI));
     expect(dialogMocks.open).toHaveBeenCalledWith(
       expect.objectContaining({ multiple: false, filters: [{ name: "MIDI", extensions: ["mid", "midi"] }] }),
     );
-    expect(await screen.findByRole("button", { name: "Replace MIDI" })).toBeTruthy();
+    await waitFor(() => expect((modal.getByLabelText("MIDI location") as HTMLInputElement).value).toBe(MIDI));
   });
 
   it("cancelling the MIDI picker changes nothing", async () => {
     await openEmptyFolder();
     dialogMocks.open.mockResolvedValue(null);
-    fireEvent.click(screen.getByRole("button", { name: "Choose MIDI" }));
+    await browseFromEdit();
     await waitFor(() => expect(dialogMocks.open).toHaveBeenCalled());
     expect(tauriMocks.setSongMidi).not.toHaveBeenCalled();
   });
@@ -650,9 +657,9 @@ describe("PlaybackTab MIDI folders", () => {
     await openEmptyFolder();
     dialogMocks.open.mockResolvedValue("C:\\midi\\a.txt");
     tauriMocks.setSongMidi.mockRejectedValue("That file is not a MIDI file.");
-    fireEvent.click(screen.getByRole("button", { name: "Choose MIDI" }));
+    const modal = await browseFromEdit();
     await waitFor(() => expect(tauriMocks.setSongMidi).toHaveBeenCalled());
-    expect(screen.getByRole("button", { name: "Choose MIDI" })).toBeTruthy();
+    expect((modal.getByLabelText("MIDI location") as HTMLInputElement).value).toBe("");
   });
 
   it("Load MIDI loads the folder MIDI file into the player", async () => {

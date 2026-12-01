@@ -407,4 +407,7 @@ fn song_folder_commands_are_registered_and_use_the_frontend_argument_names() {
     assert!(!is_not_found(&error), "{error}");
     let renamed = harness.invoke("rename_song", json!({ "songId": song_id, "name": "Renamed" })).unwrap();
     assert_eq!(renamed["name"], "Renamed");
+    harness.invoke("delete_song_folder", json!({ "songId": song_id })).unwrap();
+    let after = harness.invoke("list_song_folders", json!({})).unwrap();
+    assert!(!after.as_array().unwrap().iter().any(|s| s["song_id"] == song_id.as_str()));
 }

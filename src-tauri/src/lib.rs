@@ -45,6 +45,7 @@ pub fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> 
         commands::create_song_folder,
         commands::set_song_midi,
         commands::rename_song,
+        commands::delete_song_folder,
         commands::save_playback,
         commands::check_save_name,
         commands::load_save_file,

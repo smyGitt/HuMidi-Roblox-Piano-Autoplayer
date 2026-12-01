@@ -1037,6 +1037,22 @@ pub fn rename_song_logic(library: &Library, song_id: &str, name: &str) -> Result
     folder_for(library, song_id)
 }
 
+pub fn delete_song_folder_logic(library: &Library, song_id: &str) -> Result<(), String> {
+    library
+        .song(song_id)?
+        .ok_or_else(|| "That song is not in the library.".to_string())?;
+    if let Some(thumbnail) = library.delete_song(song_id)? {
+        let _ = std::fs::remove_file(thumbnail);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_song_folder(state: State<AppState>, song_id: String) -> Result<(), String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    delete_song_folder_logic(&library, &song_id)
+}
+
 #[tauri::command]
 pub fn rename_song(state: State<AppState>, song_id: String, name: String) -> Result<SongFolder, String> {
     let library = state.library.lock().map_err(|e| e.to_string())?;

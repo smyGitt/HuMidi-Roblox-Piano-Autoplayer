@@ -12,6 +12,7 @@
   --scrollbar-width: 10px;
   --radius: 0;
   --radius-pill: 9999px;
+  --radius-folders: 10px;
   --toggle-indent: calc(var(--space-4) + var(--space-1));
   --knob-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
   --glow-strength: 40%;
@@ -77,6 +78,7 @@
   --modal-max-width: 90vw;
   --modal-max-height: 90vh;
   --black-key-height: 62%;
+  --visualizer-max-width: 744px;
   --piano-keys-height: var(--space-10);
   --piano-pedal-height: var(--space-1);
   --viz-second-length: var(--space-20);
@@ -327,6 +329,8 @@ button:disabled {
 
 .field {
   background: var(--bg_input);
+  border: none;
+  outline: none;
   border-radius: var(--radius);
   color: var(--text_primary);
   font: inherit;
@@ -884,6 +888,7 @@ button:disabled {
   padding-left: var(--space-2);
   padding-right: var(--space-1);
   background: var(--bg_primary);
+  background-image: url("./assets/dot-matrix.svg");
   clip-path: polygon(var(--slant-offset) 0, 100% 0, 100% 100%, 0 100%);
 }
 
@@ -915,11 +920,140 @@ button:disabled {
   padding: var(--space-1);
 }
 
-.saved-songs__refresh {
-  position: absolute;
-  top: var(--space-1);
-  right: var(--space-1);
+.saved-songs__toolbar {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  margin-bottom: calc(-1 * var(--space-1));
+  position: relative;
   z-index: var(--z-raised);
+}
+
+.folders-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: var(--space-1);
+  padding: 0 var(--space-1) var(--space-1);
+  border: var(--border-width) solid var(--text_muted);
+  border-radius: var(--radius-folders);
+  overflow: hidden;
+  background-image: url("./assets/dot-matrix.svg");
+}
+
+.folders-view > .saved-songs__search {
+  margin: 0 calc(-1 * var(--space-1));
+}
+
+.saved-songs__search {
+  display: flex;
+  align-items: center;
+  background: var(--bg_input);
+}
+
+.saved-songs__search .field {
+  flex: 1;
+  min-width: 0;
+  border-color: transparent;
+  outline: none;
+  background: transparent;
+  color: var(--text_primary);
+}
+
+.saved-songs__search .field::placeholder {
+  color: var(--text_primary);
+}
+
+.saved-songs__views {
+  display: flex;
+}
+
+.saved-songs__views svg {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.saved-songs__views [aria-pressed="true"] {
+  color: var(--text_primary);
+}
+
+.saved-songs__folders.saved-songs__folders--list {
+  grid-template-columns: 1fr;
+}
+
+.folder-row,
+.folder-action-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1);
+  border-radius: var(--radius);
+  background: var(--bg_input);
+  color: var(--text_primary);
+  cursor: pointer;
+}
+
+.folder-row:hover,
+.folder-action-row:hover {
+  background: var(--btn_hover);
+}
+
+.folder-row__image {
+  position: relative;
+  flex: none;
+  width: var(--space-5);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--bg_surface);
+  color: var(--text_muted);
+}
+
+.folder-row__image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.folder-row__placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.folder-row__name {
+  flex: 1;
+  text-align: left;
+}
+
+.folder-row__count {
+  color: var(--text_muted);
+}
+
+.folder-action-row {
+  justify-content: flex-start;
+}
+
+.folder-action-row svg {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.saved-songs__toolbar .btn--tab.btn--active {
+  background: var(--bg_input);
+  color: var(--text_primary);
+}
+
+.saved-songs__toolbar .btn--tab.btn--active::before {
+  background: radial-gradient(circle at 0 0, transparent var(--tab-flare), var(--bg_input) var(--tab-flare));
+}
+
+.saved-songs__toolbar .btn--tab.btn--active::after {
+  background: radial-gradient(circle at 100% 0, transparent var(--tab-flare), var(--bg_input) var(--tab-flare));
 }
 
 .all-saves-tile {
@@ -946,15 +1080,15 @@ button:disabled {
   transform: scale(var(--tile-hover-scale));
 }
 
+.all-saves-tile {
+  flex-direction: column;
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+}
+
 .all-saves-tile svg {
   width: var(--space-5);
   height: var(--space-5);
-}
-
-.saved-songs__bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
 }
 
 .saved-songs__title {
@@ -968,6 +1102,7 @@ button:disabled {
 .saved-songs__folders {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--folder-size), 1fr));
+  grid-auto-rows: max-content;
   align-content: start;
   gap: var(--space-1);
   flex: 0 1 auto;
@@ -1062,7 +1197,13 @@ button:disabled {
   position: absolute;
   top: var(--space-1);
   right: var(--space-1);
-  padding: 0 var(--space-1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--space-3);
+  aspect-ratio: 1;
+  box-sizing: border-box;
+  padding: 0;
   font-size: var(--font-size);
   color: var(--text_primary);
   background: color-mix(in srgb, var(--bg_primary) var(--scrim-strength), transparent);
@@ -1151,6 +1292,7 @@ button:disabled {
   display: flex;
   align-items: stretch;
   gap: var(--space-2);
+  background: var(--bg_input);
 }
 
 .folder-view__image {
@@ -1296,6 +1438,21 @@ button:disabled {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+
+.saved-songs__empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  color: var(--text_muted);
+}
+
+.saved-songs__empty svg {
+  width: var(--space-4);
+  height: var(--space-4);
 }
 
 /* --- Control rows (Performance / Options cards) --- */
@@ -1626,6 +1783,7 @@ button:disabled {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
+  align-items: center;
   height: 100%;
 }
 
@@ -1634,6 +1792,7 @@ button:disabled {
   flex: 1;
   min-height: 0;
   width: 100%;
+  max-width: var(--visualizer-max-width);
   cursor: grab;
   touch-action: none;
 }
@@ -1644,6 +1803,8 @@ button:disabled {
 
 .piano-keyboard {
   flex: none;
+  width: 100%;
+  max-width: var(--visualizer-max-width);
 }
 
 .piano-keyboard__keys {

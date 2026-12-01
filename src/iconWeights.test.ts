@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 const ICON_TAG = /<([A-Z]\w*Icon)\b([^>]*?)\/?>/gs;
 const FILL_WEIGHT = /weight="fill"/;
 const BOLD_WEIGHT = /weight="bold"/;
-const BOLD_ICONS = ["XIcon"];
+const BOLD_ICONS = ["XIcon", "ListIcon"];
+const REGULAR_ICONS = ["CaretLeftIcon"];
+const REGULAR_ICONS_BY_FILE: Record<string, string[]> = { "/src/pages/playback/SavedSongsPanel.tsx": ["PlusIcon"] };
 const TEST_FILE = /\.test\.tsx$/;
 
 const sources = import.meta.glob<string>("/src/**/*.tsx", { query: "?raw", import: "default", eager: true });
@@ -16,6 +18,8 @@ describe("icon weights", () => {
       for (const match of text.matchAll(ICON_TAG)) {
         const [, name, attributes] = match;
         if (BOLD_ICONS.includes(name) && BOLD_WEIGHT.test(attributes)) continue;
+        if (REGULAR_ICONS.includes(name)) continue;
+        if (REGULAR_ICONS_BY_FILE[file]?.includes(name)) continue;
         if (!FILL_WEIGHT.test(attributes)) wrong.push(`${file}: <${name} ${attributes.trim()} />`);
       }
     }
