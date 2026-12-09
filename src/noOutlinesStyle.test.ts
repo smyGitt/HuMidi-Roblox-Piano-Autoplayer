@@ -82,7 +82,12 @@ describe("nothing reserves room for the removed lines", () => {
   });
 });
 
-const DRAWN_INSTRUMENT = new Set([".piano-keyboard__key", ".piano-keyboard__key--white", ".folders-view"]);
+const DRAWN_INSTRUMENT = new Set([
+  ".piano-keyboard__key",
+  ".piano-keyboard__key--white",
+  ".folders-view",
+  ".translator-tab__group",
+]);
 const NOT_A_LINE = /^border-(radius|collapse|spacing|image)/;
 
 function everyRule(): { selector: string; body: string }[] {

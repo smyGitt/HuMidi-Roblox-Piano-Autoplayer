@@ -128,32 +128,35 @@ export function TranslatorTab() {
             value={importText}
             onChange={(e) => setImportText(e.target.value)}
           />
-          <div className="translator-tab__action-bar">
-            <FormatSelect value={format} onChange={setFormat} />
-            <label className="translator-tab__bpm">
-              BPM
-              <NumberInput
-                min={MIN_BPM}
-                max={MAX_BPM}
-                value={bpm}
-                onChange={(e) => setBpm(Number(e.target.value))}
-              />
-            </label>
-            <ToggleSwitch checked={humanize} onChange={setHumanize} label="Humanize" />
-            <Button
-              variant="accent"
-              size="sm"
-              className="translator-tab__end"
-              disabled={!importText.trim()}
-              onClick={saveImportedSheet}
-              aria-label="Save sheet"
-              title="Save sheet"
-            >
-              <FloppyDiskIcon weight="fill" />
-            </Button>
-            <Button variant="accent" disabled={!importText.trim()} onClick={submitSheet}>
-              Submit
-            </Button>
+          <div className="translator-tab__action-bar translator-tab__action-bar--groups">
+            <div className="translator-tab__group">
+              <FormatSelect value={format} onChange={setFormat} />
+              <label className="translator-tab__bpm">
+                BPM
+                <NumberInput
+                  min={MIN_BPM}
+                  max={MAX_BPM}
+                  value={bpm}
+                  onChange={(e) => setBpm(Number(e.target.value))}
+                />
+              </label>
+              <ToggleSwitch checked={humanize} onChange={setHumanize} label="Humanize" />
+            </div>
+            <div className="translator-tab__group">
+              <Button glow disabled={!importText.trim()} onClick={submitSheet}>
+                Submit
+              </Button>
+              <Button
+                glow
+                size="sm"
+                disabled={!importText.trim()}
+                onClick={saveImportedSheet}
+                aria-label="Save sheet"
+                title="Save sheet"
+              >
+                <FloppyDiskIcon weight="fill" />
+              </Button>
+            </div>
           </div>
         </div>
       ) : (

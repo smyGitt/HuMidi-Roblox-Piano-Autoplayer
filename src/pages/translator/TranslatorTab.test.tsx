@@ -80,7 +80,7 @@ describe("TranslatorTab format dropdown", () => {
     expect(select).not.toBeNull();
     expect(select.value).toBe("Virtual Piano");
     expect(workspace().lastElementChild?.contains(select)).toBe(true);
-    expect(workspace().lastElementChild?.className).toBe("translator-tab__action-bar");
+    expect(workspace().lastElementChild?.className).toContain("translator-tab__action-bar");
     expect(workspace().lastElementChild?.firstElementChild?.contains(select)).toBe(true);
   });
 
@@ -132,7 +132,7 @@ describe("TranslatorTab full-screen text box", () => {
     render(<TranslatorTab />);
     const children = [...workspace().children].map((child) => child.className.split(" ")[0] || child.tagName);
     expect(children).toEqual(["field", "translator-tab__action-bar"]);
-    expect(workspace().lastElementChild?.className).toBe("translator-tab__action-bar");
+    expect(workspace().lastElementChild?.className).toContain("translator-tab__action-bar");
     expect(workspace().lastElementChild?.textContent).toContain("Submit");
     expect(workspace().lastElementChild?.textContent).not.toContain("Play");
   });
@@ -159,12 +159,16 @@ describe("TranslatorTab full-screen text box", () => {
 });
 
 describe("TranslatorTab Submit position", () => {
-  it("keeps Submit last in the bar, and the right-side marker on the button before it", () => {
+  it("groups Submit and Save together, to the right of the format, BPM and Humanize group", () => {
     render(<TranslatorTab />);
-    const submit = screen.getByText("Submit");
-    expect(submit.className).not.toContain("translator-tab__end");
-    expect(workspace().lastElementChild?.lastElementChild).toBe(submit);
-    expect(submit.previousElementSibling?.className).toContain("translator-tab__end");
+    const groups = [...(workspace().lastElementChild as HTMLElement).children] as HTMLElement[];
+    expect(groups.map((group) => group.className)).toEqual(["translator-tab__group", "translator-tab__group"]);
+    expect(groups[0].querySelector("select")).not.toBeNull();
+    expect(groups[0].querySelector("input[type='number']")).not.toBeNull();
+    expect(groups[0].querySelector("[role='switch']")).not.toBeNull();
+    expect(groups[1].children).toHaveLength(2);
+    expect(groups[1].firstElementChild).toBe(screen.getByText("Submit"));
+    expect(groups[1].lastElementChild).toBe(screen.getByLabelText("Save sheet"));
   });
 
   it("has no Play Sheet button", () => {
@@ -350,14 +354,13 @@ describe("TranslatorTab import save button", () => {
     return [...html.matchAll(/ d="([^"]+)"/g)].map((match) => match[1]);
   }
 
-  it("is an icon-only filled floppy disk button immediately to the left of Submit", () => {
+  it("is an icon-only filled floppy disk button immediately to the right of Submit, in the same group", () => {
     render(<TranslatorTab />);
     expect(save().textContent).toBe("");
     const expected = render(<FloppyDiskIcon weight="fill" />);
     expect(pathsOf(save().innerHTML)).toEqual(pathsOf(expected.container.innerHTML));
     expect(save().title).toBe("Save sheet");
-    expect(save().nextElementSibling).toBe(screen.getByText("Submit"));
-    expect(save().className).toContain("translator-tab__end");
+    expect(save().previousElementSibling).toBe(screen.getByText("Submit"));
   });
 
   it("is disabled until there is sheet text, like Submit", () => {
