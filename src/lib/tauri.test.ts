@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { checkSaveName, forwardKey, getSongThumbnail, setSongThumbnail, setSongThumbnailFromPngDataUrl, setSongThumbnailFromPngDataUrlForMidi, fromBackendConfig, loadSaveForEdit, readImageDataUrl, renameSong, savePlayback, startPlayback, toBackendConfig, writeTextFile, type SaveEditPlan } from "./tauri";
+import { checkAccessibilityPermission, openAccessibilitySettings, requestAccessibilityPermission, checkSaveName, forwardKey, getSongThumbnail, setSongThumbnail, setSongThumbnailFromPngDataUrl, setSongThumbnailFromPngDataUrlForMidi, fromBackendConfig, loadSaveForEdit, readImageDataUrl, renameSong, savePlayback, startPlayback, toBackendConfig, writeTextFile, type SaveEditPlan } from "./tauri";
 import { DEFAULT_CONFIG, type PlaybackConfig } from "../pages/playback/types";
 
 const coreMocks = vi.hoisted(() => ({
@@ -311,5 +311,34 @@ describe("song thumbnails", () => {
     coreMocks.invoke.mockResolvedValueOnce(null);
     expect(await setSongThumbnail("C:/m/a.mid", null)).toBeNull();
     expect(coreMocks.invoke).toHaveBeenCalledWith("set_song_thumbnail", { midiPath: "C:/m/a.mid", imagePath: null });
+  });
+});
+
+describe("accessibility permission commands", () => {
+  it("checkAccessibilityPermission returns the status the backend reports", async () => {
+    coreMocks.invoke.mockResolvedValueOnce("denied");
+    expect(await checkAccessibilityPermission()).toBe("denied");
+    expect(coreMocks.invoke).toHaveBeenCalledWith("check_accessibility_permission");
+  });
+
+  it("checkAccessibilityPermission reports granted for a granted backend", async () => {
+    coreMocks.invoke.mockResolvedValueOnce("granted");
+    expect(await checkAccessibilityPermission()).toBe("granted");
+  });
+
+  it("requestAccessibilityPermission asks the backend to show the system prompt and returns the status", async () => {
+    coreMocks.invoke.mockResolvedValueOnce("denied");
+    expect(await requestAccessibilityPermission()).toBe("denied");
+    expect(coreMocks.invoke).toHaveBeenCalledWith("request_accessibility_permission");
+  });
+
+  it("openAccessibilitySettings asks the backend to open the settings pane", async () => {
+    await openAccessibilitySettings();
+    expect(coreMocks.invoke).toHaveBeenCalledWith("open_accessibility_settings");
+  });
+
+  it("openAccessibilitySettings passes a backend failure on", async () => {
+    coreMocks.invoke.mockRejectedValueOnce("open exited with status 1");
+    await expect(openAccessibilitySettings()).rejects.toBe("open exited with status 1");
   });
 });

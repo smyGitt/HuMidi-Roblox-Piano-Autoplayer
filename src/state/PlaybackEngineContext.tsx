@@ -10,6 +10,7 @@ import {
   compileNotesFromSheet as invokeCompileNotesFromSheet,
   compilePedal as invokeCompilePedal,
   startPlayback as invokeStartPlayback,
+  checkAccessibilityPermission,
   togglePause as invokeTogglePause,
   stopPlayback as invokeStopPlayback,
   seekPlayback as invokeSeekPlayback,
@@ -92,6 +93,8 @@ interface PlaybackEngineValue {
   dismissLoadError: () => void;
   playbackError: string | null;
   dismissPlaybackError: () => void;
+  accessibilityMissing: boolean;
+  dismissAccessibilityMissing: () => void;
   loadTranslatedSheet: (sheetText: string, bpm: number) => Promise<void>;
   clearSong: () => Promise<void>;
   blockedInput: string | null;
@@ -156,6 +159,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
   const [legacyThresholdNotice, setLegacyThresholdNotice] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const [accessibilityMissing, setAccessibilityMissing] = useState(false);
   const [saveCount, setSaveCount] = useState(0);
   const [pedalIntervals, setPedalIntervals] = useState<[number, number][]>([]);
   const [aiCurves, setAiCurves] = useState<ThresholdCurves | null>(null);
@@ -476,6 +480,14 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     else setPlaybackError(String(e));
   }
 
+  async function accessibilityIsMissing(): Promise<boolean> {
+    try {
+      return (await checkAccessibilityPermission()) === "denied";
+    } catch {
+      return false;
+    }
+  }
+
   async function play() {
     if (isGeneratingPedalRef.current) return;
     setIsPaused(false);
@@ -484,6 +496,11 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
       return;
     }
     setPlaybackError(null);
+    if (await accessibilityIsMissing()) {
+      setAccessibilityMissing(true);
+      return;
+    }
+    setAccessibilityMissing(false);
     try {
       if (!hasCompiledPedal) await generatePedal();
       await invokeStartPlayback(configRef.current, midiFilePath, clock.time());
@@ -798,6 +815,8 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     dismissLoadError: () => setLoadError(null),
     playbackError,
     dismissPlaybackError: () => setPlaybackError(null),
+    accessibilityMissing,
+    dismissAccessibilityMissing: () => setAccessibilityMissing(false),
     loadTranslatedSheet,
     clearSong,
     blockedInput,

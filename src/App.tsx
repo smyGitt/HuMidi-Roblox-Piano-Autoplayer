@@ -33,6 +33,7 @@ import { UpdateAvailableModal } from "./dialogs/UpdateAvailableModal";
 import { BlockedInputDialog } from "./dialogs/BlockedInputDialog";
 import { LoadFailedDialog } from "./dialogs/LoadFailedDialog";
 import { PlaybackFailedDialog } from "./dialogs/PlaybackFailedDialog";
+import { AccessibilityPermissionDialog } from "./dialogs/AccessibilityPermissionDialog";
 import { LegacyThresholdsDialog } from "./dialogs/LegacyThresholdsDialog";
 import { useCollapsedWindowSize } from "./lib/useCollapsedWindowSize";
 import { useKeyForwarding } from "./lib/useKeyForwarding";
@@ -234,6 +235,9 @@ function AppShell() {
           message={engine.playbackError}
           onDismiss={engine.dismissPlaybackError}
         />
+      )}
+      {engine.accessibilityMissing && (
+        <AccessibilityPermissionDialog onDismiss={engine.dismissAccessibilityMissing} />
       )}
       {engine.legacyThresholdNotice && (
         <LegacyThresholdsDialog

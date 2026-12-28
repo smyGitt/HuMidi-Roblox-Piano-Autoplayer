@@ -229,6 +229,20 @@ export function blockedInputMessage(error: unknown): string | null {
   return start === -1 ? null : text.slice(start);
 }
 
+export type AccessibilityStatus = "granted" | "denied";
+
+export async function checkAccessibilityPermission(): Promise<AccessibilityStatus> {
+  return invoke("check_accessibility_permission");
+}
+
+export async function requestAccessibilityPermission(): Promise<AccessibilityStatus> {
+  return invoke("request_accessibility_permission");
+}
+
+export async function openAccessibilitySettings(): Promise<void> {
+  return invoke("open_accessibility_settings");
+}
+
 export async function startPlayback(config: PlaybackConfig, midiFile: string, startTime: number): Promise<void> {
   return invoke("start_playback", { config: toBackendConfig(config, midiFile), startTime });
 }

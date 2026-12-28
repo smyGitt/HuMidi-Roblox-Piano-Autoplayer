@@ -202,7 +202,7 @@ fn check_platform_permission(
 }
 
 #[cfg(target_os = "macos")]
-fn check_macos_accessibility() -> bool {
+pub fn check_macos_accessibility() -> bool {
     #[link(name = "ApplicationServices", kind = "framework")]
     extern "C" {
         fn AXIsProcessTrusted() -> bool;
@@ -211,7 +211,7 @@ fn check_macos_accessibility() -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn check_macos_accessibility() -> bool {
+pub fn check_macos_accessibility() -> bool {
     true
 }
 

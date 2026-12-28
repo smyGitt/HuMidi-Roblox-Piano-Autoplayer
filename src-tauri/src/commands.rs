@@ -10,6 +10,7 @@ use crate::core::atomic_write::write_json_atomic;
 use crate::core::compiler::{compile_note_events_with_played, compile_pedal_events, merge_compiled};
 use crate::core::config::PlaybackConfig;
 use crate::core::input_scan::scan_events;
+use crate::core::accessibility::{current_status, open_settings_now, prompt_status, AccessibilityStatus};
 use crate::core::keyboard_driver::{EnigoDriver, KeyboardDriver, Platform};
 use crate::core::midi::{KeyMapper, MidiParser, TempoMap};
 use crate::core::models::{KeyEvent, MidiTrack, Note};
@@ -716,6 +717,21 @@ pub async fn start_playback<R: tauri::Runtime>(
     start_time: f64,
 ) -> Result<(), String> {
     run_blocking(move || start_playback_blocking(&app.state::<AppState>(), &app, config, start_time)).await
+}
+
+#[tauri::command]
+pub fn check_accessibility_permission() -> AccessibilityStatus {
+    current_status()
+}
+
+#[tauri::command]
+pub fn request_accessibility_permission() -> AccessibilityStatus {
+    prompt_status()
+}
+
+#[tauri::command]
+pub fn open_accessibility_settings() -> Result<(), String> {
+    open_settings_now()
 }
 
 #[tauri::command]

@@ -440,3 +440,12 @@ fn song_folder_commands_are_registered_and_use_the_frontend_argument_names() {
     let after = harness.invoke("list_song_folders", json!({})).unwrap();
     assert!(!after.as_array().unwrap().iter().any(|s| s["song_id"] == song_id.as_str()));
 }
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn accessibility_commands_are_registered_and_report_granted_off_macos() {
+    let harness = Harness::new();
+    assert_eq!(harness.invoke("check_accessibility_permission", json!({})).unwrap(), json!("granted"));
+    assert_eq!(harness.invoke("request_accessibility_permission", json!({})).unwrap(), json!("granted"));
+    assert_eq!(harness.invoke("open_accessibility_settings", json!({})).unwrap(), Value::Null);
+}

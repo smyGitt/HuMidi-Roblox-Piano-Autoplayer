@@ -222,6 +222,21 @@ describe("App Load and Edit", () => {
     fireEvent.click(screen.getByText("OK"));
     expect(screen.queryByText("Cannot start playback")).toBeNull();
   });
+
+  it("explains how to enable Accessibility when macOS has not granted it, and starts nothing", async () => {
+    answers({ check_accessibility_permission: () => "denied" });
+    fireEvent.click(await openSavedSong());
+    await waitFor(() => expect(invoked(COMPILE_PEDAL_COMMAND)).toHaveLength(1));
+    const play = screen.getByTitle("Play") as HTMLButtonElement;
+    await waitFor(() => expect(play.disabled).toBe(false));
+    fireEvent.click(play);
+    expect(await screen.findByText("Accessibility permission needed")).toBeTruthy();
+    expect(invoked("start_playback")).toHaveLength(0);
+    fireEvent.click(screen.getByText("Open System Settings"));
+    await waitFor(() => expect(invoked("open_accessibility_settings")).toHaveLength(1));
+    fireEvent.click(screen.getByText("Close"));
+    expect(screen.queryByText("Accessibility permission needed")).toBeNull();
+  });
 });
 
 describe("App theme image", () => {
