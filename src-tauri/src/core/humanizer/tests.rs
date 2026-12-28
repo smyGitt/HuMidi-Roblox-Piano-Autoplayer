@@ -605,3 +605,68 @@ mod test_sample_gaussian {
         assert!((variance - 1.0).abs() < 0.1, "variance was {variance}");
     }
 }
+
+fn fast_run() -> Vec<Note> {
+    (0..200)
+        .map(|i| {
+            let mut n = Note::new(i, 60 + i % 5, 80, f64::from(i) * 0.05, 0.04);
+            n.hand = "right".to_string();
+            n
+        })
+        .collect()
+}
+
+#[test]
+fn a_fast_run_keeps_its_order_and_spacing_under_heavy_humanizing() {
+    let config = PlaybackConfig {
+        vary_timing: true,
+        timing_variance: 0.1,
+        enable_drift_correction: true,
+        drift_decay_factor: 0.25,
+        ..PlaybackConfig::default()
+    };
+    let mut notes = fast_run();
+    Humanizer::new(config).apply_to_hand(&mut notes, "right", &HashSet::new());
+    for pair in notes.windows(2) {
+        assert!(pair[1].start_time - pair[0].start_time >= 0.025 - 1e-9);
+    }
+}
+
+#[test]
+fn velocity_stays_in_range_and_untouched_when_off() {
+    let mut notes = fast_run();
+    Humanizer::new(PlaybackConfig::default()).apply_velocity(&mut notes, "right");
+    assert!(notes.iter().all(|n| n.velocity == 80));
+
+    let config = PlaybackConfig { vary_velocity: true, rush_accent: 0.0, ..PlaybackConfig::default() };
+    Humanizer::new(config).apply_velocity(&mut notes, "right");
+    // 2x spread + half a spread per finger + the accent
+    assert!(notes.iter().all(|n| (65..=101).contains(&n.velocity)));
+    assert!(notes.iter().any(|n| n.velocity != 80));
+}
+
+#[test]
+fn only_fast_neighbouring_notes_get_the_run_accent() {
+    let config = PlaybackConfig {
+        vary_velocity: true,
+        velocity_variance: 0.0,
+        melody_accent: 0.0,
+        rush_accent: 10.0,
+        ..PlaybackConfig::default()
+    };
+    let loudness = |mut notes: Vec<Note>| {
+        Humanizer::new(config.clone()).apply_velocity(&mut notes, "right");
+        notes.iter().skip(20).map(|n| f64::from(n.velocity)).sum::<f64>() / (notes.len() - 20) as f64
+    };
+    let slow = fast_run().into_iter().map(|mut n| {
+        n.start_time *= 10.0;
+        n
+    });
+    let leaping = fast_run().into_iter().map(|mut n| {
+        n.pitch = 48 + (n.id % 2) * 24;
+        n
+    });
+    assert_eq!(loudness(slow.collect()), 80.0);
+    assert_eq!(loudness(leaping.collect()), 80.0);
+    assert!(loudness(fast_run()) > 87.0);
+}

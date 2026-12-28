@@ -5,6 +5,7 @@ import {
   DiscordLogoIcon,
   GearSixIcon,
   MusicNoteIcon,
+  PlaylistIcon,
   TranslateIcon,
   WaveformIcon,
   type Icon as PhosphorIcon,
@@ -16,6 +17,7 @@ import { Button, Link } from "./Button";
 const NAV_ITEMS: { id: PageId; label: string; icon: PhosphorIcon }[] = [
   { id: "playback", label: "Playback", icon: MusicNoteIcon },
   { id: "visualizer", label: "Visualizer", icon: WaveformIcon },
+  { id: "playlist", label: "Playlist", icon: PlaylistIcon },
   { id: "translator", label: "Translator", icon: TranslateIcon },
   { id: "settings", label: "Settings", icon: GearSixIcon },
   { id: "debug", label: "Debug", icon: BugIcon },

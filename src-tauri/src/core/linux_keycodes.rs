@@ -44,6 +44,9 @@ const CHARACTER_KEYS: [(char, u16); 36] = [
     ('m', 50),
 ];
 
+// Linux codes for KP0..KP9, KP minus, KP plus, KP asterisk.
+const KEYPAD_KEYS: [u16; 13] = [82, 79, 80, 81, 75, 76, 77, 71, 72, 73, 74, 78, 55];
+
 const OTHER_KEYS: [u16; 4] = [KEY_SPACE, KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_LEFTALT];
 
 fn character_keycode(ch: char) -> Option<u16> {
@@ -64,6 +67,7 @@ pub fn linux_keycode(key: Key) -> Option<u16> {
         Key::Ctrl => Some(KEY_LEFTCTRL),
         Key::Shift => Some(KEY_LEFTSHIFT),
         Key::Alt => Some(KEY_LEFTALT),
+        Key::Keypad(index) => KEYPAD_KEYS.get(usize::from(index)).copied(),
     }
 }
 
@@ -79,6 +83,7 @@ pub fn all_linux_keycodes() -> Vec<u16> {
         .iter()
         .map(|&(_, code)| code)
         .chain(OTHER_KEYS)
+        .chain(KEYPAD_KEYS)
         .collect()
 }
 

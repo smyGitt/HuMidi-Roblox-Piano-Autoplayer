@@ -20,3 +20,12 @@ export const HANDS_AND_IMPERFECTION_DEFAULTS = defaultsFor([
   "enable_mistakes",
   "mistake_chance",
 ]);
+
+export const VELOCITY_HUMANIZE_DEFAULTS = defaultsFor([
+  "vary_velocity",
+  "velocity_variance",
+  "velocity_smoothness",
+  "melody_accent",
+  "left_hand_softness",
+  "rush_accent",
+]);

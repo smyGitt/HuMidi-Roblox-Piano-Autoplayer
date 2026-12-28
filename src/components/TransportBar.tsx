@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import {
   ArrowsInSimpleIcon,
   ArrowsOutSimpleIcon,
@@ -17,7 +17,7 @@ import { DEFAULT_IMAGE_OFFSET, DEFAULT_IMAGE_ZOOM } from "../theme/tokens";
 
 const SCRUBBER_STEPS = 10000;
 
-function formatTime(seconds: number): string {
+export function formatTime(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = Math.floor(seconds % 60);
   return `${m}:${s.toString().padStart(2, "0")}`;
@@ -26,6 +26,8 @@ function formatTime(seconds: number): string {
 const exactTime = (time: number) => time;
 
 interface TransportBarProps {
+  /** What is loaded, shown at the left end of the bar. */
+  leading?: ReactNode;
   isPlaying: boolean;
   clock: PlaybackClock;
   totalTime: number;
@@ -81,6 +83,7 @@ function CollapsedTime({ clock, totalTime }: { clock: PlaybackClock; totalTime: 
 }
 
 export function TransportBar({
+  leading,
   isPlaying,
   clock,
   totalTime,
@@ -110,20 +113,16 @@ export function TransportBar({
           style={{ "--image-zoom": imageZoom, "--image-x": `${imageX}px`, "--image-y": `${imageY}px` } as CSSProperties}
         />
       )}
-      <ScrubberRow clock={clock} totalTime={totalTime} onScrub={onScrub} />
+      {leading && <div className="transport-bar__leading">{leading}</div>}
 
-      <div className="transport-bar__btn-row">
-        <div className="transport-bar__side">
-          <StatusIndicator status={status} label={statusLabel} showLabel={showStatusText} />
-          {isCollapsed && <CollapsedTime clock={clock} totalTime={totalTime} />}
-        </div>
-
+      <div className="transport-bar__center">
         <div className="transport-bar__controls">
         <Button variant="icon" subtle size="lg" className="transport-bar__skip" onClick={onSeekStart} disabled={!playEnabled} title="To start">
           <SkipBackIcon weight="fill" />
         </Button>
         <Button
           variant="icon" subtle size="lg"
+          className="transport-bar__play"
           onClick={onPlayPause}
           disabled={!playEnabled}
           title={isPlaying ? "Pause" : "Play"}
@@ -137,16 +136,19 @@ export function TransportBar({
           <SkipForwardIcon weight="fill" />
         </Button>
         </div>
+        <ScrubberRow clock={clock} totalTime={totalTime} onScrub={onScrub} />
+      </div>
 
-        <div className="transport-bar__side transport-bar__side--end">
-          <Button
-            variant="icon" subtle size="md"
-            onClick={onToggleCollapsed}
-            title={isCollapsed ? "Expand" : "Collapse"}
-          >
-            {isCollapsed ? <ArrowsOutSimpleIcon weight="fill" /> : <ArrowsInSimpleIcon weight="fill" />}
-          </Button>
-        </div>
+      <div className="transport-bar__side transport-bar__side--end">
+        <StatusIndicator status={status} label={statusLabel} showLabel={showStatusText} />
+        {isCollapsed && <CollapsedTime clock={clock} totalTime={totalTime} />}
+        <Button
+          variant="icon" subtle size="md"
+          onClick={onToggleCollapsed}
+          title={isCollapsed ? "Expand" : "Collapse"}
+        >
+          {isCollapsed ? <ArrowsOutSimpleIcon weight="fill" /> : <ArrowsInSimpleIcon weight="fill" />}
+        </Button>
       </div>
     </div>
   );

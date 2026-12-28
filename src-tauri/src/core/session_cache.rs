@@ -8,6 +8,7 @@ use crate::core::models::{KeyEvent, Note};
 
 pub const NOTES_CONFIG_KEYS: &[&str] = &[
     "simulate_hands",
+    "hands_from_tracks",
     "vary_timing",
     "timing_variance",
     "vary_articulation",
@@ -20,6 +21,12 @@ pub const NOTES_CONFIG_KEYS: &[&str] = &[
     "invert_tempo_sway",
     "enable_mistakes",
     "mistake_chance",
+    "vary_velocity",
+    "velocity_variance",
+    "velocity_smoothness",
+    "melody_accent",
+    "left_hand_softness",
+    "rush_accent",
     "tempo",
     "use_88_key_layout",
 ];

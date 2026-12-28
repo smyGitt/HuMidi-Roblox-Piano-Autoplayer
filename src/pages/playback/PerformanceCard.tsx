@@ -18,10 +18,11 @@ interface PerformanceCardProps {
   config: PlaybackConfig;
   onChange: (patch: Partial<PlaybackConfig>) => void;
   onReset: () => void;
-  midiPedalAvailable: boolean;
+  /** Whether the loaded file has its own pedal; null while nothing is loaded. */
+  fileHasPedal: boolean | null;
 }
 
-export function PerformanceCard({ config, onChange, onReset, midiPedalAvailable }: PerformanceCardProps) {
+export function PerformanceCard({ config, onChange, onReset, fileHasPedal }: PerformanceCardProps) {
   return (
     <Card
       title="PERFORMANCE"
@@ -69,15 +70,26 @@ export function PerformanceCard({ config, onChange, onReset, midiPedalAvailable 
         <span className="control-row__suffix">st</span>
       </div>
 
-      {midiPedalAvailable && (
-        <div className="control-row">
-          <ToggleSwitch
-            checked={config.use_midi_pedal}
-            onChange={(v) => onChange({ use_midi_pedal: v })}
-            label="Use MIDI Pedal"
-          />
-        </div>
+      <div className="control-row">
+        <ToggleSwitch
+          checked={config.use_midi_pedal}
+          onChange={(v) => onChange({ use_midi_pedal: v })}
+          label="Use the pedal from the MIDI file"
+        />
+        <InfoTip text="Plays the sustain pedal written in the .mid file instead of Pedal Style. Files without one still use Pedal Style." />
+      </div>
+      {fileHasPedal === false && config.use_midi_pedal && (
+        <p className="performance-card__hint">This file has no pedal, so Pedal Style is used.</p>
       )}
+
+      <div className="control-row">
+        <ToggleSwitch
+          checked={config.hands_from_tracks}
+          onChange={(v) => onChange({ hands_from_tracks: v })}
+          label="Use hands from the MIDI tracks"
+        />
+        <InfoTip text="Higher tracks are the right hand, lower tracks the left (MuseScore writes one track per staff). Files with a single track, or with this off, are split at middle C." />
+      </div>
     </Card>
   );
 }

@@ -1,3 +1,4 @@
+pub use crate::core::host::prepare_webview;
 pub mod commands;
 pub mod core;
 pub mod managers;
@@ -17,9 +18,22 @@ pub fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> 
         commands::start_playback,
         commands::toggle_pause,
         commands::stop_playback,
+        commands::sheet_musicxml,
+        commands::set_velocity,
         commands::seek_playback,
         commands::clear_loaded_song,
         commands::get_hotkeys,
+        commands::get_action_hotkeys,
+        commands::show_osd,
+        commands::focus_sober,
+        commands::refresh_sober_focus,
+        commands::set_speed,
+        commands::playlist::prepare_song,
+        commands::playlist::load_prepared_song,
+        commands::playlist::list_midi_files,
+        commands::playlist::midi_durations,
+        commands::playlist::add_to_folder,
+        commands::start_action_binding,
         commands::set_save_dir,
         commands::get_save_dir,
         commands::set_midi_dir,

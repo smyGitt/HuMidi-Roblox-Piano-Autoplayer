@@ -1,6 +1,8 @@
 pub mod atomic_write;
 pub mod compiler;
 pub mod config;
+pub mod host;
+pub mod sober_focus;
 pub mod humanizer;
 pub mod input_scan;
 pub mod keyboard_driver;

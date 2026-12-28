@@ -24,6 +24,7 @@ pub fn raw_key_for(key: Key) -> RawKey {
         Key::Ctrl => RawKey::Mod(Modifier::Ctrl),
         Key::Shift => RawKey::Mod(Modifier::Shift),
         Key::Alt => RawKey::Mod(Modifier::Alt),
+        Key::Keypad(_) => RawKey::Named("Keypad"),
     }
 }
 

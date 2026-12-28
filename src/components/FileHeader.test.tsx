@@ -19,6 +19,7 @@ const engine = vi.hoisted(() => ({
   loadFile: vi.fn(),
   clearSong: vi.fn(),
 }));
+vi.mock("../state/PlaylistContext", () => ({ usePlaylist: () => ({ queueFiles: vi.fn(), clearQueued: vi.fn() }) }));
 vi.mock("../state/PlaybackEngineContext", () => ({ usePlaybackEngine: () => engine }));
 
 function nameInput(): HTMLInputElement {
@@ -132,8 +133,8 @@ describe("FileHeader folder icon", () => {
     expect(actual).toEqual(expectedPaths);
   });
 
-  it("keeps the Replace button at its current medium size", () => {
+  it("draws the Replace button small, like its neighbours", () => {
     render(<FileHeader />);
-    expect(screen.getByLabelText("Replace").className).toContain("btn--md");
+    expect(screen.getByLabelText("Replace").className).toContain("btn--sm");
   });
 });

@@ -10,7 +10,7 @@ use crate::core::atomic_write::write_json_atomic;
 use crate::core::compiler::{compile_note_events_with_played, compile_pedal_events, merge_compiled};
 use crate::core::config::PlaybackConfig;
 use crate::core::input_scan::scan_events;
-use crate::core::keyboard_driver::{EnigoDriver, KeyboardDriver, Platform};
+use crate::core::keyboard_driver::{Key, EnigoDriver, KeyboardDriver, Platform};
 use crate::core::midi::{KeyMapper, MidiParser, TempoMap};
 use crate::core::models::{KeyEvent, MidiTrack, Note};
 use crate::core::pedal::model::{PedalModel, FEATURES};
@@ -23,7 +23,7 @@ use crate::core::session_cache;
 use crate::core::translator::VirtualPianoFormat;
 use crate::core::uinput_driver::{driver_or_explained_fallback, is_wayland_session, SharedSink};
 use crate::managers::hotkey_manager::{
-    dom_code_to_raw, rdev_key_to_raw, HotkeyEvent, RawKey, PLAYBACK_HOTKEY_CONFIG_KEY,
+    dom_code_to_raw, rdev_key_to_raw, HotkeyAction, HotkeyEvent, RawKey, PLAYBACK_HOTKEY_CONFIG_KEY,
     SAVE_HOTKEY_CONFIG_KEY,
 };
 use crate::managers::injected_echo::EchoTrackingDriver;
@@ -88,6 +88,8 @@ pub fn run_pedal_smoketest<R: tauri::Runtime>(
     Ok(preds.into_iter().take(10).collect())
 }
 
+pub mod playlist;
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct TrackSummary {
     pub index: i32,
@@ -101,6 +103,8 @@ pub struct TrackSummary {
 pub struct ParsedMidiStructure {
     pub tracks: Vec<TrackSummary>,
     pub initial_bpm: f64,
+    /// Sustain pedal presses written in the file.
+    pub midi_pedals: u32,
 }
 
 pub fn parse_midi_structure_logic(
@@ -129,6 +133,7 @@ pub fn parse_midi_structure_logic(
         ParsedMidiStructure {
             tracks: summaries,
             initial_bpm,
+            midi_pedals: pedal_count,
         },
     ))
 }
@@ -189,15 +194,47 @@ pub fn apply_hand_assignment(notes: &mut [Note], config: &PlaybackConfig) {
     }
 }
 
+/// Reads the hands off the file's own tracks (a piano score exports one per
+/// staff): a track pitched above the midpoint of the highest and lowest track
+/// is the right hand, one below it the left. Empty when there are not two
+/// tracks to compare, and a hand picked by the user is never changed.
+fn hands_by_track(tracks: &[MidiTrack], roles: &HashMap<i32, &str>) -> HashMap<i32, &'static str> {
+    let means: Vec<(i32, f64)> = tracks
+        .iter()
+        .filter(|t| roles.contains_key(&t.index) && !t.is_drum && !t.notes.is_empty())
+        .map(|t| {
+            let sum: f64 = t.notes.iter().map(|n| f64::from(n.pitch)).sum();
+            (t.index, sum / t.notes.len() as f64)
+        })
+        .collect();
+    let highest = means.iter().map(|m| m.1).fold(f64::MIN, f64::max);
+    let lowest = means.iter().map(|m| m.1).fold(f64::MAX, f64::min);
+    if means.len() < 2 || highest <= lowest {
+        return HashMap::new();
+    }
+    let middle = (highest + lowest) / 2.0;
+    means
+        .into_iter()
+        .map(|(index, mean)| (index, if mean >= middle { "right" } else { "left" }))
+        .collect()
+}
+
 fn assign_track_roles(
     tracks: &[MidiTrack],
     selected_tracks_info: &[(i32, String)],
+    hands_from_tracks: bool,
 ) -> Vec<Note> {
     let selected_indices: HashSet<i32> = selected_tracks_info.iter().map(|(idx, _)| *idx).collect();
     let role_map: HashMap<i32, &str> = selected_tracks_info
         .iter()
         .map(|(idx, role)| (*idx, role.as_str()))
         .collect();
+
+    let by_track = if hands_from_tracks {
+        hands_by_track(tracks, &role_map)
+    } else {
+        HashMap::new()
+    };
 
     let mut final_notes: Vec<Note> = Vec::new();
     for track in tracks {
@@ -210,7 +247,11 @@ fn assign_track_roles(
             match role {
                 Some("Left Hand") => new_note.hand = "left".to_string(),
                 Some("Right Hand") => new_note.hand = "right".to_string(),
-                _ => {}
+                _ => {
+                    if let Some(&hand) = by_track.get(&track.index) {
+                        new_note.hand = hand.to_string();
+                    }
+                }
             }
             final_notes.push(new_note);
         }
@@ -237,7 +278,7 @@ pub fn prepare_notes_from_bytes(
     let (tracks, tempo_map, _pedal_cc_count, midi_pedal_events) =
         MidiParser::parse_bytes(data, config.tempo)?;
 
-    let mut final_notes = assign_track_roles(&tracks, selected_tracks_info);
+    let mut final_notes = assign_track_roles(&tracks, selected_tracks_info, config.hands_from_tracks);
     final_notes.sort_by(|a, b| a.start_time.partial_cmp(&b.start_time).unwrap());
     apply_hand_assignment(&mut final_notes, config);
 
@@ -252,7 +293,7 @@ pub fn prepare_notes(
     let (tracks, tempo_map, _pedal_cc_count, midi_pedal_events) =
         MidiParser::parse_structure(&config.midi_file, config.tempo)?;
 
-    let mut final_notes = assign_track_roles(&tracks, selected_tracks_info);
+    let mut final_notes = assign_track_roles(&tracks, selected_tracks_info, config.hands_from_tracks);
     final_notes.sort_by(|a, b| a.start_time.partial_cmp(&b.start_time).unwrap());
     apply_hand_assignment(&mut final_notes, config);
 
@@ -552,10 +593,26 @@ pub fn run_playback_loop(
     mut now_fn: impl FnMut() -> f64,
     mut sleep_fn: impl FnMut(f64),
 ) {
+    // Commands that arrive during the countdown take effect once playback starts.
+    let mut deferred = std::collections::VecDeque::new();
     if engine.should_run_countdown() {
-        for msg in PlaybackEngine::countdown_messages() {
+        for msg in engine.countdown_messages() {
             emit(&PlayerEvent::Status(msg));
-            sleep_fn(1.0);
+            // Short sleeps so that Stop does not have to wait out the countdown.
+            for _ in 0..10 {
+                sleep_fn(0.1);
+                loop {
+                    match cmd_rx.try_recv() {
+                        Ok(PlaybackCommand::Stop | PlaybackCommand::Shutdown)
+                        | Err(mpsc::TryRecvError::Disconnected) => {
+                            emit(&PlayerEvent::Finished);
+                            return;
+                        }
+                        Ok(command) => deferred.push_back(command),
+                        Err(mpsc::TryRecvError::Empty) => break,
+                    }
+                }
+            }
         }
     }
 
@@ -580,13 +637,17 @@ pub fn run_playback_loop(
             break;
         }
 
-        match cmd_rx.try_recv() {
+        match deferred.pop_front().map_or_else(|| cmd_rx.try_recv(), Ok) {
             Ok(PlaybackCommand::TogglePause) => {
                 for ev in engine.toggle_pause(now_fn()) {
                     emit(&ev);
                 }
             }
             Ok(PlaybackCommand::Seek(target)) => engine.seek(target),
+            Ok(PlaybackCommand::Velocity { curve, scale, min, max }) => {
+                engine.set_velocity(curve, scale, min, max)
+            }
+            Ok(PlaybackCommand::Speed(speed)) => engine.set_speed(speed, now_fn()),
             Ok(PlaybackCommand::Stop) => {
                 for ev in engine.stop() {
                     emit(&ev);
@@ -594,7 +655,9 @@ pub fn run_playback_loop(
                 break;
             }
             Ok(PlaybackCommand::Shutdown) => break,
-            Err(_) => {}
+            Err(mpsc::TryRecvError::Empty) => {}
+            // Nobody can stop this thread any more, so end it.
+            Err(mpsc::TryRecvError::Disconnected) => break,
         }
 
         sleep_fn(outcome.suggested_sleep);
@@ -625,6 +688,16 @@ fn platform_uinput_sink(state: &AppState) -> Option<SharedSink> {
 #[cfg(not(target_os = "linux"))]
 fn platform_uinput_sink(_state: &AppState) -> Option<SharedSink> {
     None
+}
+
+/// Releases every key HuMidi can press, whatever the engine thinks is held.
+pub fn release_all_keys(driver: &mut dyn KeyboardDriver) {
+    let characters = "1234567890qwertyuiopasdfghjklzxcvbnm".chars().map(Key::Char);
+    let others = [Key::Space, Key::Shift, Key::Ctrl, Key::Alt];
+    let keypad = (0..=12).map(Key::Keypad);
+    for key in characters.chain(others).chain(keypad) {
+        let _ = driver.release(key);
+    }
 }
 
 pub fn engine_starting_at(
@@ -665,6 +738,9 @@ fn start_playback_blocking<R: tauri::Runtime>(
         (merged_events, total_dur)
     };
 
+    // A thread left running would keep typing with no way to stop it.
+    shutdown_playback_now(state);
+
     let mut driver = EchoTrackingDriver::new(
         driver_or_explained_fallback(
             Platform::current(),
@@ -674,6 +750,12 @@ fn start_playback_blocking<R: tauri::Runtime>(
         )?,
         Arc::clone(&state.injected_echoes),
     );
+    // Before any key is sent. A failure only means the user switches by hand.
+    if config.auto_focus_sober {
+        if let Err(e) = crate::core::sober_focus::focus_sober() {
+            let _ = app.emit("status_updated", format!("Could not focus Sober: {e}"));
+        }
+    }
     let engine = engine_starting_at(config, merged_events, total_dur, start_time);
 
     let (cmd_tx, cmd_rx) = mpsc::channel();
@@ -697,6 +779,7 @@ fn start_playback_blocking<R: tauri::Runtime>(
                 }
             },
         );
+        release_all_keys(&mut driver);
     });
 
     *state.playback_handle.lock().map_err(|e| e.to_string())? = Some(PlaybackHandle {
@@ -717,6 +800,17 @@ pub async fn start_playback<R: tauri::Runtime>(
     run_blocking(move || start_playback_blocking(&app.state::<AppState>(), &app, config, start_time)).await
 }
 
+/// For resuming; starting playback focuses Sober by itself.
+#[tauri::command]
+pub async fn focus_sober() -> Result<(), String> {
+    run_blocking(crate::core::sober_focus::focus_sober).await
+}
+
+#[tauri::command]
+pub async fn refresh_sober_focus() -> Result<(), String> {
+    run_blocking(crate::core::sober_focus::refresh_sober_focus).await
+}
+
 #[tauri::command]
 pub fn toggle_pause(state: State<AppState>) -> Result<(), String> {
     let guard = state.playback_handle.lock().map_err(|e| e.to_string())?;
@@ -724,6 +818,46 @@ pub fn toggle_pause(state: State<AppState>) -> Result<(), String> {
         let _ = handle.cmd_tx.send(PlaybackCommand::TogglePause);
     }
     Ok(())
+}
+
+/// Applies new velocity settings to the song that is already loaded in the playback thread.
+#[tauri::command]
+pub fn set_velocity(state: State<AppState>, curve: f64, scale: f64, min: i32, max: i32) -> Result<(), String> {
+    let guard = state.playback_handle.lock().map_err(|e| e.to_string())?;
+    if let Some(handle) = guard.as_ref() {
+        let _ = handle.cmd_tx.send(PlaybackCommand::Velocity { curve, scale, min, max });
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_speed(state: State<AppState>, speed: f64) -> Result<(), String> {
+    let guard = state.playback_handle.lock().map_err(|e| e.to_string())?;
+    if let Some(handle) = guard.as_ref() {
+        let _ = handle.cmd_tx.send(PlaybackCommand::Speed(speed));
+    }
+    Ok(())
+}
+
+/// Converts a MIDI file to MusicXML with MuseScore.
+#[tauri::command]
+pub async fn sheet_musicxml(midi_path: String) -> Result<String, String> {
+    run_blocking(move || {
+        let out = std::env::temp_dir().join(format!("humidi-sheet-{}.musicxml", std::process::id()));
+        // Without this, a failed conversion could show the previous song's sheet.
+        let _ = std::fs::remove_file(&out);
+        let status = crate::core::host::command("mscore")
+            .arg(&midi_path)
+            .arg("-o")
+            .arg(&out)
+            .status()
+            .map_err(|e| format!("Cannot run mscore: {e}"))?;
+        if !status.success() {
+            return Err(format!("mscore failed: {status}"));
+        }
+        std::fs::read_to_string(&out).map_err(|e| format!("Cannot read the sheet: {e}"))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1708,6 +1842,10 @@ fn hotkey_event_to_channel_payload(event: &HotkeyEvent) -> (&'static str, serde_
         HotkeyEvent::BoundSaveUpdated(s) => ("hotkey_bound_save_updated", serde_json::json!(s)),
         HotkeyEvent::ToggleRequested => ("hotkey_toggle_requested", Value::Null),
         HotkeyEvent::SaveRequested => ("hotkey_save_requested", Value::Null),
+        HotkeyEvent::ActionBound(action, s) => {
+            ("hotkey_action_bound", serde_json::json!([action.id(), s]))
+        }
+        HotkeyEvent::ActionRequested(action) => ("hotkey_action_requested", serde_json::json!(action.id())),
     }
 }
 
@@ -1715,6 +1853,9 @@ pub fn hotkey_config_patch(event: &HotkeyEvent) -> Option<Value> {
     match event {
         HotkeyEvent::BoundUpdated(text) => Some(serde_json::json!({ PLAYBACK_HOTKEY_CONFIG_KEY: text })),
         HotkeyEvent::BoundSaveUpdated(text) => Some(serde_json::json!({ SAVE_HOTKEY_CONFIG_KEY: text })),
+        HotkeyEvent::ActionBound(action, text) => {
+            Some(serde_json::json!({ action.config_key(): text }))
+        }
         _ => None,
     }
 }
@@ -1801,6 +1942,42 @@ pub fn forward_key<R: tauri::Runtime>(
 pub fn get_hotkeys(state: State<AppState>) -> Result<(String, String), String> {
     let mgr = state.hotkey_manager.lock().map_err(|e| e.to_string())?;
     Ok((mgr.format_hotkey_string(), mgr.format_save_hotkey_string()))
+}
+
+/// Labels in `HotkeyAction::ALL` order.
+/// Plasma's on-screen display (the popup used for system volume). It shows over
+/// a fullscreen game and replaces itself instead of stacking. Elsewhere this
+/// does nothing.
+#[tauri::command]
+pub async fn show_osd(icon: String, text: String) -> Result<(), String> {
+    run_blocking(move || {
+        if cfg!(target_os = "linux") {
+            crate::core::host::command("busctl")
+                .args(["--user", "--timeout=2", "call", "org.kde.plasmashell", "/org/kde/osdService"])
+                .args(["org.kde.osdService", "showText", "ss", &icon, &text])
+                .output()
+                .map_err(|e| format!("Cannot run busctl: {e}"))?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn get_action_hotkeys(state: State<AppState>) -> Result<Vec<String>, String> {
+    let mgr = state.hotkey_manager.lock().map_err(|e| e.to_string())?;
+    Ok(HotkeyAction::ALL.iter().map(|&a| mgr.format_action_hotkey(a)).collect())
+}
+
+#[tauri::command]
+pub fn start_action_binding(state: State<AppState>, action: String) -> Result<(), String> {
+    let action = HotkeyAction::from_id(&action).ok_or_else(|| format!("unknown hotkey: {action}"))?;
+    state
+        .hotkey_manager
+        .lock()
+        .map_err(|e| e.to_string())?
+        .start_action_binding(action);
+    Ok(())
 }
 
 pub fn handle_hook_event<R: tauri::Runtime>(

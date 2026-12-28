@@ -103,9 +103,8 @@ describe("toBackendConfig", () => {
     expect(backend.invert_tempo_sway).toBe(true);
   });
 
-  it("always hardcodes vary_velocity and use_ai_pedal to false regardless of frontend state", () => {
+  it("always hardcodes use_ai_pedal to false regardless of frontend state", () => {
     const backend = toBackendConfig(config(), "song.mid");
-    expect(backend.vary_velocity).toBe(false);
     expect(backend.use_ai_pedal).toBe(false);
   });
 

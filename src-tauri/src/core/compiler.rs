@@ -39,6 +39,8 @@ pub fn compile_note_events_with_played(
         .collect();
     let resync_points: HashSet<i64> = left_times.intersection(&right_times).copied().collect();
 
+    humanizer.apply_velocity(&mut left_hand_notes, "left");
+    humanizer.apply_velocity(&mut right_hand_notes, "right");
     humanizer.apply_to_hand(&mut left_hand_notes, "left", &resync_points);
     humanizer.apply_to_hand(&mut right_hand_notes, "right", &resync_points);
 
@@ -95,8 +97,22 @@ pub fn compile_note_events_with_played(
     (events, all_notes, played)
 }
 
+/// Scores written in notation software lift and re-press the pedal about a
+/// millisecond apart, which a game can miss, leaving the sustain held.
+const REPEDAL_GAP: f64 = 0.03;
+
 pub fn compile_midi_pedal_events(midi_pedal_events: &[(f64, bool)]) -> Vec<KeyEvent> {
-    midi_pedal_events
+    let mut events = midi_pedal_events.to_vec();
+    for i in 1..events.len() {
+        let (up, is_on) = events[i - 1];
+        let (down, next_is_on) = events[i];
+        if !is_on && next_is_on && down - up < REPEDAL_GAP {
+            // Lift earlier, but never before the press it ends.
+            let floor = if i >= 2 { events[i - 2].0 } else { 0.0 };
+            events[i - 1].0 = (down - REPEDAL_GAP).max((floor + up) / 2.0);
+        }
+    }
+    events
         .iter()
         .map(|&(time_sec, is_on)| {
             let key_char = if is_on { "down" } else { "up" };
@@ -198,3 +214,15 @@ fn get_mistake_pitch(rng: &mut impl Rng, original_pitch: i32) -> Option<i32> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod repedal_tests {
+    use super::*;
+
+    #[test]
+    fn a_quick_repedal_leaves_time_for_the_lift() {
+        let events = compile_midi_pedal_events(&[(0.0, true), (2.0, false), (2.001, true), (4.0, false)]);
+        assert!((events[1].time - (2.001 - REPEDAL_GAP)).abs() < 1e-9);
+        assert_eq!(events[2].time, 2.001);
+    }
+}

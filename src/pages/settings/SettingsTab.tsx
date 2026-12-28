@@ -17,6 +17,10 @@ import {
   startBinding,
   startSaveBinding,
   getHotkeys,
+  getActionHotkeys,
+  startActionBinding,
+  HOTKEY_ACTIONS,
+  type HotkeyAction,
   setSaveDir,
   getSaveDir,
   setMidiDir,
@@ -260,6 +264,8 @@ function HotkeyPage() {
   const [saveLabel, setSaveLabel] = useState("Ctrl+S");
   const [listeningPlayback, setListeningPlayback] = useState(false);
   const [listeningSave, setListeningSave] = useState(false);
+  const [actionLabels, setActionLabels] = useState(() => HOTKEY_ACTIONS.map((a) => a.fallback));
+  const [listeningAction, setListeningAction] = useState<HotkeyAction | null>(null);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -269,7 +275,14 @@ function HotkeyPage() {
         setSaveLabel(save);
       })
       .catch(() => {});
+    getActionHotkeys()
+      .then((labels) => setActionLabels(labels))
+      .catch(() => {});
     const unlisten = [
+      onEvent("hotkey_action_bound", ([action, label]) => {
+        setActionLabels((labels) => labels.map((old, i) => (HOTKEY_ACTIONS[i].id === action ? label : old)));
+        setListeningAction(null);
+      }),
       onEvent("hotkey_bound_updated", (label) => {
         setPlaybackLabel(label);
         setListeningPlayback(false);
@@ -316,6 +329,22 @@ function HotkeyPage() {
           <Platforms id="saveHotkey" />
         </div>
       </Card>
+      {HOTKEY_ACTIONS.map(({ id, title }, i) => (
+        <Card title={title} key={id}>
+          <div className="control-row">
+            <Label className="control-row__label">{listeningAction === id ? "Listening..." : actionLabels[i]}</Label>
+            <Button
+              disabled={!isTauri() || listeningAction !== null}
+              onClick={() => {
+                setListeningAction(id);
+                void startActionBinding(id);
+              }}
+            >
+              Change
+            </Button>
+          </div>
+        </Card>
+      ))}
       {isLinux() && (
         <Card title="Keyboard access (Linux)">
           <div className="control-row">

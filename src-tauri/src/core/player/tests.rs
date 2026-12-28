@@ -658,3 +658,116 @@ mod test_symbol_to_base {
         assert_eq!(symbol_to_base("a"), 'a');
     }
 }
+
+mod midi_connect {
+    use super::*;
+
+    fn keypad_digits(driver: &RecordingDriver) -> Vec<u8> {
+        driver
+            .log
+            .iter()
+            .filter_map(|a| match a {
+                Action::Press(kb::Key::Keypad(i)) => Some(*i),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_note_on_carries_pitch_and_velocity_and_shutdown_releases_it() {
+        let config = PlaybackConfig { midi_connect: true, ..Default::default() };
+        let mut press = KeyEvent::new(0.0, 2, "press", "t");
+        press.pitch = Some(60);
+        press.velocity = Some(100);
+        let mut engine = PlaybackEngine::new(config, Vec::new());
+        engine.load_compiled_events(vec![press], 1.0);
+        engine.start(0.0);
+        let mut driver = RecordingDriver { log: Vec::new() };
+
+        engine.tick(&mut driver, 0.0);
+        assert_eq!(keypad_digits(&driver), vec![12, 5, 0, 8, 4]);
+
+        driver.log.clear();
+        engine.shutdown(&mut driver);
+        assert_eq!(keypad_digits(&driver), vec![12, 5, 0, 0, 0]);
+    }
+}
+
+mod velocity_shaping {
+    use super::*;
+
+    #[test]
+    fn test_scale_and_limits() {
+        let mut config = PlaybackConfig::default();
+        assert_eq!(shaped_velocity(100, &config), 100);
+        config.velocity_scale = 50.0;
+        assert_eq!(shaped_velocity(100, &config), 50);
+        config.velocity_min = 60;
+        assert_eq!(shaped_velocity(100, &config), 60);
+        config.velocity_max = 40;
+        assert_eq!(shaped_velocity(127, &config), 40);
+    }
+}
+
+mod velocity_from_the_ui {
+    use super::*;
+
+    fn sent_velocity(engine: &mut PlaybackEngine) -> u8 {
+        let mut press = KeyEvent::new(0.0, 2, "press", "t");
+        press.pitch = Some(60);
+        press.velocity = Some(120);
+        engine.load_compiled_events(vec![press], 1.0);
+        engine.start(0.0);
+        let mut driver = RecordingDriver { log: Vec::new() };
+        engine.tick(&mut driver, 0.0);
+        let digits: Vec<u8> = driver
+            .log
+            .iter()
+            .filter_map(|a| match a {
+                Action::Press(kb::Key::Keypad(i)) => Some(*i),
+                _ => None,
+            })
+            .collect();
+        engine.shutdown(&mut driver);
+        digits[3] * 12 + digits[4]
+    }
+
+    #[test]
+    fn test_ui_json_and_live_update_reach_the_output() {
+        let json = r#"{"midi_connect":true,"velocity_curve":1,"velocity_scale":45,"velocity_min":1,"velocity_max":55}"#;
+        let config: PlaybackConfig = serde_json::from_str(json).unwrap();
+        let mut engine = PlaybackEngine::new(config, Vec::new());
+        assert_eq!(sent_velocity(&mut engine), 54);
+        engine.set_velocity(1.0, 100.0, 1, 30);
+        assert_eq!(sent_velocity(&mut engine), 30);
+    }
+}
+
+mod midi_connect_resume {
+    use super::*;
+
+    #[test]
+    fn test_resume_never_holds_a_piano_key() {
+        let config = PlaybackConfig { midi_connect: true, countdown: false, ..Default::default() };
+        let mut press = KeyEvent::new(0.0, 2, "press", "t");
+        press.pitch = Some(60);
+        press.velocity = Some(100);
+        let mut release = KeyEvent::new(5.0, 1, "release", "t");
+        release.pitch = Some(60);
+        let mut engine = PlaybackEngine::new(config, Vec::new());
+        engine.load_compiled_events(vec![press, release], 5.0);
+        engine.start(0.0);
+        let mut driver = RecordingDriver { log: Vec::new() };
+        engine.tick(&mut driver, 0.0);
+        engine.toggle_pause(1.0);
+        engine.tick(&mut driver, 1.0);
+        engine.toggle_pause(2.0);
+        driver.log.clear();
+        engine.tick(&mut driver, 2.0);
+        let typed = driver
+            .log
+            .iter()
+            .any(|a| matches!(a, Action::Press(kb::Key::Char(_))));
+        assert!(!typed, "resume typed a piano key: {:?}", driver.log);
+    }
+}

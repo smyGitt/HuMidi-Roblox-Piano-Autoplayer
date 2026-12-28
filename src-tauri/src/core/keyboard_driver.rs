@@ -10,6 +10,8 @@ pub enum Key {
     Ctrl,
     Shift,
     Alt,
+    /// MIDI Connect keypad: 0..=11 are data digits, 12 starts a frame.
+    Keypad(u8),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -61,6 +63,13 @@ pub fn resolve_enigo_key(key: Key, platform: Platform) -> enigo::Key {
         Key::Ctrl => enigo::Key::Control,
         Key::Shift => enigo::Key::Shift,
         Key::Alt => enigo::Key::Alt,
+        Key::Keypad(index) => {
+            use enigo::Key as E;
+            [
+                E::Numpad0, E::Numpad1, E::Numpad2, E::Numpad3, E::Numpad4, E::Numpad5, E::Numpad6,
+                E::Numpad7, E::Numpad8, E::Numpad9, E::Subtract, E::Add, E::Multiply,
+            ][usize::from(index.min(12))]
+        }
         Key::Char(c) => {
             if platform == Platform::MacOs {
                 if let Some(vk) = mac_digit_vk(c) {

@@ -182,6 +182,11 @@ describe("PlaybackTab humanize explanations", () => {
     "makes the speed changes go the opposite way",
     "your hands slowly slip out of sync with each other",
     "once in a while a note gets missed or played wrong",
+    "some notes are a bit louder or softer, like a real player",
+    "higher changes loudness gradually, lower jumps from note to note",
+    "plays the top note of the right hand louder",
+    "plays the left hand quieter than the right",
+    "fast runs of neighbouring notes come out louder and less even",
   ];
 
   it("shows every explanation behind an info icon, none as a line of text", async () => {

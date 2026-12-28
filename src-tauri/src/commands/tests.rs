@@ -1006,36 +1006,50 @@ mod test_run_playback_loop {
     }
 
     #[test]
-    fn test_countdown_emits_four_status_messages_with_second_long_sleeps() {
+    fn test_countdown_lasts_the_chosen_seconds() {
         let mut config = PlaybackConfig::default();
-        config.countdown = true;
+        config.countdown_seconds = 5;
         let engine = PlaybackEngine::new(config, Vec::new());
+        let expected = engine.countdown_messages();
         let mut driver = NoopDriver;
         let (tx, rx) = mpsc::channel();
-        tx.send(PlaybackCommand::Stop).unwrap();
-
         let events: RefCell<Vec<PlayerEvent>> = RefCell::new(Vec::new());
-        let sleeps: RefCell<Vec<f64>> = RefCell::new(Vec::new());
+        let slept: RefCell<f64> = RefCell::new(0.0);
         run_playback_loop(
             engine,
             &mut driver,
             &rx,
             |ev| events.borrow_mut().push(ev.clone()),
             || 0.0,
-            |s| sleeps.borrow_mut().push(s),
+            |s| {
+                *slept.borrow_mut() += s;
+                if *slept.borrow() > 5.05 {
+                    let _ = tx.send(PlaybackCommand::Stop);
+                }
+            },
         );
-
-        let events = events.into_inner();
-        let status_msgs: Vec<String> = events
-            .iter()
+        let messages: Vec<String> = events
+            .into_inner()
+            .into_iter()
             .filter_map(|e| match e {
-                PlayerEvent::Status(s) => Some(s.clone()),
+                PlayerEvent::Status(s) => Some(s),
                 _ => None,
             })
-            .take(4)
+            .take(5)
             .collect();
-        assert_eq!(status_msgs, PlaybackEngine::countdown_messages());
-        assert_eq!(sleeps.into_inner().iter().filter(|&&s| s == 1.0).count(), 4);
+        assert_eq!(expected.len(), 5);
+        assert_eq!(messages, expected);
+    }
+
+    #[test]
+    fn test_stop_cancels_the_countdown() {
+        let engine = PlaybackEngine::new(PlaybackConfig::default(), Vec::new());
+        let mut driver = NoopDriver;
+        let (tx, rx) = mpsc::channel();
+        tx.send(PlaybackCommand::Stop).unwrap();
+        let slept: RefCell<f64> = RefCell::new(0.0);
+        run_playback_loop(engine, &mut driver, &rx, |_| {}, || 0.0, |s| *slept.borrow_mut() += s);
+        assert!(slept.into_inner() < 0.2);
     }
 
     #[test]
@@ -4207,5 +4221,55 @@ mod test_read_image_data_url_logic {
         let dir = tempfile::tempdir().unwrap();
         let error = read_image_data_url_logic(&dir.path().join("missing.png")).unwrap_err();
         assert!(!error.is_empty());
+    }
+}
+
+mod test_hands_by_track {
+    use super::*;
+
+    fn track(index: i32, pitches: &[i32]) -> MidiTrack {
+        MidiTrack {
+            index,
+            name: String::new(),
+            program_change: 0,
+            is_drum: false,
+            notes: pitches.iter().map(|&p| Note::new(p, p, 64, 0.0, 1.0)).collect(),
+        }
+    }
+
+    fn auto(indices: &[i32]) -> Vec<(i32, String)> {
+        indices.iter().map(|&i| (i, "Auto-Detect".to_string())).collect()
+    }
+
+    fn hands(tracks: &[MidiTrack], roles: &[(i32, String)]) -> Vec<String> {
+        assign_track_roles(tracks, roles, true).into_iter().map(|n| n.hand).collect()
+    }
+
+    #[test]
+    fn each_staff_is_one_hand_even_across_middle_c() {
+        // The empty first track is MuseScore's tempo track.
+        let tracks = [track(0, &[]), track(1, &[57, 72]), track(2, &[64, 36])];
+        assert_eq!(hands(&tracks, &auto(&[0, 1, 2])), ["right", "right", "left", "left"]);
+    }
+
+    #[test]
+    fn a_hand_picked_by_the_user_wins() {
+        let tracks = [track(1, &[72]), track(2, &[40])];
+        let roles = vec![(1, "Left Hand".to_string()), (2, "Auto-Detect".to_string())];
+        assert_eq!(hands(&tracks, &roles), ["left", "left"]);
+    }
+
+    #[test]
+    fn extra_tracks_join_the_nearer_hand() {
+        let tracks = [track(1, &[76]), track(2, &[69]), track(3, &[40])];
+        assert_eq!(hands(&tracks, &auto(&[1, 2, 3])), ["right", "right", "left"]);
+    }
+
+    #[test]
+    fn a_single_track_or_the_option_off_leaves_the_pitch_split() {
+        assert_eq!(hands(&[track(1, &[72, 40])], &auto(&[1])), ["unknown", "unknown"]);
+        let tracks = [track(1, &[72]), track(2, &[40])];
+        let off = assign_track_roles(&tracks, &auto(&[1, 2]), false);
+        assert!(off.iter().all(|n| n.hand == "unknown"));
     }
 }

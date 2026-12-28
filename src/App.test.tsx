@@ -23,6 +23,9 @@ const tauriApi = vi.hoisted(() => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: tauriApi.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: tauriApi.listen }));
 vi.mock("@tauri-apps/api/app", () => ({ getVersion: tauriApi.getVersion }));
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }),
+}));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => tauriApi.windowHandle,
   LogicalSize: class {

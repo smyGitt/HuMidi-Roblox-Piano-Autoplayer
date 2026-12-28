@@ -4,20 +4,15 @@ import { appCss as css, ruleBody } from "./test/appCss";
 describe("transport bar media controls", () => {
   const controls = () => ruleBody(".transport-bar__controls");
 
-  it("sit in a pill with a darker background than the bar and no outline", () => {
-    expect(controls()).toMatch(/border-radius:\s*var\(--radius-pill\)/);
-    expect(controls()).toMatch(/background:\s*var\(--bg_primary\)/);
+  it("sit directly on the bar, with play as the one filled accent button", () => {
+    expect(controls()).not.toMatch(/background:|border:/);
     expect(ruleBody(".transport-bar")).toMatch(/background:\s*var\(--bg_surface\)/);
-    expect(controls()).not.toMatch(/border:/);
+    expect(css).toMatch(/\.transport-bar__play[^{]*\{[^}]*background:\s*var\(--accent\)/);
   });
 
-  it("has only a little horizontal padding, since each round button carries its own padding", () => {
-    expect(controls()).toMatch(/padding:\s*0\s+var\(--space-1\)/);
-  });
-
-  it("makes each media button a circle with room around its icon, so the highlight is round", () => {
+  it("makes each media button a square with room around its icon", () => {
     const button = ruleBody(".transport-bar__controls .btn");
-    expect(button).toMatch(/border-radius:\s*50%/);
+    expect(button).toMatch(/border-radius:\s*var\(--radius\)/);
     expect(button).toMatch(/padding:\s*var\(--space-1\)/);
   });
 
@@ -26,12 +21,12 @@ describe("transport bar media controls", () => {
     expect(root).toMatch(/--radius-pill:/);
   });
 
-  it("keeps the pill centered in the bar", () => {
-    expect(ruleBody(".transport-bar__btn-row")).toMatch(/grid-template-columns:\s*1fr auto 1fr/);
+  it("lays the bar out as song, controls, status", () => {
+    expect(ruleBody(".transport-bar")).toMatch(/grid-template-columns:\s*minmax\(0, 1\.25fr\) minmax\(0, 1fr\) auto/);
   });
 
-  it("draws the skip icons smaller, at 24px, with the row centering them vertically", () => {
-    expect(ruleBody(".transport-bar__controls .transport-bar__skip")).toMatch(/--icon-size:\s*var\(--space-3\)/);
+  it("draws the skip icons smaller, at 16px, with the row centering them vertically", () => {
+    expect(ruleBody(".transport-bar__controls .transport-bar__skip")).toMatch(/--icon-size:\s*var\(--space-2\)/);
     expect(controls()).toMatch(/align-items:\s*center/);
   });
 
@@ -58,8 +53,8 @@ describe("transport bar media controls", () => {
     expect(note).toMatch(/color:\s*var\(--text_muted\)/);
   });
 
-  it("draws the control icons at 32px", () => {
-    expect(ruleBody(".transport-bar__controls .btn")).toMatch(/--icon-size:\s*var\(--space-4\)/);
+  it("draws the control icons at 24px", () => {
+    expect(ruleBody(".transport-bar__controls .btn")).toMatch(/--icon-size:\s*var\(--space-3\)/);
   });
 });
 

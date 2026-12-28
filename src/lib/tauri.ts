@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { VelocityShape } from "./velocity";
 import type { PlaybackConfig } from "../pages/playback/types";
 import type { ThresholdNode } from "./thresholdCurve";
 
@@ -9,6 +10,8 @@ export interface BackendPlaybackConfig {
   tempo: number;
   transpose: number;
   countdown: boolean;
+  countdown_seconds: number;
+  auto_focus_sober: boolean;
   release_pedal_on_start: boolean;
   use_88_key_layout: boolean;
   pedal_style: string;
@@ -16,7 +19,13 @@ export interface BackendPlaybackConfig {
   pedal_curve_off: ThresholdNode[];
   debug_mode: boolean;
   simulate_hands: boolean;
+  hands_from_tracks: boolean;
   vary_velocity: boolean;
+  velocity_variance: number;
+  velocity_smoothness: number;
+  melody_accent: number;
+  left_hand_softness: number;
+  rush_accent: number;
   enable_chord_roll: boolean;
   vary_timing: boolean;
   timing_variance: number;
@@ -32,6 +41,12 @@ export interface BackendPlaybackConfig {
   use_midi_pedal: boolean;
   use_ai_pedal: boolean;
   pedal_before_humanize: boolean;
+  velocity_keys: boolean;
+  velocity_curve: number;
+  midi_connect: boolean;
+  velocity_scale: number;
+  velocity_min: number;
+  velocity_max: number;
 }
 
 export function toBackendConfig(config: PlaybackConfig, midiFile: string): BackendPlaybackConfig {
@@ -40,6 +55,8 @@ export function toBackendConfig(config: PlaybackConfig, midiFile: string): Backe
     tempo: config.tempo / 100,
     transpose: config.transpose,
     countdown: config.countdown,
+    countdown_seconds: config.countdown_seconds,
+    auto_focus_sober: config.auto_focus_sober,
     release_pedal_on_start: config.release_pedal_on_start,
     use_88_key_layout: config.use_88_key_layout,
     pedal_style: config.pedal_style,
@@ -47,7 +64,13 @@ export function toBackendConfig(config: PlaybackConfig, midiFile: string): Backe
     pedal_curve_off: config.pedal_curve_off,
     debug_mode: config.debug_mode,
     simulate_hands: config.simulate_hands,
-    vary_velocity: false,
+    hands_from_tracks: config.hands_from_tracks,
+    vary_velocity: config.vary_velocity,
+    velocity_variance: config.velocity_variance,
+    velocity_smoothness: config.velocity_smoothness,
+    melody_accent: config.melody_accent,
+    left_hand_softness: config.left_hand_softness,
+    rush_accent: config.rush_accent,
     enable_chord_roll: config.enable_chord_roll,
     vary_timing: config.vary_timing,
     timing_variance: config.timing_variance,
@@ -63,6 +86,12 @@ export function toBackendConfig(config: PlaybackConfig, midiFile: string): Backe
     use_midi_pedal: config.use_midi_pedal,
     use_ai_pedal: false,
     pedal_before_humanize: config.pedal_before_humanize,
+    velocity_keys: config.velocity_keys,
+    velocity_curve: config.velocity_curve,
+    midi_connect: config.midi_connect,
+    velocity_scale: config.velocity_scale,
+    velocity_min: config.velocity_min,
+    velocity_max: config.velocity_max,
   };
 }
 
@@ -79,6 +108,8 @@ export function fromBackendConfig(backend: BackendPlaybackConfig): PlaybackConfi
     tempo: fractionToPercent(backend.tempo),
     transpose: backend.transpose,
     countdown: backend.countdown,
+    countdown_seconds: backend.countdown_seconds,
+    auto_focus_sober: backend.auto_focus_sober,
     release_pedal_on_start: backend.release_pedal_on_start,
     use_88_key_layout: backend.use_88_key_layout,
     pedal_style: backend.pedal_style,
@@ -86,6 +117,7 @@ export function fromBackendConfig(backend: BackendPlaybackConfig): PlaybackConfi
     pedal_curve_off: backend.pedal_curve_off,
     debug_mode: backend.debug_mode,
     simulate_hands: backend.simulate_hands,
+    hands_from_tracks: backend.hands_from_tracks,
     enable_chord_roll: backend.enable_chord_roll,
     vary_timing: backend.vary_timing,
     timing_variance: backend.timing_variance,
@@ -95,11 +127,23 @@ export function fromBackendConfig(backend: BackendPlaybackConfig): PlaybackConfi
     drift_decay_factor: fractionToPercent(backend.drift_decay_factor),
     enable_mistakes: backend.enable_mistakes,
     mistake_chance: backend.mistake_chance,
+    vary_velocity: backend.vary_velocity,
+    velocity_variance: backend.velocity_variance,
+    velocity_smoothness: backend.velocity_smoothness,
+    melody_accent: backend.melody_accent,
+    left_hand_softness: backend.left_hand_softness,
+    rush_accent: backend.rush_accent,
     enable_tempo_sway: backend.enable_tempo_sway,
     tempo_sway_intensity: backend.tempo_sway_intensity,
     invert_tempo_sway: backend.invert_tempo_sway,
     use_midi_pedal: backend.use_midi_pedal,
     pedal_before_humanize: backend.pedal_before_humanize,
+    velocity_keys: backend.velocity_keys,
+    velocity_curve: backend.velocity_curve,
+    midi_connect: backend.midi_connect,
+    velocity_scale: backend.velocity_scale,
+    velocity_min: backend.velocity_min,
+    velocity_max: backend.velocity_max,
   };
 }
 
@@ -125,6 +169,7 @@ export interface TrackSummary {
 export interface ParsedMidiStructure {
   tracks: TrackSummary[];
   initial_bpm: number;
+  midi_pedals: number;
 }
 
 export interface SaveSummary {
@@ -219,6 +264,27 @@ export async function compilePedalAndPlay(config: PlaybackConfig, midiFile: stri
   return invoke("compile_pedal_and_play", { config: toBackendConfig(config, midiFile) });
 }
 
+export interface PreparedSong {
+  tracks: TrackSummary[];
+  initial_bpm: number;
+  midi_pedals: number;
+  selected_tracks_info: SelectedTrackInfo[];
+  timeline: TimelineData;
+  pedal: PedalData;
+}
+
+export async function prepareSong(config: PlaybackConfig, midiFile: string): Promise<void> {
+  return invoke("prepare_song", { config: toBackendConfig(config, midiFile) });
+}
+
+export async function loadPreparedSong(config: PlaybackConfig, midiFile: string): Promise<PreparedSong> {
+  return invoke("load_prepared_song", { config: toBackendConfig(config, midiFile) });
+}
+
+export async function listMidiFiles(dir: string): Promise<string[]> {
+  return invoke("list_midi_files", { dir });
+}
+
 export const BLOCKED_INPUT_PREFIX = "Blocked unsafe input: ";
 
 export function blockedInputMessage(error: unknown): string | null {
@@ -231,8 +297,37 @@ export async function startPlayback(config: PlaybackConfig, midiFile: string, st
   return invoke("start_playback", { config: toBackendConfig(config, midiFile), startTime });
 }
 
+export async function midiDurations(files: string[]): Promise<(number | null)[]> {
+  return invoke("midi_durations", { files });
+}
+
+export async function addToFolder(files: string[], folder: string): Promise<number> {
+  return invoke("add_to_folder", { files, folder });
+}
+
+export async function focusSober(): Promise<void> {
+  return invoke("focus_sober");
+}
+
+export async function refreshSoberFocus(): Promise<void> {
+  return invoke("refresh_sober_focus");
+}
+
 export async function togglePause(): Promise<void> {
   return invoke("toggle_pause");
+}
+
+export async function setVelocity(shape: VelocityShape): Promise<void> {
+  return invoke("set_velocity", {
+    curve: shape.velocity_curve,
+    scale: shape.velocity_scale,
+    min: shape.velocity_min,
+    max: shape.velocity_max,
+  });
+}
+
+export async function sheetMusicXml(midiPath: string): Promise<string> {
+  return invoke("sheet_musicxml", { midiPath });
 }
 
 export async function stopPlayback(): Promise<void> {
@@ -434,6 +529,36 @@ export async function getHotkeys(): Promise<[string, string]> {
   return invoke("get_hotkeys");
 }
 
+export type HotkeyAction = "rewind" | "skip" | "velocity_down" | "velocity_up" | "tempo_down" | "tempo_up" | "prev_song" | "next_song";
+
+/** Order matches HotkeyAction::ALL in hotkey_manager.rs. */
+export const HOTKEY_ACTIONS: { id: HotkeyAction; title: string; fallback: string }[] = [
+  { id: "rewind", title: "Rewind 5 seconds", fallback: "F7" },
+  { id: "skip", title: "Skip 5 seconds", fallback: "F8" },
+  { id: "velocity_down", title: "Velocity volume down", fallback: "F9" },
+  { id: "velocity_up", title: "Velocity volume up", fallback: "F10" },
+  { id: "tempo_down", title: "Tempo down 5%", fallback: "F3" },
+  { id: "tempo_up", title: "Tempo up 5%", fallback: "F4" },
+  { id: "prev_song", title: "Previous song in playlist", fallback: "F1" },
+  { id: "next_song", title: "Next song in playlist", fallback: "F2" },
+];
+
+export async function setSpeed(speed: number): Promise<void> {
+  return invoke("set_speed", { speed });
+}
+
+export async function showOsd(icon: string, text: string): Promise<void> {
+  return invoke("show_osd", { icon, text });
+}
+
+export async function getActionHotkeys(): Promise<string[]> {
+  return invoke("get_action_hotkeys");
+}
+
+export async function startActionBinding(action: HotkeyAction): Promise<void> {
+  return invoke("start_action_binding", { action });
+}
+
 export type UpdateCheckOutcome =
   | { status: "update_available"; tag: string; url: string }
   | { status: "no_update" }
@@ -461,6 +586,8 @@ export type PlayerEventMap = {
   hotkey_bound_save_updated: string;
   hotkey_toggle_requested: null;
   hotkey_save_requested: null;
+  hotkey_action_bound: [HotkeyAction, string];
+  hotkey_action_requested: HotkeyAction;
   "update-available": { tag: string; url: string; currentVersion: string };
 };
 

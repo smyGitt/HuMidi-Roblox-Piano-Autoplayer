@@ -3,6 +3,8 @@ import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
 import { ToggleSwitch } from "../../components/ToggleSwitch";
 import type { PlaybackConfig } from "./types";
 import { Button } from "../../components/Button";
+import { NumberInput } from "../../components/Field";
+import { InfoTip } from "../../components/InfoTip";
 
 interface OptionsCardProps {
   config: PlaybackConfig;
@@ -27,9 +29,49 @@ export function OptionsCard({ config, onChange, onReset }: OptionsCardProps) {
           onChange={(v) => onChange({ use_88_key_layout: v })}
           label="88-Key Layout"
         />
+        <InfoTip text="Adds Ctrl key combos for the notes below C2 and above C7. Turn it on only if the in-game piano supports 88 keys." />
+      </div>
+      <div className="control-row">
+        <ToggleSwitch
+          checked={config.midi_connect}
+          onChange={(v) => onChange({ midi_connect: v })}
+          label="MIDI Connect Output"
+        />
+        <InfoTip text="Sends every note with its exact velocity as numpad key sequences instead of piano keys. Needs an in-game piano with MIDI Connect support, and NumLock on." />
+      </div>
+      <div className="control-row">
+        <ToggleSwitch
+          checked={config.velocity_keys}
+          onChange={(v) => onChange({ velocity_keys: v })}
+          label="Velocity Keys (Alt)"
+        />
+        <InfoTip text="Taps Alt plus a key before notes to set the loudness level. Only for pianos that support it, and not used with MIDI Connect Output." />
+      </div>
+      <div className="control-row">
+        <ToggleSwitch
+          checked={config.auto_focus_sober}
+          onChange={(v) => onChange({ auto_focus_sober: v })}
+          label="Auto Focus Sober (KDE)"
+        />
+        <InfoTip text="Brings Sober to the front when playback starts or resumes, and refreshes its focus after playback stops to help text boxes work again." />
       </div>
       <div className="control-row">
         <ToggleSwitch checked={config.countdown} onChange={(v) => onChange({ countdown: v })} label="Countdown" />
+        <InfoTip text="Waits 1 to 10 seconds before the first note so you can get ready in the game." />
+        {config.countdown && (
+          <>
+            <NumberInput
+              aria-label="Countdown seconds"
+              min={1}
+              max={10}
+              value={config.countdown_seconds}
+              onChange={(e) =>
+                onChange({ countdown_seconds: Math.min(10, Math.max(1, Math.round(Number(e.target.value)) || 1)) })
+              }
+            />
+            <span className="control-row__suffix">s</span>
+          </>
+        )}
       </div>
       <div className="control-row">
         <ToggleSwitch
@@ -37,6 +79,7 @@ export function OptionsCard({ config, onChange, onReset }: OptionsCardProps) {
           onChange={(v) => onChange({ release_pedal_on_start: v })}
           label="Release Spacebar at Start"
         />
+        <InfoTip text="Releases the sustain pedal (Space) once before the first note, in case it was left held." />
       </div>
       <div className="control-row">
         <ToggleSwitch
@@ -44,6 +87,7 @@ export function OptionsCard({ config, onChange, onReset }: OptionsCardProps) {
           onChange={(v) => onChange({ debug_mode: v })}
           label="Debug Output"
         />
+        <InfoTip text="Meant for extra logging. It currently has no effect on playback or logs." />
       </div>
     </Card>
   );

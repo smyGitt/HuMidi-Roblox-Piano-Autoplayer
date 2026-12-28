@@ -1,6 +1,8 @@
 use candle_core::{DType, Device, Result, Tensor};
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 const HIDDEN: usize = 256;
 pub const FEATURES: usize = 140;
@@ -12,6 +14,31 @@ struct LstmWeights {
     w_hh: Tensor,
     b_ih: Tensor,
     b_hh: Tensor,
+}
+
+/// One core is left free so that a song being played does not stutter while the
+/// next one is prepared.
+fn worker_count() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1).max(1))
+}
+
+/// `work` on every item using up to `workers` threads; results keep item order.
+fn in_parallel<T: Sync, R: Send>(items: &[T], workers: usize, work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let done: Vec<Mutex<Option<R>>> = items.iter().map(|_| Mutex::new(None)).collect();
+    std::thread::scope(|scope| {
+        for _ in 0..workers.min(items.len()) {
+            scope.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(item) = items.get(i) else { break };
+                let result = work(item);
+                *done[i].lock().expect("no worker panics while holding this") = Some(result);
+            });
+        }
+    });
+    done.into_iter()
+        .map(|cell| cell.into_inner().ok().flatten().expect("every item was worked on"))
+        .collect()
 }
 
 pub struct PedalModel {
@@ -113,34 +140,47 @@ impl PedalModel {
         let mut preds = vec![0.0f32; t_len];
         let mut counts = vec![0.0f32; t_len];
 
-        let mut start = 0usize;
-        while start < t_len {
+        // The chunks are independent, so they run on several cores. Their results
+        // are added up in order, which keeps the output the same as one core's.
+        let starts: Vec<usize> = (0..t_len).step_by(STRIDE).collect();
+        let results = in_parallel(&starts, worker_count(), |&start| {
             let end = (start + CHUNK).min(t_len);
             let chunk_len = end - start;
             let chunk_slice = &seq[start * FEATURES..end * FEATURES];
 
-            let chunk_preds = if chunk_len < CHUNK {
+            if chunk_len < CHUNK {
                 let mut padded = chunk_slice.to_vec();
                 padded.resize(CHUNK * FEATURES, 0.0);
                 let full_preds = self.chunk_forward(&padded, CHUNK)?;
-                full_preds[..chunk_len].to_vec()
+                Ok(full_preds[..chunk_len].to_vec())
             } else {
-                self.chunk_forward(chunk_slice, chunk_len)?
-            };
+                self.chunk_forward(chunk_slice, chunk_len)
+            }
+        });
 
+        for (&start, result) in starts.iter().zip(results) {
+            let chunk_preds: Vec<f32> = result?;
             let center = chunk_preds.len() as f32 / 2.0;
             for (i, p) in chunk_preds.iter().enumerate() {
                 let weight = 1.0 - (i as f32 - center).abs() / center;
                 preds[start + i] += p * weight;
                 counts[start + i] += weight;
             }
-
-            start += STRIDE;
         }
 
         for i in 0..t_len {
             preds[i] /= counts[i];
         }
         Ok(preds)
+    }
+}
+
+#[cfg(test)]
+mod bench {
+    use super::in_parallel;
+    #[test]
+    fn parallel_work_keeps_item_order() {
+        let items: Vec<usize> = (0..20).collect();
+        assert_eq!(in_parallel(&items, 3, |i| i * 2), items.iter().map(|i| i * 2).collect::<Vec<_>>());
     }
 }

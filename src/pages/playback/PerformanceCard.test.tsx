@@ -7,7 +7,7 @@ const NOTE = "PedalAI or Adaptive is recommended, or pick None or no pedal event
 
 function renderCard() {
   return render(
-    <PerformanceCard config={DEFAULT_CONFIG} onChange={vi.fn()} onReset={vi.fn()} midiPedalAvailable={false} />,
+    <PerformanceCard config={DEFAULT_CONFIG} onChange={vi.fn()} onReset={vi.fn()} fileHasPedal={null} />,
   );
 }
 
@@ -29,13 +29,13 @@ describe("PerformanceCard pedal style note", () => {
 
   it("shows the recommendation when the info icon is clicked", () => {
     renderCard();
-    fireEvent.click(screen.getByRole("button", { name: "More information" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "More information" })[0]);
     expect(screen.getByText(NOTE)).toBeTruthy();
   });
 
   it("no longer shows the old wording", () => {
     renderCard();
-    fireEvent.click(screen.getByRole("button", { name: "More information" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "More information" })[0]);
     expect(screen.queryByText(/Prefer PedalAI/)).toBeNull();
   });
 });

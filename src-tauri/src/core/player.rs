@@ -33,7 +33,48 @@ fn symbol_to_base(key_char: &str) -> char {
     ch
 }
 
+/// One key per velocity level, sent as Alt + key (same layout as MIDI++).
+const VELOCITY_KEYS: &[u8; 32] = b"1234567890qwertyuiopasdfghjklzxc";
+
+/// Maps a shaped velocity (1..=127) to one of the 32 velocity keys.
+fn velocity_level(velocity: u8) -> usize {
+    (f64::from(velocity - 1) / 126.0 * 31.0).round() as usize
+}
+
+const FRAME_START: u8 = 12;
+
+/// One MIDI Connect message: the start key followed by four base-12 digits.
+fn send_frame(driver: &mut dyn KeyboardDriver, digits: [u8; 4]) {
+    for index in std::iter::once(FRAME_START).chain(digits) {
+        let _ = driver.press(kb::Key::Keypad(index));
+        let _ = driver.release(kb::Key::Keypad(index));
+    }
+}
+
+fn send_note(driver: &mut dyn KeyboardDriver, pitch: u8, velocity: u8) {
+    send_frame(driver, [pitch / 12, pitch % 12, velocity / 12, velocity % 12]);
+}
+
+fn send_pedal(driver: &mut dyn KeyboardDriver, down: bool) {
+    let value: u8 = if down { 127 } else { 0 };
+    send_frame(driver, [11, 11, value / 12, value % 12]);
+}
+
+/// Curve, then scale, then clamp to the min/max range. Never returns 0 (note off).
+fn shaped_velocity(velocity: i32, config: &PlaybackConfig) -> u8 {
+    let normalized = f64::from(velocity.clamp(1, 127)) / 127.0;
+    let curved = normalized.powf(config.velocity_curve.clamp(0.25, 4.0)) * 127.0;
+    let scaled = curved * config.velocity_scale.clamp(1.0, 200.0) / 100.0;
+    let low = config.velocity_min.clamp(1, 127);
+    // The maximum wins if the two limits cross, so playback never gets louder than asked.
+    let high = config.velocity_max.clamp(1, 127);
+    (scaled.round() as i32).max(low).min(high) as u8
+}
+
 pub struct PlaybackEngine {
+    /// Notes currently sounding per MIDI pitch in MIDI Connect mode.
+    midi_held: [u8; 128],
+    last_velocity_level: Option<usize>,
     config: PlaybackConfig,
     sections: Vec<MusicalSection>,
     mapper: KeyMapper,
@@ -55,6 +96,7 @@ pub struct PlaybackEngine {
     pedal_net_down: bool,
 
     start_time: f64,
+    speed: f64,
     total_paused_time: f64,
     last_pause_timestamp: f64,
     total_duration: f64,
@@ -69,6 +111,8 @@ impl PlaybackEngine {
     pub fn new(config: PlaybackConfig, sections: Vec<MusicalSection>) -> Self {
         let mapper = KeyMapper::new(config.use_88_key_layout);
         PlaybackEngine {
+            midi_held: [0; 128],
+            last_velocity_level: None,
             config,
             sections,
             mapper,
@@ -85,6 +129,7 @@ impl PlaybackEngine {
             key_last_press: HashMap::new(),
             pedal_net_down: false,
             start_time: 0.0,
+            speed: 1.0,
             total_paused_time: 0.0,
             last_pause_timestamp: 0.0,
             total_duration: 0.0,
@@ -113,13 +158,13 @@ impl PlaybackEngine {
         self.config.release_pedal_on_start
     }
 
-    pub fn countdown_messages() -> Vec<String> {
-        vec![
-            "Get ready...".to_string(),
-            "3...".to_string(),
-            "2...".to_string(),
-            "1...".to_string(),
-        ]
+    /// One status message per second of countdown.
+    pub fn countdown_messages(&self) -> Vec<String> {
+        let seconds = self.config.countdown_seconds.clamp(1, 10);
+        (1..=seconds)
+            .rev()
+            .map(|left| if left == seconds { format!("Get ready... {left}") } else { format!("{left}...") })
+            .collect()
     }
 
     pub fn start(&mut self, now: f64) {
@@ -132,6 +177,24 @@ impl PlaybackEngine {
         self.key_net.clear();
         self.key_last_press.clear();
         self.pedal_net_down = false;
+        self.last_velocity_level = None;
+    }
+
+    pub fn set_velocity(&mut self, curve: f64, scale: f64, min: i32, max: i32) {
+        self.config.velocity_curve = curve;
+        self.config.velocity_scale = scale;
+        self.config.velocity_min = min;
+        self.config.velocity_max = max;
+        self.last_velocity_level = None;
+    }
+
+    /// Changes tempo without moving the song position. Note times stay in song
+    /// seconds; only how fast those seconds pass changes.
+    pub fn set_speed(&mut self, speed: f64, now: f64) {
+        let reference = if self.paused { self.last_pause_timestamp } else { now };
+        let position = self.playback_time(reference);
+        self.speed = speed.clamp(0.25, 4.0);
+        self.start_time = reference - self.total_paused_time - position / self.speed;
     }
 
     pub fn release_pedal(&mut self, driver: &mut dyn KeyboardDriver) {
@@ -190,11 +253,12 @@ impl PlaybackEngine {
     }
 
     fn playback_time(&self, now: f64) -> f64 {
-        (now - self.start_time) - self.total_paused_time
+        ((now - self.start_time) - self.total_paused_time) * self.speed
     }
 
     fn consume_pending_seek(&mut self, driver: &mut dyn KeyboardDriver, now: f64) -> Vec<PlayerEvent> {
         if let Some(target) = self.pending_seek.take() {
+            self.last_velocity_level = None;
             self.apply_seek(driver, target, now)
         } else {
             vec![]
@@ -212,10 +276,10 @@ impl PlaybackEngine {
 
         if self.paused {
             self.total_paused_time = 0.0;
-            self.start_time = now - target_time;
+            self.start_time = now - target_time / self.speed;
             self.last_pause_timestamp = now;
         } else {
-            self.start_time = now - target_time - self.total_paused_time;
+            self.start_time = now - target_time / self.speed - self.total_paused_time;
         }
         self.last_progress_emit_time = now;
         events.push(PlayerEvent::Progress(target_time));
@@ -298,7 +362,7 @@ impl PlaybackEngine {
             events.extend(self.execute_chord_event(driver, &batch, playback_time));
             suggested_sleep = 0.0;
         } else {
-            let sleep_time = (next_event_time - playback_time - 0.001).min(self.progress_update_interval);
+            let sleep_time = ((next_event_time - playback_time) / self.speed - 0.001).min(self.progress_update_interval);
             suggested_sleep = sleep_time.max(0.0005);
         }
 
@@ -311,6 +375,84 @@ impl PlaybackEngine {
             events,
             suggested_sleep,
         }
+    }
+
+    fn execute_midi_connect(
+        &mut self,
+        driver: &mut dyn KeyboardDriver,
+        pedals: &[&KeyEvent],
+        releases: &[&KeyEvent],
+        presses: &[&KeyEvent],
+    ) -> Vec<PlayerEvent> {
+        let mut events = Vec::new();
+        let midi_pitch = |e: &KeyEvent| e.pitch.and_then(|p| u8::try_from(p).ok()).filter(|p| *p < 128);
+
+        for event in pedals {
+            let down = event.key_char == "down";
+            if down != self.pedal_is_down {
+                send_pedal(driver, down);
+                self.pedal_is_down = down;
+                events.push(PlayerEvent::Pedal(down));
+            }
+            self.pedal_net_down = down;
+        }
+
+        let mut state_changed = false;
+        for event in releases {
+            *self.key_net.entry(event.key_char.clone()).or_insert(0) -= 1;
+            let Some(pitch) = midi_pitch(event) else { continue };
+            state_changed |= self.active_pitches.remove(&i32::from(pitch));
+            if self.midi_held[usize::from(pitch)] > 0 {
+                self.midi_held[usize::from(pitch)] -= 1;
+                send_note(driver, pitch, 0);
+            }
+        }
+        for event in presses {
+            *self.key_net.entry(event.key_char.clone()).or_insert(0) += 1;
+            self.key_last_press.insert(event.key_char.clone(), (*event).clone());
+            let Some(pitch) = midi_pitch(event) else { continue };
+            state_changed |= self.active_pitches.insert(i32::from(pitch));
+            let held = &mut self.midi_held[usize::from(pitch)];
+            *held = held.saturating_add(1);
+            let velocity = shaped_velocity(event.velocity.unwrap_or(64), &self.config);
+            send_note(driver, pitch, velocity);
+        }
+
+        if state_changed {
+            events.push(PlayerEvent::Visualizer(self.active_pitches.iter().copied().collect()));
+        }
+        events
+    }
+
+    fn send_velocity(&mut self, driver: &mut dyn KeyboardDriver, presses: &[&KeyEvent]) {
+        if !self.config.velocity_keys {
+            return;
+        }
+        // One velocity per chord: the loudest note wins.
+        let Some(velocity) = presses.iter().filter_map(|e| e.velocity).max() else {
+            return;
+        };
+        let level = velocity_level(shaped_velocity(velocity, &self.config));
+        if self.last_velocity_level == Some(level) {
+            return;
+        }
+        let key = VELOCITY_KEYS[level] as char;
+        // Tapping a key that is holding a note would cut that note, so keep the old level.
+        let busy = self
+            .key_states
+            .iter()
+            .any(|(name, state)| symbol_to_base(name) == key && state.is_physically_down());
+        if busy {
+            return;
+        }
+        {
+            let mut alt = kb::pressed(driver, &[kb::Key::Alt]);
+            if alt.press(kb::Key::Char(key)).is_err() || alt.release(kb::Key::Char(key)).is_err() {
+                return;
+            }
+        }
+        self.last_velocity_level = Some(level);
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
 
     fn get_press_info_from_event(&self, event: &KeyEvent) -> (Vec<kb::Key>, String) {
@@ -345,6 +487,10 @@ impl PlaybackEngine {
         let press_events: Vec<&KeyEvent> = batch.iter().filter(|e| e.action == "press").collect();
         let release_events: Vec<&KeyEvent> = batch.iter().filter(|e| e.action == "release").collect();
         let pedal_events: Vec<&KeyEvent> = batch.iter().filter(|e| e.action == "pedal").collect();
+
+        if self.config.midi_connect {
+            return self.execute_midi_connect(driver, &pedal_events, &release_events, &press_events);
+        }
 
         let mut state_changed = false;
 
@@ -382,6 +528,8 @@ impl PlaybackEngine {
                 let _ = driver.release(kb::Key::Char(base_key));
             }
         }
+
+        self.send_velocity(driver, &press_events);
 
         for event in &press_events {
             let key_char = event.key_char.clone();
@@ -452,6 +600,17 @@ impl PlaybackEngine {
 
     fn sync_active_keys_at_resume(&mut self, driver: &mut dyn KeyboardDriver) -> Vec<PlayerEvent> {
         let mut events = Vec::new();
+        if self.config.midi_connect {
+            // Never touch the piano keys here: nothing in this mode would release them.
+            // Held notes are not struck again, so only the pedal is restored.
+            self.active_pitches.clear();
+            events.push(PlayerEvent::Visualizer(Vec::new()));
+            if self.pedal_net_down && !self.pedal_is_down {
+                self.pedal_is_down = true;
+                send_pedal(driver, true);
+            }
+            return events;
+        }
         let mut pitch_net: HashMap<i32, i32> = HashMap::new();
 
         let key_chars: Vec<String> = self
@@ -495,7 +654,19 @@ impl PlaybackEngine {
     }
 
     pub fn shutdown(&mut self, driver: &mut dyn KeyboardDriver) -> Vec<PlayerEvent> {
+        self.last_velocity_level = None;
         let events = Vec::new();
+        if self.config.midi_connect {
+            for pitch in 0..128u8 {
+                if std::mem::take(&mut self.midi_held[usize::from(pitch)]) > 0 {
+                    send_note(driver, pitch, 0);
+                }
+            }
+            if std::mem::take(&mut self.pedal_is_down) {
+                send_pedal(driver, false);
+            }
+            return events;
+        }
         let key_chars: Vec<String> = self.key_states.keys().cloned().collect();
         for key_char in key_chars {
             let is_active = self
@@ -524,3 +695,19 @@ impl PlaybackEngine {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod speed_tests {
+    use super::*;
+
+    #[test]
+    fn changing_speed_keeps_the_position_and_changes_the_pace() {
+        let mut engine = PlaybackEngine::new(PlaybackConfig::default(), Vec::new());
+        engine.start(0.0);
+        engine.set_speed(2.0, 10.0);
+        assert_eq!(engine.current_time(10.0), 10.0);
+        assert_eq!(engine.current_time(11.0), 12.0);
+        engine.set_speed(0.5, 11.0);
+        assert_eq!(engine.current_time(13.0), 13.0);
+    }
+}

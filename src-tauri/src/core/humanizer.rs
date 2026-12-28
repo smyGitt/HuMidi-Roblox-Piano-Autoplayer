@@ -9,6 +9,20 @@ use crate::core::models::{MusicalSection, Note};
 
 const DRIFT_NOISE_SIGMA: f64 = 0.004;
 
+// Seconds between notes: at or under the first a run is flat out, at or over
+// the second the hand has all the time it needs.
+const RUSH_GAP_FULL: f64 = 0.07;
+const RUSH_GAP_NONE: f64 = 0.2;
+// Semitones: within the first the notes sit under the hand, past the second the
+// move is a deliberate jump rather than a run.
+const RUSH_REACH_NEAR: f64 = 4.0;
+const RUSH_REACH_FAR: f64 = 12.0;
+
+/// 1 at or below `full`, 0 at or above `none`, linear between.
+fn fade(value: f64, full: f64, none: f64) -> f64 {
+    ((none - value) / (none - full)).clamp(0.0, 1.0)
+}
+
 pub fn round_resync_key(t: f64) -> i64 {
     (t * 100.0).round() as i64
 }
@@ -57,8 +71,15 @@ impl Humanizer {
 
         let mut rng = rand::rng();
 
-        for group in groups {
-            let first_start = notes[group[0]].start_time;
+        // Read every group's written time before any of them is moved.
+        let starts: Vec<f64> = groups.iter().map(|g| notes[g[0]].start_time).collect();
+        let mut previous: Option<(f64, f64)> = None; // (written, played)
+
+        for (group_no, group) in groups.into_iter().enumerate() {
+            let first_start = starts[group_no];
+            let gap_before = group_no.checked_sub(1).map(|i| first_start - starts[i]);
+            let gap_after = starts.get(group_no + 1).map(|next| next - first_start);
+            let nearest_gap = gap_before.into_iter().chain(gap_after).fold(f64::INFINITY, f64::min);
             let is_resync = resync_points.contains(&round_resync_key(first_start));
 
             if enable_drift && is_resync {
@@ -72,13 +93,19 @@ impl Humanizer {
 
             let mut timing_offset = 0.0;
             if vary_timing {
-                timing_offset = sample_gaussian(&mut rng, 0.0, timing_sigma);
-                timing_offset = timing_offset.clamp(-3.0 * timing_sigma, 3.0 * timing_sigma);
+                // Fast passages get less jitter: a note never moves more than a
+                // quarter of the way to its neighbour.
+                let sigma = timing_sigma.min(nearest_gap / 8.0);
+                timing_offset = sample_gaussian(&mut rng, 0.0, sigma);
+                timing_offset = timing_offset.clamp(-2.0 * sigma, 2.0 * sigma);
             }
 
             if enable_chord_roll && group.len() > 1 {
                 let ascending = rng.random::<f64>() > 0.2;
-                let stagger = rng.random_range(0.004..0.010);
+                let mut stagger: f64 = rng.random_range(0.004..0.010);
+                if let Some(gap) = gap_after {
+                    stagger = stagger.min(gap * 0.3 / (group.len() - 1) as f64);
+                }
                 let mut sorted_group = group.clone();
                 sorted_group.sort_by(|&a, &b| {
                     let pitch_a = notes[a].pitch;
@@ -107,11 +134,19 @@ impl Humanizer {
                 self.right_hand_drift
             };
 
+            let mut shift = timing_offset;
+            if enable_drift {
+                shift += current_drift;
+            }
+            // Drift must not squeeze a note onto the one before it.
+            if let Some((written, played)) = previous {
+                let earliest = played + (first_start - written) * 0.5;
+                shift = shift.max(earliest - first_start);
+            }
+            previous = Some((first_start, first_start + shift));
+
             for &idx in &group {
-                notes[idx].start_time += timing_offset;
-                if enable_drift {
-                    notes[idx].start_time += current_drift;
-                }
+                notes[idx].start_time += shift;
                 if let Some(scale) = articulation_scale {
                     notes[idx].duration = (notes[idx].duration * scale).max(0.03);
                 }
@@ -124,6 +159,52 @@ impl Humanizer {
                 } else {
                     self.right_hand_drift += drift_noise;
                 }
+            }
+        }
+    }
+
+    /// Shapes loudness like a player: it wanders gently from note to note, the
+    /// top of the right hand sings out and the left hand sits back.
+    pub fn apply_velocity(&mut self, notes: &mut [Note], hand: &str) {
+        if !self.config.vary_velocity {
+            return;
+        }
+        let sigma = self.config.velocity_variance.clamp(0.0, 30.0);
+        let smooth = self.config.velocity_smoothness.clamp(0.0, 95.0) / 100.0;
+        let accent = self.config.melody_accent.clamp(0.0, 30.0);
+        let softer = self.config.left_hand_softness.clamp(0.0, 30.0);
+        let mut rng = rand::rng();
+        let mut wander = 0.0;
+        let rush = self.config.rush_accent.clamp(0.0, 30.0);
+        let mut previous: Option<(f64, f64)> = None; // (start, mean pitch)
+        let mut tension = 0.0; // builds up over a run, 0..1
+
+        for group in get_time_group_indices(notes) {
+            let start = notes[group[0]].start_time;
+            let pitch = group.iter().map(|&i| f64::from(notes[i].pitch)).sum::<f64>() / group.len() as f64;
+            let hurried = previous.map_or(0.0, |(before, from)| {
+                fade(start - before, RUSH_GAP_FULL, RUSH_GAP_NONE)
+                    * fade((pitch - from).abs(), RUSH_REACH_NEAR, RUSH_REACH_FAR)
+            });
+            previous = Some((start, pitch));
+            tension = 0.6 * tension + 0.4 * hurried;
+            // Each step keeps `smooth` of the last one, at the same overall spread.
+            let step = sample_gaussian(&mut rng, 0.0, sigma);
+            wander = (smooth * wander + (1.0 - smooth * smooth).sqrt() * step).clamp(-2.0 * sigma, 2.0 * sigma);
+            let top = group.iter().copied().max_by_key(|&i| notes[i].pitch);
+
+            for &idx in &group {
+                let finger = sample_gaussian(&mut rng, 0.0, sigma * 0.25).clamp(-0.5 * sigma, 0.5 * sigma);
+                // Hurried fingers hit harder, and less evenly.
+                let slip = sample_gaussian(&mut rng, 0.0, rush * 0.3).clamp(-0.6 * rush, 0.6 * rush);
+                let mut change = wander + finger + tension * (rush + slip);
+                if hand == "left" {
+                    change -= softer;
+                } else if Some(idx) == top {
+                    change += accent;
+                }
+                let velocity = f64::from(notes[idx].velocity) + change;
+                notes[idx].velocity = velocity.round().clamp(1.0, 127.0) as i32;
             }
         }
     }

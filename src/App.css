@@ -10,8 +10,9 @@
   --letter-spacing: 0.04em;
   --border-width: 1px;
   --scrollbar-width: 10px;
-  --radius: 0;
-  --radius-pill: 9999px;
+  --radius: 2px;
+  --radius-panel: 2px;
+  --radius-pill: 2px;
   --toggle-indent: calc(var(--space-4) + var(--space-1));
   --knob-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
   --glow-strength: 40%;
@@ -68,8 +69,22 @@
 
 * {
   box-sizing: border-box;
-  scrollbar-width: thin;
-  scrollbar-color: var(--bg_surface) var(--bg_primary);
+}
+
+/* Drawn by the page itself. The standard scrollbar-color/width properties hand
+   them to GTK, which redraws them when the window loses focus. */
+::-webkit-scrollbar {
+  width: var(--scrollbar-width);
+  height: var(--scrollbar-width);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
 }
 
 html,
@@ -287,14 +302,22 @@ button:disabled {
   height: var(--space-1);
   border: none;
   border-radius: var(--radius-pill);
-  background: linear-gradient(to right, var(--accent) var(--range-fill, 0%), var(--bg_input) var(--range-fill, 0%));
+  background: linear-gradient(
+    to right,
+    var(--accent) var(--range-fill, 0%),
+    var(--bg_input) var(--range-fill, 0%)
+  );
 }
 
 .range::-moz-range-track {
   height: var(--space-1);
   border: none;
   border-radius: var(--radius-pill);
-  background: linear-gradient(to right, var(--accent) var(--range-fill, 0%), var(--bg_input) var(--range-fill, 0%));
+  background: linear-gradient(
+    to right,
+    var(--accent) var(--range-fill, 0%),
+    var(--bg_input) var(--range-fill, 0%)
+  );
 }
 
 .range::-webkit-slider-thumb {
@@ -304,7 +327,7 @@ button:disabled {
   height: var(--space-2);
   margin-top: calc((var(--space-1) - var(--space-2)) / 2);
   border: none;
-  border-radius: 50%;
+  border-radius: var(--radius);
   background: var(--accent);
 }
 
@@ -312,7 +335,7 @@ button:disabled {
   width: var(--space-2);
   height: var(--space-2);
   border: none;
-  border-radius: 50%;
+  border-radius: var(--radius);
   background: var(--accent);
 }
 
@@ -338,24 +361,29 @@ button:disabled {
   flex: 1;
   display: flex;
   overflow: hidden;
+  padding: var(--space-1) var(--space-1) 0;
 }
 
 /* --- Sidebar --- */
 
 .sidebar {
   position: absolute;
-  top: 0;
-  left: 0;
+  top: var(--space-1);
+  left: var(--space-1);
   bottom: 0;
-  width: calc(var(--sidebar-width) + var(--border-width));
+  width: var(--sidebar-width);
   z-index: var(--z-sidebar);
   display: flex;
   flex-direction: column;
   background: var(--bg_surface);
-  border-right: var(--border-width) solid var(--border);
+  border-radius: var(--radius-panel);
   overflow-y: auto;
   overflow-x: hidden;
   transition: width var(--duration) var(--easing);
+}
+
+.sidebar::-webkit-scrollbar {
+  width: 4px;
 }
 
 .sidebar--expanded {
@@ -445,10 +473,12 @@ button:disabled {
 .app-page-area {
   flex: 1;
   min-width: 0;
-  margin-left: calc(var(--sidebar-width) + var(--border-width));
+  margin-left: calc(var(--sidebar-width) + var(--space-1));
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--bg_surface) 50%, var(--bg_primary));
 }
 
 .app-page-content {
@@ -478,16 +508,18 @@ button:disabled {
   z-index: 0;
   overflow: hidden;
   flex: none;
-  border-top: var(--border-width) solid var(--border);
   background: var(--bg_surface);
-  padding: var(--space-1) var(--space-2);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+  margin: 4px;
+  border-radius: var(--radius-panel);
+  padding: 4px var(--space-2);
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .transport-bar--collapsed {
-  border-top: none;
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 .transport-bar__scrubber-row {
@@ -502,39 +534,36 @@ button:disabled {
   font-size: var(--font-size);
 }
 
-.transport-bar__btn-row {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: var(--space-1);
-}
-
 .transport-bar__controls {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: 0 var(--space-1);
-  background: var(--bg_primary);
-  border-radius: var(--radius-pill);
+  justify-content: center;
+  gap: var(--space-2);
 }
 
 .transport-bar__controls .btn {
-  --icon-size: var(--space-4);
-  padding: var(--space-1);
-  border-radius: 50%;
+  --icon-size: 20px;
+  padding: 6px;
+  border-radius: var(--radius);
 }
 
 .transport-bar__controls .btn--icon:hover:not(:disabled) {
-  background: radial-gradient(circle, color-mix(in srgb, var(--text_primary) var(--glow-strength), transparent), transparent var(--glow-reach));
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--text_primary) var(--glow-strength), transparent),
+    transparent var(--glow-reach)
+  );
 }
 
 .transport-bar__controls .transport-bar__skip {
-  --icon-size: var(--space-3);
+  --icon-size: 16px;
 }
 
 .transport-bar__side {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
 }
 
 .transport-bar__side .status-indicator {
@@ -543,8 +572,39 @@ button:disabled {
   padding: 0;
 }
 
-.transport-bar__side--end {
-  justify-content: flex-end;
+.transport-bar__controls .transport-bar__play {
+  border-radius: 50%;
+}
+
+.transport-bar__controls .transport-bar__play,
+.transport-bar__controls .transport-bar__play:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--bg_primary);
+}
+
+.transport-bar__controls .transport-bar__play:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 80%, var(--text_primary));
+}
+
+.transport-bar__center {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.transport-bar__leading {
+  min-width: 0;
+}
+
+/* Collapsed: the song on top, the controls under it. */
+.transport-bar--collapsed .transport-bar__leading {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 1000px) {
+  .transport-bar:not(.transport-bar--collapsed) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
+  }
 }
 
 .transport-bar__image {
@@ -563,8 +623,8 @@ button:disabled {
 
 .card {
   background: var(--bg_surface);
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-panel);
   padding: var(--space-1) var(--space-2) var(--space-1);
   display: flex;
   flex-direction: column;
@@ -630,7 +690,7 @@ button:disabled {
   left: 0;
   width: var(--space-2);
   height: var(--space-2);
-  border-radius: 50%;
+  border-radius: var(--radius);
   background: var(--knob_color);
   box-shadow: var(--knob-shadow);
   transition: left var(--duration) var(--easing);
@@ -688,8 +748,7 @@ button:disabled {
 
 .tab-page__header {
   flex: none;
-  background: var(--bg_surface);
-  border-bottom: var(--border-width) solid var(--border);
+  padding-top: var(--space-1);
 }
 
 .tab-page__title {
@@ -708,20 +767,21 @@ button:disabled {
   width: max-content;
   align-items: end;
   gap: var(--space-1);
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-3) var(--space-1);
 }
 
 .tab-page__tabs .btn--tab {
-  position: relative;
   text-align: center;
-  border: var(--border-width) solid var(--border);
-  border-bottom: none;
-  border-radius: var(--radius) var(--radius) 0 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--bg_input);
+  color: var(--text_primary);
+  transition: background var(--duration-fast) var(--easing);
 }
 
 .tab-page__tabs .btn--tab.btn--active {
-  background: var(--bg_primary);
-  margin-bottom: calc(var(--border-width) * -1);
+  background: var(--text_primary);
+  color: var(--bg_primary);
 }
 
 .tab-page__body {
@@ -773,9 +833,8 @@ button:disabled {
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-3);
-  background: var(--bg_surface);
+  gap: var(--space-1);
+  min-width: 0;
 }
 
 .file-header__tile svg {
@@ -784,26 +843,40 @@ button:disabled {
 }
 
 .file-header__tile {
-  width: var(--space-4);
-  height: var(--space-4);
+  width: var(--space-5);
+  height: var(--space-5);
   border-radius: var(--radius);
   background: var(--bg_input);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text_muted);
+  color: var(--accent);
   flex: none;
 }
 
 .file-header__info {
   display: flex;
   flex-direction: column;
-  flex: 1;
+  flex: 0 1 auto;
+  margin-right: var(--space-1);
   min-width: 0;
 }
 
 .file-header__name {
   font-weight: var(--font-weight-bold);
+  color: var(--accent);
+}
+
+.file-header__tools {
+  display: contents;
+}
+
+.file-header .btn {
+  padding: calc(var(--space-1) * 0.75);
+}
+
+.file-header .btn--active {
+  color: var(--accent);
 }
 
 .file-header__meta {
@@ -1307,12 +1380,24 @@ button:disabled {
 }
 
 @keyframes apply-toast-shake {
-  10% { transform: translate(calc(var(--space-1) * -1), 0); }
-  30% { transform: translate(var(--space-1), 0); }
-  50% { transform: translate(calc(var(--space-1) * -1), 0); }
-  70% { transform: translate(var(--space-1), 0); }
-  90% { transform: translate(calc(var(--space-1) * -1), 0); }
-  100% { transform: translate(0, 0); }
+  10% {
+    transform: translate(calc(var(--space-1) * -1), 0);
+  }
+  30% {
+    transform: translate(var(--space-1), 0);
+  }
+  50% {
+    transform: translate(calc(var(--space-1) * -1), 0);
+  }
+  70% {
+    transform: translate(var(--space-1), 0);
+  }
+  90% {
+    transform: translate(calc(var(--space-1) * -1), 0);
+  }
+  100% {
+    transform: translate(0, 0);
+  }
 }
 
 .apply-toast__msg {
@@ -1919,4 +2004,69 @@ button:disabled {
   margin: 0;
   padding-left: var(--space-2);
   list-style: disc;
+}
+
+.velocity-lane {
+  display: block;
+  flex: none;
+  width: 100%;
+  height: 96px;
+}
+
+.sheet-view {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: #fff;
+  color: #000;
+}
+
+.transport-bar__side .status-indicator__spinner {
+  width: var(--space-2);
+  height: var(--space-2);
+}
+
+.transport-bar__scrubber::-webkit-slider-thumb {
+  width: calc(var(--space-1) * 1.5);
+  height: calc(var(--space-1) * 1.5);
+  margin-top: calc(var(--space-1) / -4);
+}
+
+.velocity-card__lock {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-1);
+  color: var(--text_muted);
+}
+
+.velocity-card__lock svg {
+  flex: none;
+}
+
+.velocity-card__controls {
+  display: contents;
+}
+
+.velocity-card__controls:disabled > * {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.performance-card__hint {
+  margin: 0;
+  color: var(--text_muted);
+}
+
+.file-drop {
+  position: fixed;
+  inset: 8px;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent);
+  background: rgb(0 0 0 / 75%);
+  color: var(--accent);
+  pointer-events: none;
 }

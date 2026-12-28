@@ -25,6 +25,7 @@ export class PlaybackClock {
   private live = false;
   private jumpTarget: number | null = null;
   private durationSeconds = 0;
+  private rate = 1;
   private frameHandle: number | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly selfTimed: boolean;
@@ -70,6 +71,14 @@ export class PlaybackClock {
     this.changed();
   }
 
+  /** How many song seconds pass per real second. */
+  setRate(rate: number): void {
+    this.anchorTime = this.time();
+    this.anchorMs = this.nowMs();
+    this.rate = rate;
+    this.changed();
+  }
+
   setRunning(running: boolean): void {
     if (running === this.running) return;
     this.anchorTime = this.time();
@@ -95,7 +104,7 @@ export class PlaybackClock {
   };
 
   private extrapolate(): number {
-    const elapsed = (this.nowMs() - this.anchorMs) / MS_PER_SECOND;
+    const elapsed = ((this.nowMs() - this.anchorMs) / MS_PER_SECOND) * this.rate;
     return this.anchorTime + (this.selfTimed ? elapsed : Math.min(elapsed, MAX_EXTRAPOLATION_SECONDS));
   }
 

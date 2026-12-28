@@ -514,3 +514,34 @@ mod test_dom_code_to_raw {
         assert_eq!(mgr.on_press(dom_code_to_raw("KeyS").unwrap()), vec![HotkeyEvent::SaveRequested]);
     }
 }
+
+mod test_action_hotkeys {
+    use super::super::*;
+
+    fn key(name: &'static str) -> RawKey {
+        RawKey::Named(name)
+    }
+
+    #[test]
+    fn test_each_default_key_requests_its_action() {
+        let mut mgr = HotkeyManager::new();
+        for (name, action) in ["F7", "F8", "F9", "F10", "F3", "F4", "F1", "F2"].into_iter().zip(HotkeyAction::ALL) {
+            assert_eq!(mgr.on_press(key(name)), vec![HotkeyEvent::ActionRequested(action)]);
+        }
+    }
+
+    #[test]
+    fn test_rebinding_replaces_the_old_key_and_survives_a_restart() {
+        let mut mgr = HotkeyManager::new();
+        mgr.start_action_binding(HotkeyAction::Skip);
+        assert_eq!(
+            mgr.on_press(key("F12")),
+            vec![HotkeyEvent::ActionBound(HotkeyAction::Skip, "F12".to_string())]
+        );
+        assert_eq!(mgr.on_press(key("F8")), vec![]);
+
+        let mut restored = HotkeyManager::new();
+        restored.restore_from_config(&serde_json::json!({ "hotkey_skip": "F12" }));
+        assert_eq!(restored.on_press(key("F12")), vec![HotkeyEvent::ActionRequested(HotkeyAction::Skip)]);
+    }
+}

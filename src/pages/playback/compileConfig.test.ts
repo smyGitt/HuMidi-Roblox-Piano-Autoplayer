@@ -7,7 +7,7 @@ describe("compile config keys", () => {
     const covered = new Set<string>([...NOTES_CONFIG_KEYS, ...PEDAL_CONFIG_KEYS]);
     const uncovered = Object.keys(DEFAULT_CONFIG).filter((key) => !covered.has(key));
     expect(uncovered.sort()).toEqual(
-      ["countdown", "debug_mode", "midi_file", "release_pedal_on_start", "transpose"].sort(),
+      ["countdown", "countdown_seconds", "auto_focus_sober", "debug_mode", "midi_file", "release_pedal_on_start", "transpose", "velocity_curve", "velocity_keys", "midi_connect", "velocity_scale", "velocity_min", "velocity_max"].sort(),
     );
   });
 

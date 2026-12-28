@@ -11,7 +11,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct PlaybackSession {
     pub final_notes: Option<Vec<Note>>,
     pub humanized_notes: Option<Vec<Note>>,
@@ -26,6 +26,9 @@ pub struct PlaybackSession {
 }
 
 pub enum PlaybackCommand {
+    /// Live tempo multiplier; 1.0 is the speed the song was compiled at.
+    Speed(f64),
+    Velocity { curve: f64, scale: f64, min: i32, max: i32 },
     TogglePause,
     Stop,
     Seek(f64),

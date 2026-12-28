@@ -85,12 +85,75 @@ fn parse_combo(text: &str) -> Option<(HashSet<Modifier>, RawKey)> {
     Some((mods, RawKey::Char(c.to_ascii_lowercase())))
 }
 
+/// Hotkeys that are a plain "do this" press, each with its own binding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HotkeyAction {
+    Rewind,
+    Skip,
+    VelocityDown,
+    VelocityUp,
+    TempoDown,
+    TempoUp,
+    PrevSong,
+    NextSong,
+}
+
+impl HotkeyAction {
+    /// Order of the bindings, and of the list the settings page reads.
+    pub const ALL: [HotkeyAction; 8] = [
+        Self::Rewind,
+        Self::Skip,
+        Self::VelocityDown,
+        Self::VelocityUp,
+        Self::TempoDown,
+        Self::TempoUp,
+        Self::PrevSong,
+        Self::NextSong,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Rewind => "rewind",
+            Self::Skip => "skip",
+            Self::VelocityDown => "velocity_down",
+            Self::VelocityUp => "velocity_up",
+            Self::TempoDown => "tempo_down",
+            Self::TempoUp => "tempo_up",
+            Self::PrevSong => "prev_song",
+            Self::NextSong => "next_song",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|action| action.id() == id)
+    }
+
+    pub fn config_key(self) -> String {
+        format!("hotkey_{}", self.id())
+    }
+
+    fn default_key(self) -> RawKey {
+        RawKey::Named(match self {
+            Self::Rewind => "F7",
+            Self::Skip => "F8",
+            Self::VelocityDown => "F9",
+            Self::VelocityUp => "F10",
+            Self::TempoDown => "F3",
+            Self::TempoUp => "F4",
+            Self::PrevSong => "F1",
+            Self::NextSong => "F2",
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum HotkeyEvent {
     BoundUpdated(String),
     BoundSaveUpdated(String),
     ToggleRequested,
     SaveRequested,
+    ActionBound(HotkeyAction, String),
+    ActionRequested(HotkeyAction),
 }
 
 pub struct HotkeyManager {
@@ -101,6 +164,8 @@ pub struct HotkeyManager {
     held_mods: HashSet<Modifier>,
     listening_for_bind: bool,
     listening_for_save_bind: bool,
+    actions: [(HashSet<Modifier>, RawKey); 8],
+    listening_for_action: Option<HotkeyAction>,
 }
 
 impl HotkeyManager {
@@ -113,6 +178,8 @@ impl HotkeyManager {
             held_mods: HashSet::new(),
             listening_for_bind: false,
             listening_for_save_bind: false,
+            actions: HotkeyAction::ALL.map(|action| (HashSet::new(), action.default_key())),
+            listening_for_action: None,
         }
     }
 
@@ -151,7 +218,14 @@ impl HotkeyManager {
             self.held_mods.insert(m);
         }
 
-        if self.listening_for_bind {
+        if let Some(action) = self.listening_for_action {
+            if as_canonical_modifier(canon).is_some() {
+                return events;
+            }
+            self.actions[action as usize] = (self.held_mods.clone(), key);
+            self.listening_for_action = None;
+            events.push(HotkeyEvent::ActionBound(action, self.format_action_hotkey(action)));
+        } else if self.listening_for_bind {
             if as_canonical_modifier(canon).is_some() {
                 return events;
             }
@@ -173,6 +247,12 @@ impl HotkeyManager {
             }
             if normalize(key) == normalize(self.save_key) && self.held_mods == self.save_mods {
                 events.push(HotkeyEvent::SaveRequested);
+            }
+            for action in HotkeyAction::ALL {
+                let (mods, bound) = &self.actions[action as usize];
+                if normalize(key) == normalize(*bound) && self.held_mods == *mods {
+                    events.push(HotkeyEvent::ActionRequested(action));
+                }
             }
         }
 
@@ -201,12 +281,27 @@ impl HotkeyManager {
         }
     }
 
+    pub fn format_action_hotkey(&self, action: HotkeyAction) -> String {
+        let (mods, key) = &self.actions[action as usize];
+        format_combo(mods, *key)
+    }
+
+    pub fn start_action_binding(&mut self, action: HotkeyAction) {
+        self.listening_for_action = Some(action);
+    }
+
     pub fn restore_from_config(&mut self, config: &serde_json::Value) {
         if let Some(text) = config.get(PLAYBACK_HOTKEY_CONFIG_KEY).and_then(|v| v.as_str()) {
             self.set_playback_hotkey_from_string(text);
         }
         if let Some(text) = config.get(SAVE_HOTKEY_CONFIG_KEY).and_then(|v| v.as_str()) {
             self.set_save_hotkey_from_string(text);
+        }
+        for action in HotkeyAction::ALL {
+            let saved = config.get(action.config_key()).and_then(|v| v.as_str());
+            if let Some(combo) = saved.and_then(parse_combo) {
+                self.actions[action as usize] = combo;
+            }
         }
     }
 

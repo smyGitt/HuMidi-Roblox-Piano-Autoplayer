@@ -93,6 +93,7 @@ mod test_all_linux_keycodes {
     fn test_it_lists_every_key_the_driver_can_send_once() {
         let mut expected: Vec<u16> = EXPECTED.iter().map(|&(_, code)| code).collect();
         expected.extend([KEY_SPACE, KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_LEFTALT]);
+        expected.extend([55, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82]); // MIDI Connect keypad
         expected.sort_unstable();
         let mut listed = all_linux_keycodes();
         listed.sort_unstable();

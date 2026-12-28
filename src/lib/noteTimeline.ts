@@ -10,6 +10,7 @@ export interface VizNote {
   start: number;
   end: number;
   hand: VizHand;
+  velocity: number;
 }
 
 export interface NoteTimeline {
@@ -29,6 +30,7 @@ export function buildNoteTimeline(notes: readonly BackendNote[], range?: KeyRang
     start: n.start_time,
     end: n.start_time + n.duration,
     hand: toHand(n.hand),
+    velocity: n.velocity,
   }));
   viz.sort((a, b) => a.start - b.start);
   let maxDuration = 0;

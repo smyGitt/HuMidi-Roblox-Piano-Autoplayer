@@ -4,9 +4,12 @@ import { AppSettingsProvider, useAppSettings } from "./state/AppSettingsContext"
 import { PlaybackConfigProvider, usePlaybackConfig } from "./state/PlaybackConfigContext";
 import { LogProvider, useLog } from "./state/LogContext";
 import { PlaybackEngineProvider, usePlaybackEngine } from "./state/PlaybackEngineContext";
+import { PlaylistProvider, usePlaylist } from "./state/PlaylistContext";
+import { PlaylistTab } from "./pages/playlist/PlaylistTab";
 import { Sidebar } from "./components/Sidebar";
 import { TransportBar } from "./components/TransportBar";
 import { FileHeader } from "./components/FileHeader";
+import { FileDrop } from "./components/FileDrop";
 import { TrackSelectionDialog, type HandRole } from "./dialogs/TrackSelectionDialog";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
 import { PlaybackTab } from "./pages/playback/PlaybackTab";
@@ -31,6 +34,7 @@ import "./App.css";
 const PAGE_TITLES: Record<PageId, string> = {
   playback: "Playback",
   visualizer: "Visualizer",
+  playlist: "Playlist",
   translator: "Translator",
   settings: "Settings",
   debug: "Debug",
@@ -60,6 +64,7 @@ function AppShell() {
     dismissUpdateAvailable,
   } = useAppSettings();
   const engine = usePlaybackEngine();
+  const playlist = usePlaylist();
   const { config } = usePlaybackConfig();
 
   useEffect(() => {
@@ -117,12 +122,13 @@ function AppShell() {
             visualizerDisabled={!showTimeline && !showPiano}
           />
           <div className="app-page-area">
-            <FileHeader />
             <div className="app-page-content">
               {activePage === "playback" ? (
                 <PlaybackTab onEditTrackSelection={() => setTrackSelectionOpen(true)} />
               ) : activePage === "visualizer" ? (
                 <VisualizerTab />
+              ) : activePage === "playlist" ? (
+                <PlaylistTab />
               ) : activePage === "settings" ? (
                 <SettingsTab />
               ) : activePage === "translator" ? (
@@ -139,9 +145,9 @@ function AppShell() {
         </div>
       )}
 
-      {isCollapsed && <FileHeader />}
-
+      <FileDrop />
       <TransportBar
+        leading={<FileHeader />}
         isPlaying={engine.isPlaying && !engine.isPaused}
         clock={engine.clock}
         totalTime={engine.totalDuration}
@@ -160,8 +166,15 @@ function AppShell() {
           else void engine.play();
         }}
         onStop={() => void engine.stop()}
-        onSeekStart={() => void engine.seek(0)}
-        onSeekEnd={() => void engine.seek(engine.totalDuration)}
+        // In a playlist the outer buttons change song; the first few seconds in, "back" restarts.
+        onSeekStart={() => {
+          if (playlist.active && engine.clock.time() < 3) playlist.previous();
+          else void engine.seek(0);
+        }}
+        onSeekEnd={() => {
+          if (playlist.active) playlist.next();
+          else void engine.seek(engine.totalDuration);
+        }}
         onToggleCollapsed={() => setIsCollapsed((c) => !c)}
       />
 
@@ -207,7 +220,9 @@ function App() {
         <AppSettingsProvider>
           <PlaybackConfigProvider>
             <PlaybackEngineProvider>
-              <AppShell />
+              <PlaylistProvider>
+                <AppShell />
+              </PlaylistProvider>
             </PlaybackEngineProvider>
           </PlaybackConfigProvider>
         </AppSettingsProvider>

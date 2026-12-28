@@ -19,12 +19,12 @@ describe("slider (range input) style", () => {
     }
   });
 
-  it("has a round accent thumb with no border", () => {
+  it("has a square accent thumb with no border", () => {
     for (const selector of [".range::-webkit-slider-thumb", ".range::-moz-range-thumb"]) {
       const body = ruleBody(selector);
       expect(body).toMatch(/background:\s*var\(--accent\)/);
       expect(body).toMatch(/border:\s*none/);
-      expect(body).toMatch(/border-radius:\s*50%/);
+      expect(body).toMatch(/border-radius:\s*var\(--radius\)/);
     }
   });
 
@@ -60,9 +60,9 @@ describe("toggle switch row", () => {
 });
 
 describe("toggle switch shape", () => {
-  it("is a pill track with a round knob", () => {
+  it("is a squared track and knob", () => {
     expect(ruleBody(".toggle-switch__track")).toMatch(/border-radius:\s*var\(--radius-pill\)/);
-    expect(ruleBody(".toggle-switch__knob")).toMatch(/border-radius:\s*50%/);
+    expect(ruleBody(".toggle-switch__knob")).toMatch(/border-radius:\s*var\(--radius\)/);
   });
 
   it("gives the knob a shadow from a named token", () => {

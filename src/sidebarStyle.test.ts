@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appCss, ruleBody } from "./test/appCss";
+import { ruleBody } from "./test/appCss";
 
 describe("left sidebar overflow", () => {
   it("scrolls vertically when its contents do not fit, and never sideways", () => {
@@ -9,9 +9,8 @@ describe("left sidebar overflow", () => {
     expect(body).not.toMatch(/overflow:\s*hidden/);
   });
 
-  it("gets the thin scrollbar every element has", () => {
-    const universal = appCss.slice(appCss.indexOf("\n* {"), appCss.indexOf("}", appCss.indexOf("\n* {")));
-    expect(universal).toMatch(/scrollbar-width:\s*thin/);
+  it("gets the page-drawn scrollbar every element has", () => {
+    expect(ruleBody("::-webkit-scrollbar")).toMatch(/width:\s*var\(--scrollbar-width\)/);
     expect(ruleBody(".sidebar")).not.toMatch(/scrollbar-width:\s*(auto|none)/);
   });
 });
