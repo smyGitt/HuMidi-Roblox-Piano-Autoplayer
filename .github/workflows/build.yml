@@ -2,6 +2,12 @@ name: Build
 
 on:
   workflow_dispatch:
+    inputs:
+      preview:
+        description: "Preview build: publish as a preview prerelease"
+        required: false
+        default: false
+        type: boolean
   push:
     branches:
       - v2.1.1
@@ -15,15 +21,48 @@ jobs:
     outputs:
       release_id: ${{ steps.create.outputs.id }}
     steps:
+      - name: Choose the release tag and text
+        id: meta
+        env:
+          PREVIEW: ${{ inputs.preview }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          if [ "$PREVIEW" = "true" ]; then
+            slug=$(echo "$REF_NAME" | sed 's#[^A-Za-z0-9._-]#-#g')
+            echo "tag=preview-$slug" >> "$GITHUB_OUTPUT"
+            echo "name=Preview ($REF_NAME)" >> "$GITHUB_OUTPUT"
+            echo "body=Preview build of branch $REF_NAME at $COMMIT_SHA. Not a release." >> "$GITHUB_OUTPUT"
+            echo "target=$COMMIT_SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=build-$REF_NAME" >> "$GITHUB_OUTPUT"
+            echo "name=Build ($REF_NAME)" >> "$GITHUB_OUTPUT"
+            echo 'body=testing out a new GUI, feel free to test it please!!!!!!' >> "$GITHUB_OUTPUT"
+            echo "target=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Move an existing preview tag to this commit
+        if: inputs.preview
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          if gh api "repos/$REPOSITORY/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            gh api --method PATCH "repos/$REPOSITORY/git/refs/tags/$TAG" -f sha="$COMMIT_SHA" -F force=true
+          fi
+
       - name: Create prerelease
         id: create
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tag_name: build-${{ github.ref_name }}
-          name: 'Build (${{ github.ref_name }})'
-          body: 'testing out a new GUI, feel free to test it please!!!!!!'
+          tag_name: ${{ steps.meta.outputs.tag }}
+          target_commitish: ${{ steps.meta.outputs.target }}
+          name: ${{ steps.meta.outputs.name }}
+          body: ${{ steps.meta.outputs.body }}
           draft: false
           prerelease: true
 
@@ -90,6 +129,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
           RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+          PREVIEW: ${{ inputs.preview }}
         run: |
           appimage=$(ls HuMidi_*.AppImage)
           chmod +x "$appimage"
@@ -97,6 +137,12 @@ jobs:
           mv squashfs-root HuMidi
           archive="${appimage%.AppImage}.tar.gz"
           tar -czf "$archive" HuMidi
+          if [ "$PREVIEW" = "true" ]; then
+            old_asset=$(gh api "repos/$REPOSITORY/releases/$RELEASE_ID/assets" --jq ".[] | select(.name == \"$archive\") | .id")
+            if [ -n "$old_asset" ]; then
+              gh api --method DELETE "repos/$REPOSITORY/releases/assets/$old_asset"
+            fi
+          fi
           curl --fail-with-body -sS -X POST \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
