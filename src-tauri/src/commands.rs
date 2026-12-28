@@ -905,7 +905,7 @@ pub fn read_image_data_url_logic(path: &Path) -> Result<String, String> {
 const THUMBNAILS_DIR_NAME: &str = "thumbnails";
 
 pub fn song_thumbnail_logic(library: &Library, midi: &Path) -> Result<Option<String>, String> {
-    let song_id = library.song_for_midi_file(midi)?;
+    let song_id = library.song_for_midi_location(midi)?;
     let stored = library.song(&song_id)?.and_then(|s| s.thumbnail_path);
     Ok(stored.and_then(|p| read_image_data_url_logic(Path::new(&p)).ok()))
 }
@@ -939,7 +939,7 @@ pub fn set_song_thumbnail_logic(
     midi: &Path,
     image: Option<&Path>,
 ) -> Result<Option<String>, String> {
-    let song_id = library.song_for_midi_file(midi)?;
+    let song_id = library.song_for_midi_location(midi)?;
     set_song_thumbnail_for_song_logic(library, thumbnails_dir, &song_id, image)
 }
 
@@ -975,6 +975,46 @@ pub fn set_song_thumbnail_for_song_logic(
         let _ = std::fs::remove_file(old);
     }
     Ok(Some(data_url))
+}
+
+const PNG_DATA_URL_PREFIX: &str = "data:image/png;base64,";
+const PENDING_THUMBNAIL_SUFFIX: &str = "pending.png";
+
+pub fn set_song_thumbnail_from_png_data_url_logic(
+    library: &Library,
+    thumbnails_dir: &Path,
+    song_id: &str,
+    data_url: &str,
+) -> Result<Option<String>, String> {
+    use base64::Engine;
+    let encoded = data_url
+        .strip_prefix(PNG_DATA_URL_PREFIX)
+        .ok_or_else(|| "That picture is not a PNG.".to_string())?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|_| "That picture could not be read.".to_string())?;
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err("That image is too large.".to_string());
+    }
+    library
+        .song(song_id)?
+        .ok_or_else(|| "That song is not in the library.".to_string())?;
+    std::fs::create_dir_all(thumbnails_dir).map_err(|e| e.to_string())?;
+    let pending = thumbnails_dir.join(format!("{song_id}.{PENDING_THUMBNAIL_SUFFIX}"));
+    std::fs::write(&pending, bytes).map_err(|e| e.to_string())?;
+    let result = set_song_thumbnail_for_song_logic(library, thumbnails_dir, song_id, Some(&pending));
+    let _ = std::fs::remove_file(&pending);
+    result
+}
+
+pub fn set_song_thumbnail_from_png_data_url_for_midi_logic(
+    library: &Library,
+    thumbnails_dir: &Path,
+    midi: &Path,
+    data_url: &str,
+) -> Result<Option<String>, String> {
+    let song_id = library.song_for_midi_location(midi)?;
+    set_song_thumbnail_from_png_data_url_logic(library, thumbnails_dir, &song_id, data_url)
 }
 
 const NEW_FOLDER_NAME: &str = "New folder";
@@ -1123,6 +1163,38 @@ pub fn set_song_thumbnail_by_id(
         &song_id,
         image_path.as_deref().map(Path::new),
     )
+}
+
+#[tauri::command]
+pub fn set_song_thumbnail_from_png_data_url(
+    state: State<AppState>,
+    song_id: String,
+    data_url: String,
+) -> Result<Option<String>, String> {
+    let thumbnails_dir = state
+        .config_manager
+        .lock()
+        .map_err(|e| e.to_string())?
+        .config_dir
+        .join(THUMBNAILS_DIR_NAME);
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    set_song_thumbnail_from_png_data_url_logic(&library, &thumbnails_dir, &song_id, &data_url)
+}
+
+#[tauri::command]
+pub fn set_song_thumbnail_from_png_data_url_for_midi(
+    state: State<AppState>,
+    midi_path: String,
+    data_url: String,
+) -> Result<Option<String>, String> {
+    let thumbnails_dir = state
+        .config_manager
+        .lock()
+        .map_err(|e| e.to_string())?
+        .config_dir
+        .join(THUMBNAILS_DIR_NAME);
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    set_song_thumbnail_from_png_data_url_for_midi_logic(&library, &thumbnails_dir, Path::new(&midi_path), &data_url)
 }
 
 #[tauri::command]

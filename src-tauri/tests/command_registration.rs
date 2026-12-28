@@ -384,6 +384,35 @@ fn setting_a_thumbnail_by_song_id_is_registered_and_rejects_an_unknown_song() {
 }
 
 #[test]
+fn setting_a_cropped_thumbnail_is_registered_and_uses_the_frontend_argument_names() {
+    let harness = Harness::new();
+    let error = harness
+        .invoke(
+            "set_song_thumbnail_from_png_data_url",
+            json!({ "songId": "no-such-song", "dataUrl": "data:image/png;base64,AAAA" }),
+        )
+        .unwrap_err();
+    assert!(!is_not_found(&error), "{error}");
+}
+
+#[test]
+fn setting_a_cropped_thumbnail_by_midi_path_is_registered_and_stores_it() {
+    let harness = Harness::new();
+    let midi = harness.dir().join("song.mid");
+    std::fs::write(&midi, b"midi bytes").unwrap();
+    let midi_path = midi.to_string_lossy().to_string();
+    let data_url = "data:image/png;base64,AAEC";
+    let set = harness
+        .invoke(
+            "set_song_thumbnail_from_png_data_url_for_midi",
+            json!({ "midiPath": midi_path, "dataUrl": data_url }),
+        )
+        .unwrap();
+    assert_eq!(set, json!(data_url));
+    assert_eq!(harness.invoke("get_song_thumbnail", json!({ "midiPath": midi_path })).unwrap(), set);
+}
+
+#[test]
 fn a_thumbnail_request_for_a_missing_midi_file_is_an_error_over_ipc() {
     let harness = Harness::new();
     let error = harness

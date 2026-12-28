@@ -41,6 +41,8 @@ pub fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> 
         commands::get_song_thumbnails,
         commands::set_song_thumbnail,
         commands::set_song_thumbnail_by_id,
+        commands::set_song_thumbnail_from_png_data_url,
+        commands::set_song_thumbnail_from_png_data_url_for_midi,
         commands::list_song_folders,
         commands::create_song_folder,
         commands::set_song_midi,

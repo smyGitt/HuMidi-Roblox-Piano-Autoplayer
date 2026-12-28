@@ -4628,6 +4628,31 @@ mod test_song_thumbnail {
     }
 
     #[test]
+    fn test_a_song_folders_thumbnail_shows_for_its_midi_when_the_midi_is_loaded() {
+        let f = Fixture::new();
+        let midi = f.file("folder.mid", b"folder midi");
+        let folder = f.library.create_empty_song("My folder").unwrap();
+        set_song_midi_logic(&f.library, &folder, &midi).unwrap();
+        let image = f.file("cover.png", b"pngbytes");
+        let set = set_song_thumbnail_for_song_logic(&f.library, &f.thumbnails(), &folder, Some(&image)).unwrap();
+        assert!(set.is_some());
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), set);
+    }
+
+    #[test]
+    fn test_choosing_an_image_for_a_folders_midi_changes_the_folders_thumbnail() {
+        let f = Fixture::new();
+        let midi = f.file("folder.mid", b"folder midi");
+        let folder = f.library.create_empty_song("My folder").unwrap();
+        set_song_midi_logic(&f.library, &folder, &midi).unwrap();
+        let image = f.file("cover.png", b"pngbytes");
+        let set = f.set(&midi, Some(&image)).unwrap().unwrap();
+        let by_id = song_thumbnails_by_id_logic(&f.library, &[folder.clone()]);
+        assert_eq!(by_id.get(&folder), Some(&set));
+        assert_eq!(f.library.list_songs().unwrap().len(), 1);
+    }
+
+    #[test]
     fn test_thumbnails_by_song_id_return_only_songs_that_have_one() {
         let f = Fixture::new();
         let with = f.file("a.mid", b"first midi");
@@ -4671,6 +4696,103 @@ mod test_song_thumbnail {
         let f = Fixture::new();
         let image = f.file("c.png", b"png");
         assert!(set_song_thumbnail_for_song_logic(&f.library, &f.thumbnails(), "no-such-song", Some(&image)).is_err());
+    }
+
+    fn cropped_data_url(bytes: &[u8]) -> String {
+        use base64::Engine;
+        format!("{PNG_DATA_URL_PREFIX}{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+    }
+
+    #[test]
+    fn test_a_cropped_png_data_url_becomes_the_thumbnail_of_the_song() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let id = f.library.song_for_midi_file(&midi).unwrap();
+        let url = cropped_data_url(b"croppedpng");
+        let set = set_song_thumbnail_from_png_data_url_logic(&f.library, &f.thumbnails(), &id, &url).unwrap();
+        assert_eq!(set, Some(url.clone()));
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), Some(url));
+        assert_eq!(std::fs::read(f.thumbnails().join(format!("{id}.png"))).unwrap(), b"croppedpng");
+    }
+
+    #[test]
+    fn test_a_cropped_png_replaces_an_older_image_of_another_type_and_leaves_one_file() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let id = f.library.song_for_midi_file(&midi).unwrap();
+        set_song_thumbnail_for_song_logic(&f.library, &f.thumbnails(), &id, Some(&f.file("one.jpg", b"jpg"))).unwrap();
+        let url = cropped_data_url(b"croppedpng");
+        set_song_thumbnail_from_png_data_url_logic(&f.library, &f.thumbnails(), &id, &url).unwrap();
+        assert_eq!(std::fs::read_dir(f.thumbnails()).unwrap().count(), 1);
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), Some(url));
+    }
+
+    #[test]
+    fn test_cropping_twice_overwrites_the_first_crop_and_leaves_one_file() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let id = f.library.song_for_midi_file(&midi).unwrap();
+        set_song_thumbnail_from_png_data_url_logic(&f.library, &f.thumbnails(), &id, &cropped_data_url(b"first")).unwrap();
+        let second = cropped_data_url(b"second");
+        set_song_thumbnail_from_png_data_url_logic(&f.library, &f.thumbnails(), &id, &second).unwrap();
+        assert_eq!(std::fs::read_dir(f.thumbnails()).unwrap().count(), 1);
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), Some(second));
+    }
+
+    #[test]
+    fn test_a_crop_that_is_not_a_png_data_url_is_refused_and_changes_nothing() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let id = f.library.song_for_midi_file(&midi).unwrap();
+        for bad in ["data:image/jpeg;base64,AAAA", "not a data url", "", "data:image/png;base64,***"] {
+            assert!(set_song_thumbnail_from_png_data_url_logic(&f.library, &f.thumbnails(), &id, bad).is_err());
+        }
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), None);
+        assert!(!f.thumbnails().exists() || std::fs::read_dir(f.thumbnails()).unwrap().count() == 0);
+    }
+
+    #[test]
+    fn test_a_crop_over_the_size_limit_is_refused() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let id = f.library.song_for_midi_file(&midi).unwrap();
+        let url = cropped_data_url(&vec![0u8; MAX_IMAGE_BYTES + 1]);
+        assert!(set_song_thumbnail_from_png_data_url_logic(&f.library, &f.thumbnails(), &id, &url).is_err());
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), None);
+    }
+
+    #[test]
+    fn test_a_crop_for_an_unknown_song_id_is_an_error_and_leaves_no_file() {
+        let f = Fixture::new();
+        let url = cropped_data_url(b"croppedpng");
+        assert!(set_song_thumbnail_from_png_data_url_logic(&f.library, &f.thumbnails(), "no-such-song", &url).is_err());
+        assert!(!f.thumbnails().exists() || std::fs::read_dir(f.thumbnails()).unwrap().count() == 0);
+    }
+
+    #[test]
+    fn test_a_cropped_png_can_be_set_by_midi_path() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let url = cropped_data_url(b"croppedpng");
+        let set = set_song_thumbnail_from_png_data_url_for_midi_logic(&f.library, &f.thumbnails(), &midi, &url).unwrap();
+        assert_eq!(set, Some(url.clone()));
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), Some(url));
+    }
+
+    #[test]
+    fn test_a_bad_crop_by_midi_path_is_refused() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        assert!(set_song_thumbnail_from_png_data_url_for_midi_logic(&f.library, &f.thumbnails(), &midi, "nope").is_err());
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), None);
+    }
+
+    #[test]
+    fn test_a_crop_by_midi_path_for_a_missing_file_is_an_error() {
+        let f = Fixture::new();
+        let url = cropped_data_url(b"croppedpng");
+        let gone = f.thumbnails().join("missing.mid");
+        assert!(set_song_thumbnail_from_png_data_url_for_midi_logic(&f.library, &f.thumbnails(), &gone, &url).is_err());
     }
 
     #[test]

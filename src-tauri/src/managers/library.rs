@@ -190,6 +190,13 @@ impl Library {
         self.song_for_hash(&hash_bytes(&bytes), &name)
     }
 
+    pub fn song_for_midi_location(&self, path: &Path) -> Result<String, String> {
+        match self.folder_for_midi_path(&path.to_string_lossy())? {
+            Some(folder) => Ok(folder),
+            None => self.song_for_midi_file(path),
+        }
+    }
+
     pub fn song(&self, song_id: &str) -> Result<Option<SongRow>, String> {
         self.conn
             .query_row(

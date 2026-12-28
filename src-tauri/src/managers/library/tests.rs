@@ -1151,3 +1151,56 @@ mod test_linux_filesystems {
         assert_eq!(reopened.song_for_hash("h", "x").unwrap(), song);
     }
 }
+
+mod test_song_for_midi_location {
+    use super::*;
+
+    #[test]
+    fn test_a_midi_that_is_a_folders_midi_resolves_to_that_folder_without_making_a_hashed_song() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let lib = library();
+        let folder = lib.create_empty_song("New folder").unwrap();
+        lib.set_song_midi(&folder, &midi).unwrap();
+        assert_eq!(lib.song_for_midi_location(Path::new(&midi)).unwrap(), folder);
+        assert_eq!(lib.list_songs().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_a_midi_in_no_folder_resolves_to_its_hashed_song() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let lib = library();
+        let hashed = lib.song_for_midi_file(Path::new(&midi)).unwrap();
+        assert_eq!(lib.song_for_midi_location(Path::new(&midi)).unwrap(), hashed);
+    }
+
+    #[test]
+    fn test_a_different_midi_does_not_resolve_to_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let other = write_midi(dir.path(), "Other.mid", b"other bytes");
+        let lib = library();
+        let folder = lib.create_empty_song("New folder").unwrap();
+        lib.set_song_midi(&folder, &midi).unwrap();
+        assert_ne!(lib.song_for_midi_location(Path::new(&other)).unwrap(), folder);
+    }
+
+    #[test]
+    fn test_a_missing_midi_in_no_folder_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = library();
+        assert!(lib.song_for_midi_location(&dir.path().join("gone.mid")).is_err());
+    }
+
+    #[test]
+    fn test_a_folders_midi_still_resolves_to_the_folder_after_the_file_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let lib = library();
+        let folder = lib.create_empty_song("New folder").unwrap();
+        lib.set_song_midi(&folder, &midi).unwrap();
+        std::fs::remove_file(&midi).unwrap();
+        assert_eq!(lib.song_for_midi_location(Path::new(&midi)).unwrap(), folder);
+    }
+}
