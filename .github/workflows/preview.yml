@@ -3,10 +3,6 @@ name: Preview
 on:
   workflow_dispatch:
     inputs:
-      notes:
-        description: "Optional note shown in the run summary (what this preview is for)"
-        required: false
-        type: string
       windows:
         description: "Build Windows"
         required: false
@@ -24,7 +20,7 @@ on:
         type: boolean
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   plan:
@@ -32,13 +28,15 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.pick.outputs.matrix }}
+      tag: ${{ steps.pick.outputs.tag }}
     steps:
-      - name: Pick the platforms to build
+      - name: Pick the platforms and the preview tag
         id: pick
         env:
           WANT_WINDOWS: ${{ inputs.windows }}
           WANT_LINUX: ${{ inputs.linux }}
           WANT_MACOS: ${{ inputs.macos }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           matrix='[]'
           if [ "$WANT_WINDOWS" = "true" ]; then
@@ -50,12 +48,44 @@ jobs:
           if [ "$WANT_MACOS" = "true" ]; then
             matrix=$(echo "$matrix" | jq -c '. + [{"name":"macos-universal","platform":"macos-14","args":"--target universal-apple-darwin","timeout":45}]')
           fi
+          slug=$(echo "$REF_NAME" | sed 's#[^A-Za-z0-9._-]#-#g')
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "tag=preview-$slug" >> "$GITHUB_OUTPUT"
+
+  create-release:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.create.outputs.id }}
+    steps:
+      - name: Move an existing preview tag to this commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          if gh api "repos/$REPOSITORY/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            gh api --method PATCH "repos/$REPOSITORY/git/refs/tags/$TAG" -f sha="$COMMIT_SHA" -F force=true
+          fi
+
+      - name: Create prerelease
+        id: create
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ needs.plan.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: 'Preview (${{ github.ref_name }})'
+          body: 'Preview build of branch ${{ github.ref_name }} at ${{ github.sha }}. Not a release.'
+          draft: false
+          prerelease: true
 
   build:
     name: build (${{ matrix.name }})
-    needs: plan
-    if: needs.plan.outputs.matrix != '[]'
+    needs: [plan, create-release]
     strategy:
       fail-fast: false
       matrix:
@@ -65,23 +95,6 @@ jobs:
     timeout-minutes: ${{ matrix.timeout }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Record the preview details
-        shell: bash
-        env:
-          NOTES: ${{ inputs.notes }}
-          REF_NAME: ${{ github.ref_name }}
-          COMMIT_SHA: ${{ github.sha }}
-        run: |
-          {
-            echo "### Preview build (${{ matrix.name }})"
-            echo "Branch: \`$REF_NAME\`"
-            echo "Commit: \`$COMMIT_SHA\`"
-            if [ -n "$NOTES" ]; then
-              echo
-              echo "Notes: $NOTES"
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install Node
         uses: actions/setup-node@v4
@@ -99,7 +112,7 @@ jobs:
           workspaces: src-tauri
 
       - name: Install Linux build dependencies
-        if: matrix.platform == 'ubuntu-latest'
+        if: matrix.name == 'linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -113,20 +126,36 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build the installers
+      - name: Build and attach to prerelease
         uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          releaseId: ${{ needs.create-release.outputs.release_id }}
           args: ${{ matrix.args }}
 
-      - name: Upload the installers
-        uses: actions/upload-artifact@v4
-        with:
-          name: HuMidi-preview-${{ matrix.name }}
-          path: |
-            src-tauri/target/**/release/bundle/nsis/*.exe
-            src-tauri/target/**/release/bundle/dmg/*.dmg
-            src-tauri/target/**/release/bundle/appimage/*.AppImage
-            src-tauri/target/**/release/bundle/deb/*.deb
-            src-tauri/target/**/release/bundle/rpm/*.rpm
-          if-no-files-found: error
-          retention-days: 7
+      - name: Package the Linux app as a tar.gz
+        if: matrix.name == 'linux'
+        continue-on-error: true
+        working-directory: src-tauri/target/release/bundle/appimage
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        run: |
+          appimage=$(ls HuMidi_*.AppImage)
+          chmod +x "$appimage"
+          "./$appimage" --appimage-extract
+          mv squashfs-root HuMidi
+          archive="${appimage%.AppImage}.tar.gz"
+          tar -czf "$archive" HuMidi
+          old_asset=$(gh api "repos/$REPOSITORY/releases/$RELEASE_ID/assets" --jq ".[] | select(.name == \"$archive\") | .id")
+          if [ -n "$old_asset" ]; then
+            gh api --method DELETE "repos/$REPOSITORY/releases/assets/$old_asset"
+          fi
+          curl --fail-with-body -sS -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Content-Type: application/gzip" \
+            --data-binary "@$archive" \
+            "https://uploads.github.com/repos/$REPOSITORY/releases/$RELEASE_ID/assets?name=$archive"
