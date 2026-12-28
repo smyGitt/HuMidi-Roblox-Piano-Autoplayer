@@ -1,9 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   FloppyDiskIcon,
   FolderOpenIcon,
   MusicNoteIcon,
-  TrashIcon,
   XSquareIcon,
 } from "@phosphor-icons/react";
 import { Button } from "./Button";
@@ -17,9 +16,37 @@ import { SongImageFailedDialog } from "../dialogs/SongImageFailedDialog";
 import { Label } from "./Label";
 import { useAppSettings } from "../state/AppSettingsContext";
 import { useSongImage } from "../state/SongImageContext";
+import { LoadedParts } from "../pages/playback/LoadedParts";
 
-export function FileHeader() {
+interface FileHeaderProps {
+  onEditTrackSelection?: () => void;
+}
+
+export function FileHeader({ onEditTrackSelection }: FileHeaderProps) {
   const engine = usePlaybackEngine();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [partsOpen, setPartsOpen] = useState(false);
+  const showParts = onEditTrackSelection !== undefined && partsOpen;
+
+  function closeParts() {
+    setPartsOpen(false);
+  }
+
+  useEffect(() => {
+    if (!showParts) return;
+    const closeOutside = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) closeParts();
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeParts();
+    };
+    document.addEventListener("mousedown", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [showParts]);
   const { allowOverwriteSaves } = useAppSettings();
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
   const [saveDialogName, setSaveDialogName] = useState("");
@@ -55,7 +82,12 @@ export function FileHeader() {
   }
 
   return (
-    <div className="file-header">
+    <div ref={rootRef} className={`file-header${onEditTrackSelection ? " file-header--expandable" : ""}`}>
+      {image && (
+        <div className="file-header__backdrop" aria-hidden="true">
+          <img className="file-header__backdrop-image" src={image} alt="" onError={songImage.clearImage} />
+        </div>
+      )}
       <Button
         variant="bare"
         className="file-header__tile"
@@ -75,26 +107,29 @@ export function FileHeader() {
           <MusicNoteIcon weight="fill" />
         )}
       </Button>
-      <div className="file-header__info">
-        <Label className="file-header__name" slide>
-          {engine.fileName || "No file loaded"}
-        </Label>
-        {meta && <Label className="file-header__meta">{meta}</Label>}
+      <div className="file-header__main">
+        <div className="file-header__info">
+          <Label className="file-header__name" slide>
+            {engine.fileName || "No file loaded"}
+          </Label>
+          {meta && !onEditTrackSelection && <Label className="file-header__meta">{meta}</Label>}
+        </div>
+        {onEditTrackSelection && (
+          <div className="file-header__buttons">
+            <Button
+              variant="item"
+              className="file-header__parts-button"
+              onClick={() => (partsOpen ? closeParts() : setPartsOpen(true))}
+              aria-expanded={showParts}
+              aria-controls="file-header-parts"
+            >
+              <MusicNoteIcon weight="fill" />
+              {engine.fileName ? `Show parts (${engine.parts.length})` : "Show parts"}
+            </Button>
+          </div>
+        )}
       </div>
       <div className="file-header__actions">
-        {image && (
-          <Button
-            variant="icon"
-            subtle
-            glow
-            size="md"
-            onClick={() => void songImage.remove()}
-            aria-label="Remove song image"
-            title="Remove song image"
-          >
-            <TrashIcon weight="fill" />
-          </Button>
-        )}
         <Button
           variant="icon"
           subtle
@@ -129,6 +164,19 @@ export function FileHeader() {
           <XSquareIcon weight="fill" />
         </Button>
       </div>
+      {showParts && (
+        <div id="file-header-parts" className="file-header__dropdown" role="region" aria-label="Loaded parts">
+          <LoadedParts
+            parts={engine.parts}
+            pedalCount={engine.pedalIntervals.length}
+            editEnabled={engine.tracks.length > 0}
+            onEditSelection={() => {
+              closeParts();
+              onEditTrackSelection();
+            }}
+          />
+        </div>
+      )}
       {saveDialogOpen && (
         <SaveDialog
           initialName={saveDialogName}

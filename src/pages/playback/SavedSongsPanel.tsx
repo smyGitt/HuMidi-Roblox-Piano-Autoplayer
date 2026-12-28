@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { ArrowsClockwiseIcon, CaretLeftIcon, RowsIcon, SquaresFourIcon, GearSixIcon, MusicNoteIcon, PlusIcon, SmileyMeltingIcon } from "@phosphor-icons/react";
 import { Button } from "../../components/Button";
 import { Label } from "../../components/Label";
+import { Pager } from "../../components/Pager";
 import { TextInput } from "../../components/Field";
 import { EditFolderDialog } from "../../dialogs/EditFolderDialog";
 import { FolderInfoDialog } from "../../dialogs/FolderInfoDialog";
@@ -9,6 +10,9 @@ import { FolderRow } from "./FolderRow";
 import { FolderTile } from "./FolderTile";
 import { SaveRow } from "./SaveRow";
 import type { SongFolder } from "../../lib/tauri";
+import { paginate } from "../../lib/pagination";
+import { useGridCapacity } from "../../lib/useGridCapacity";
+import { usePageKeys } from "../../lib/usePageKeys";
 import { groupSavesBySong, withSongFolders } from "./groupSaves";
 
 export interface SavedSong {
@@ -30,6 +34,7 @@ interface SavedSongsPanelProps {
   onRefresh: () => void;
   onOpenAll: () => void;
   onChangeImage: (songId: string) => void;
+  onRemoveImage: (songId: string) => void;
   onLoad: (filepath: string) => void;
   onLoadAndEdit: (filepath: string) => void;
   onRename: (filepath: string, newName: string) => void;
@@ -52,6 +57,7 @@ export function SavedSongsPanel({
   onRefresh,
   onOpenAll,
   onChangeImage,
+  onRemoveImage,
   onLoad,
   onLoadAndEdit,
   onRename,
@@ -63,12 +69,52 @@ export function SavedSongsPanel({
   const [showingInfo, setShowingInfo] = useState(false);
   const [listView, setListView] = useState(false);
   const [query, setQuery] = useState("");
+  const [firstIndex, setFirstIndex] = useState(0);
   const groups = withSongFolders(groupSavesBySong(saves), folders);
   const openGroup = groups.find((g) => g.songId === openSongId) ?? null;
   const needle = query.trim().toLowerCase();
   const matches = (name: string) => name.toLowerCase().includes(needle);
   const visibleGroups = groups.filter((g) => matches(g.songName));
   const visibleSaves = openGroup ? openGroup.saves.filter((s) => matches(s.saveName)) : [];
+
+  const { areaRef, capacity } = useGridCapacity(`${listView} ${visibleGroups.length}`);
+  const allItems = [
+    listView ? (
+      <Button key="all" variant="bare" className="folder-action-row" onClick={onOpenAll} title="All saves" aria-label="All saves">
+        <Label>View All</Label>
+      </Button>
+    ) : (
+      <Button key="all" variant="bare" className="all-saves-tile" onClick={onOpenAll} title="All saves" aria-label="All saves">
+        <span className="all-saves-tile__line">View</span>
+        <span className="all-saves-tile__line">All</span>
+      </Button>
+    ),
+    ...visibleGroups.map((g) => {
+      const Folder = listView ? FolderRow : FolderTile;
+      return (
+        <Folder
+          key={g.songId}
+          name={g.songName}
+          count={g.saves.length}
+          thumbnail={thumbnails[g.songId] ?? null}
+          onOpen={() => openFolder(g.songId)}
+        />
+      );
+    }),
+    listView ? (
+      <Button key="add" variant="bare" className="folder-action-row" onClick={onAddMidi} title={ADD_MIDI_LABEL} aria-label={ADD_MIDI_LABEL}>
+        <PlusIcon />
+        <Label>{ADD_MIDI_LABEL}</Label>
+      </Button>
+    ) : (
+      <Button key="add" variant="bare" className="all-saves-tile" onClick={onAddMidi} title={ADD_MIDI_LABEL} aria-label={ADD_MIDI_LABEL}>
+        <PlusIcon />
+      </Button>
+    ),
+  ];
+  const { page, pageCount, pageSize, items } = paginate(allItems, capacity, firstIndex);
+  const showPage = useCallback((next: number) => setFirstIndex(next * pageSize), [pageSize]);
+  usePageKeys(!openGroup, page, pageCount, showPage);
 
   function openFolder(songId: string) {
     setEditing(false);
@@ -86,7 +132,10 @@ export function SavedSongsPanel({
 
   const searchRow = (
         <div className="saved-songs__search">
-          <TextInput aria-label="Search" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <TextInput aria-label="Search" placeholder="Search" value={query} onChange={(e) => {
+            setQuery(e.target.value);
+            setFirstIndex(0);
+          }} />
           <Button subtle onClick={onRefresh} title="Refresh list">
             <ArrowsClockwiseIcon weight="fill" />
             Refresh list
@@ -182,6 +231,7 @@ export function SavedSongsPanel({
               midiPath={openGroup.midiPath}
               thumbnail={thumbnails[openGroup.songId] ?? null}
               onChangeImage={() => onChangeImage(openGroup.songId)}
+              onRemoveImage={() => onRemoveImage(openGroup.songId)}
               onChangeMidi={() => onReplaceMidi(openGroup.songId)}
               onRename={(name) => onRenameFolder(openGroup.songId, name)}
               onClose={() => setEditing(false)}
@@ -191,51 +241,16 @@ export function SavedSongsPanel({
       ) : (
         <div className="folders-view">
           {searchRow}
-          <div className={listView ? "saved-songs__folders saved-songs__folders--list" : "saved-songs__folders"}>
-            {listView ? (
-              <Button variant="bare" className="folder-action-row" onClick={onOpenAll} title="All saves" aria-label="All saves">
-                <Label>View All</Label>
-              </Button>
-            ) : (
-              <Button variant="bare" className="all-saves-tile" onClick={onOpenAll} title="All saves" aria-label="All saves">
-                <span className="all-saves-tile__line">View</span>
-                <span className="all-saves-tile__line">All</span>
-              </Button>
-            )}
-            {visibleGroups.map((g) =>
-              listView ? (
-                <FolderRow
-                  key={g.songId}
-                  name={g.songName}
-                  count={g.saves.length}
-                  thumbnail={thumbnails[g.songId] ?? null}
-                  onOpen={() => openFolder(g.songId)}
-                />
-              ) : (
-                <FolderTile
-                  key={g.songId}
-                  name={g.songName}
-                  count={g.saves.length}
-                  thumbnail={thumbnails[g.songId] ?? null}
-                  onOpen={() => openFolder(g.songId)}
-                />
-              ),
-            )}
-            {listView ? (
-              <Button variant="bare" className="folder-action-row" onClick={onAddMidi} title={ADD_MIDI_LABEL} aria-label={ADD_MIDI_LABEL}>
-                <PlusIcon />
-                <Label>{ADD_MIDI_LABEL}</Label>
-              </Button>
-            ) : (
-              <Button variant="bare" className="all-saves-tile" onClick={onAddMidi} title={ADD_MIDI_LABEL} aria-label={ADD_MIDI_LABEL}>
-                <PlusIcon />
-              </Button>
+          <div className="folders-view__pages" ref={areaRef}>
+            <div className={listView ? "saved-songs__folders saved-songs__folders--list" : "saved-songs__folders"}>
+              {items}
+            </div>
+            {groups.length === 0 && <Label className="saved-songs__placeholder">No saved songs.</Label>}
+            {groups.length > 0 && visibleGroups.length === 0 && (
+              <Label className="saved-songs__placeholder">{NO_FOLDERS_MATCH_TEXT}</Label>
             )}
           </div>
-          {groups.length === 0 && <Label className="saved-songs__placeholder">No saved songs.</Label>}
-          {groups.length > 0 && visibleGroups.length === 0 && (
-            <Label className="saved-songs__placeholder">{NO_FOLDERS_MATCH_TEXT}</Label>
-          )}
+          {pageCount > 1 && <Pager page={page} pageCount={pageCount} onPage={showPage} />}
         </div>
       )}
     </div>

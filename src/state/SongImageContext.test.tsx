@@ -1,15 +1,26 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SongImageProvider, useSongImage } from "./SongImageContext";
 
 const MIDI = "/music/song.mid";
 const IMAGE_URL = "data:image/png;base64,AAEC";
+const SOURCE_URL = "data:image/jpeg;base64,SOURCE";
+const CROPPED_URL = "data:image/png;base64,CROPPED";
 
 const tauriMocks = vi.hoisted(() => ({
   isTauri: vi.fn(() => true),
   getSongThumbnail: vi.fn<(midiPath: string) => Promise<string | null>>(),
-  setSongThumbnail: vi.fn<(midiPath: string, imagePath: string | null) => Promise<string | null>>(),
+  readImageDataUrl: vi.fn<(path: string) => Promise<string>>(),
+  setSongThumbnailFromPngDataUrlForMidi: vi.fn<(midiPath: string, dataUrl: string) => Promise<string | null>>(),
+}));
+vi.mock("../dialogs/ThumbnailCropDialog", () => ({
+  ThumbnailCropDialog: (props: { source: string; onConfirm: (url: string) => void; onCancel: () => void }) => (
+    <div data-testid="crop-dialog" data-source={props.source}>
+      <button onClick={() => props.onConfirm(CROPPED_URL)}>confirm crop</button>
+      <button onClick={props.onCancel}>cancel crop</button>
+    </div>
+  ),
 }));
 vi.mock("../lib/tauri", () => tauriMocks);
 
@@ -30,7 +41,8 @@ function mount() {
 beforeEach(() => {
   tauriMocks.isTauri.mockReturnValue(true);
   tauriMocks.getSongThumbnail.mockReset().mockResolvedValue(null);
-  tauriMocks.setSongThumbnail.mockReset();
+  tauriMocks.readImageDataUrl.mockReset().mockResolvedValue(SOURCE_URL);
+  tauriMocks.setSongThumbnailFromPngDataUrlForMidi.mockReset();
   dialogMocks.open.mockReset();
   engine.midiFilePath = MIDI;
 });
@@ -115,16 +127,31 @@ describe("SongImageProvider loading", () => {
 });
 
 describe("SongImageProvider choosing", () => {
-  it("sends the picked path with the MIDI path and shows the result", async () => {
-    dialogMocks.open.mockResolvedValue("/pics/cover.png");
-    tauriMocks.setSongThumbnail.mockResolvedValue(IMAGE_URL);
+  async function pick(result: { current: { choose: () => Promise<void> } }, path = "/pics/cover.png") {
+    dialogMocks.open.mockResolvedValue(path);
+    await act(async () => result.current.choose());
+  }
+
+  it("opens the picker for images and shows the crop dialog with the picked picture", async () => {
     const { result } = mount();
     await waitFor(() => expect(tauriMocks.getSongThumbnail).toHaveBeenCalled());
-    await act(async () => result.current.choose());
-    expect(tauriMocks.setSongThumbnail).toHaveBeenCalledWith(MIDI, "/pics/cover.png");
-    expect(result.current.image).toBe(IMAGE_URL);
+    await pick(result);
+    expect(tauriMocks.readImageDataUrl).toHaveBeenCalledWith("/pics/cover.png");
+    expect(screen.getByTestId("crop-dialog").dataset.source).toBe(SOURCE_URL);
     expect(dialogMocks.open.mock.calls[0][0]).toMatchObject({ multiple: false });
     expect(JSON.stringify(dialogMocks.open.mock.calls[0][0])).toContain("png");
+    expect(tauriMocks.setSongThumbnailFromPngDataUrlForMidi).not.toHaveBeenCalled();
+  });
+
+  it("saves the confirmed crop for the MIDI path, shows it and closes the dialog", async () => {
+    tauriMocks.setSongThumbnailFromPngDataUrlForMidi.mockResolvedValue(IMAGE_URL);
+    const { result } = mount();
+    await waitFor(() => expect(tauriMocks.getSongThumbnail).toHaveBeenCalled());
+    await pick(result);
+    await act(async () => screen.getByText("confirm crop").click());
+    expect(tauriMocks.setSongThumbnailFromPngDataUrlForMidi).toHaveBeenCalledWith(MIDI, CROPPED_URL);
+    await waitFor(() => expect(result.current.image).toBe(IMAGE_URL));
+    expect(screen.queryByTestId("crop-dialog")).toBeNull();
   });
 
   it("changes nothing when the picker is cancelled", async () => {
@@ -132,61 +159,76 @@ describe("SongImageProvider choosing", () => {
     const { result } = mount();
     await waitFor(() => expect(tauriMocks.getSongThumbnail).toHaveBeenCalled());
     await act(async () => result.current.choose());
-    expect(tauriMocks.setSongThumbnail).not.toHaveBeenCalled();
+    expect(tauriMocks.readImageDataUrl).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("crop-dialog")).toBeNull();
   });
 
-  it("keeps the current image and reports the reason when the image is rejected", async () => {
-    tauriMocks.getSongThumbnail.mockResolvedValue(IMAGE_URL);
-    dialogMocks.open.mockResolvedValue("/pics/notes.txt");
-    tauriMocks.setSongThumbnail.mockRejectedValue("That file is not a supported image.");
+  it("ignores a picker answer that is not a single path", async () => {
+    dialogMocks.open.mockResolvedValue(["/a.png", "/b.png"] as unknown as string);
     const { result } = mount();
-    await waitFor(() => expect(result.current.image).toBe(IMAGE_URL));
+    await waitFor(() => expect(tauriMocks.getSongThumbnail).toHaveBeenCalled());
     await act(async () => result.current.choose());
-    expect(result.current.image).toBe(IMAGE_URL);
+    expect(tauriMocks.readImageDataUrl).not.toHaveBeenCalled();
+  });
+
+  it("changes nothing when the crop is cancelled", async () => {
+    const { result } = mount();
+    await waitFor(() => expect(tauriMocks.getSongThumbnail).toHaveBeenCalled());
+    await pick(result);
+    await act(async () => screen.getByText("cancel crop").click());
+    expect(screen.queryByTestId("crop-dialog")).toBeNull();
+    expect(tauriMocks.setSongThumbnailFromPngDataUrlForMidi).not.toHaveBeenCalled();
+  });
+
+  it("reports why when the picture cannot be read and shows no crop dialog", async () => {
+    tauriMocks.readImageDataUrl.mockRejectedValue("That file is not a supported image.");
+    const { result } = mount();
+    await waitFor(() => expect(tauriMocks.getSongThumbnail).toHaveBeenCalled());
+    await pick(result, "/pics/notes.txt");
     expect(result.current.error).toBe("Could not change the song image: That file is not a supported image.");
+    expect(screen.queryByTestId("crop-dialog")).toBeNull();
     act(() => result.current.dismissError());
     expect(result.current.error).toBeNull();
   });
 
+  it("keeps the current image and reports the reason when saving the crop fails", async () => {
+    tauriMocks.getSongThumbnail.mockResolvedValue(IMAGE_URL);
+    tauriMocks.setSongThumbnailFromPngDataUrlForMidi.mockRejectedValue("That picture is not a PNG.");
+    const { result } = mount();
+    await waitFor(() => expect(result.current.image).toBe(IMAGE_URL));
+    await pick(result);
+    await act(async () => screen.getByText("confirm crop").click());
+    expect(result.current.image).toBe(IMAGE_URL);
+    expect(result.current.error).toBe("Could not change the song image: That picture is not a PNG.");
+  });
+
   it("does not apply a result that arrives after the song changed", async () => {
     let resolveSet: (v: string | null) => void = () => {};
-    dialogMocks.open.mockResolvedValue("/pics/cover.png");
-    tauriMocks.setSongThumbnail.mockImplementation(() => new Promise((resolve) => { resolveSet = resolve; }));
+    tauriMocks.setSongThumbnailFromPngDataUrlForMidi.mockImplementation(() => new Promise((resolve) => { resolveSet = resolve; }));
     const { result, rerender } = mount();
     await waitFor(() => expect(tauriMocks.getSongThumbnail).toHaveBeenCalled());
-    let pending: Promise<void> = Promise.resolve();
-    await act(async () => {
-      pending = result.current.choose();
-    });
-    await waitFor(() => expect(tauriMocks.setSongThumbnail).toHaveBeenCalled());
+    await pick(result);
+    await act(async () => screen.getByText("confirm crop").click());
+    await waitFor(() => expect(tauriMocks.setSongThumbnailFromPngDataUrlForMidi).toHaveBeenCalled());
     engine.midiFilePath = "/music/other.mid";
     rerender();
-    await act(async () => {
-      resolveSet(IMAGE_URL);
-      await pending;
-    });
+    await act(async () => resolveSet(IMAGE_URL));
     expect(result.current.image).toBeNull();
+  });
+
+  it("drops an open crop dialog when the song changes", async () => {
+    const { result, rerender } = mount();
+    await waitFor(() => expect(tauriMocks.getSongThumbnail).toHaveBeenCalled());
+    await pick(result);
+    engine.midiFilePath = "/music/other.mid";
+    rerender();
+    await waitFor(() => expect(screen.queryByTestId("crop-dialog")).toBeNull());
   });
 });
 
-describe("SongImageProvider removing", () => {
-  it("clears the image", async () => {
-    tauriMocks.getSongThumbnail.mockResolvedValue(IMAGE_URL);
-    tauriMocks.setSongThumbnail.mockResolvedValue(null);
+describe("SongImageProvider", () => {
+  it("only offers choosing an image: removing one is done from the folder's Edit dialog", () => {
     const { result } = mount();
-    await waitFor(() => expect(result.current.image).toBe(IMAGE_URL));
-    await act(async () => result.current.remove());
-    expect(tauriMocks.setSongThumbnail).toHaveBeenCalledWith(MIDI, null);
-    expect(result.current.image).toBeNull();
-  });
-
-  it("keeps the image and reports the reason when removing fails", async () => {
-    tauriMocks.getSongThumbnail.mockResolvedValue(IMAGE_URL);
-    tauriMocks.setSongThumbnail.mockRejectedValue("locked");
-    const { result } = mount();
-    await waitFor(() => expect(result.current.image).toBe(IMAGE_URL));
-    await act(async () => result.current.remove());
-    expect(result.current.image).toBe(IMAGE_URL);
-    expect(result.current.error).toBe("Could not change the song image: locked");
+    expect("remove" in result.current).toBe(false);
   });
 });

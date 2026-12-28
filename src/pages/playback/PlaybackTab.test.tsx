@@ -16,6 +16,8 @@ const tauriMocks = vi.hoisted(() => ({
   listSaves: vi.fn<(dir: string) => Promise<unknown[]>>(() => Promise.resolve([])),
   getSongThumbnails: vi.fn<(ids: string[]) => Promise<Record<string, string>>>(() => Promise.resolve({})),
   setSongThumbnailById: vi.fn<(id: string, image: string | null) => Promise<string | null>>(() => Promise.resolve(null)),
+  readImageDataUrl: vi.fn<(path: string) => Promise<string>>(() => Promise.resolve("data:image/png;base64,PICKED")),
+  setSongThumbnailFromPngDataUrl: vi.fn<(id: string, url: string) => Promise<string | null>>(() => Promise.resolve(null)),
   renameSave: vi.fn(),
   deleteSave: vi.fn(),
   listSongFolders: vi.fn(() => Promise.resolve([] as unknown[])),
@@ -29,6 +31,15 @@ vi.mock("../../lib/tauri", async () => {
   const actual = await vi.importActual<typeof import("../../lib/tauri")>("../../lib/tauri");
   return { ...actual, ...tauriMocks };
 });
+
+vi.mock("../../dialogs/ThumbnailCropDialog", () => ({
+  ThumbnailCropDialog: (props: { source: string; onConfirm: (url: string) => void; onCancel: () => void }) => (
+    <div data-testid="crop-dialog" data-source={props.source}>
+      <button onClick={() => props.onConfirm("data:image/png;base64,CROPPED")}>confirm crop</button>
+      <button onClick={props.onCancel}>cancel crop</button>
+    </div>
+  ),
+}));
 
 const engine = vi.hoisted(() => ({
   fileName: "song.mid",
@@ -72,7 +83,7 @@ function tree() {
     <LogProvider>
       <AppSettingsProvider>
         <PlaybackConfigProvider>
-          <PlaybackTab onEditTrackSelection={() => {}} />
+          <PlaybackTab />
         </PlaybackConfigProvider>
       </AppSettingsProvider>
     </LogProvider>
@@ -87,6 +98,8 @@ beforeEach(() => {
   tauriMocks.listSaves.mockReset().mockResolvedValue([]);
   tauriMocks.getSongThumbnails.mockReset().mockResolvedValue({});
   tauriMocks.setSongThumbnailById.mockReset().mockResolvedValue(null);
+  tauriMocks.readImageDataUrl.mockReset().mockResolvedValue("data:image/png;base64,PICKED");
+  tauriMocks.setSongThumbnailFromPngDataUrl.mockReset().mockResolvedValue(null);
   dialogMocks.open.mockReset().mockResolvedValue(null);
   tauriMocks.listSongFolders.mockReset().mockResolvedValue([]);
   tauriMocks.createSongFolder.mockReset();
@@ -129,6 +142,38 @@ describe("PlaybackTab saved songs list", () => {
   });
 });
 
+describe("PlaybackTab removing a song's image from its folder", () => {
+  it("Remove picture clears the picture of that folder and shows the placeholder", async () => {
+    tauriMocks.listSaves.mockResolvedValue([saveSummary("one", "a.mid")]);
+    tauriMocks.getSongThumbnails.mockResolvedValue({ "id-a.mid": "data:image/png;base64,OLD" });
+    tauriMocks.setSongThumbnailById.mockResolvedValue(null);
+    render(tree());
+    await openFolder("a.mid", 1);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const modal = within(document.querySelector(".modal") as HTMLElement);
+    await waitFor(() => expect(document.querySelector(".modal img")?.getAttribute("src")).toBe("data:image/png;base64,OLD"));
+    fireEvent.click(modal.getByRole("button", { name: "Remove picture" }));
+    await waitFor(() => expect(tauriMocks.setSongThumbnailById).toHaveBeenCalledWith("id-a.mid", null));
+    await waitFor(() => expect(document.querySelector(".modal img")).toBeNull());
+    expect(modal.queryByRole("button", { name: "Remove picture" })).toBeNull();
+    expect(dialogMocks.open).not.toHaveBeenCalled();
+  });
+
+  it("keeps the picture when removing fails", async () => {
+    tauriMocks.listSaves.mockResolvedValue([saveSummary("one", "a.mid")]);
+    tauriMocks.getSongThumbnails.mockResolvedValue({ "id-a.mid": "data:image/png;base64,OLD" });
+    tauriMocks.setSongThumbnailById.mockRejectedValue("locked");
+    render(tree());
+    await openFolder("a.mid", 1);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const modal = within(document.querySelector(".modal") as HTMLElement);
+    await waitFor(() => expect(document.querySelector(".modal img")).not.toBeNull());
+    fireEvent.click(modal.getByRole("button", { name: "Remove picture" }));
+    await waitFor(() => expect(tauriMocks.setSongThumbnailById).toHaveBeenCalledWith("id-a.mid", null));
+    expect(document.querySelector(".modal img")?.getAttribute("src")).toBe("data:image/png;base64,OLD");
+  });
+});
+
 describe("PlaybackTab changing a song's image from its folder", () => {
   async function openEdit() {
     tauriMocks.listSaves.mockResolvedValue([saveSummary("one", "a.mid")]);
@@ -138,29 +183,59 @@ describe("PlaybackTab changing a song's image from its folder", () => {
     return within(document.querySelector(".modal") as HTMLElement).getByRole("button", { name: "Change picture" });
   }
 
-  it("picks an image, saves it for that song and shows it beside the title", async () => {
-    tauriMocks.setSongThumbnailById.mockResolvedValue("data:image/png;base64,NEW");
-    dialogMocks.open.mockResolvedValue("C:\pics\cover.png");
+  it("opens the crop picker on the picked image and saves the confirmed crop beside the title", async () => {
+    tauriMocks.setSongThumbnailFromPngDataUrl.mockResolvedValue("data:image/png;base64,NEW");
+    dialogMocks.open.mockResolvedValue("C:\\pics\\cover.png");
     fireEvent.click(await openEdit());
-    await waitFor(() => expect(tauriMocks.setSongThumbnailById).toHaveBeenCalledWith("id-a.mid", "C:\pics\cover.png"));
+    const crop = await screen.findByTestId("crop-dialog");
+    expect(tauriMocks.readImageDataUrl).toHaveBeenCalledWith("C:\\pics\\cover.png");
+    expect(crop.getAttribute("data-source")).toBe("data:image/png;base64,PICKED");
+    expect(tauriMocks.setSongThumbnailFromPngDataUrl).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("confirm crop"));
+    await waitFor(() =>
+      expect(tauriMocks.setSongThumbnailFromPngDataUrl).toHaveBeenCalledWith("id-a.mid", "data:image/png;base64,CROPPED"),
+    );
     await waitFor(() =>
       expect(document.querySelector(".folder-view__head img")?.getAttribute("src")).toBe("data:image/png;base64,NEW"),
     );
+    expect(screen.queryByTestId("crop-dialog")).toBeNull();
   });
 
   it("changes nothing when the picker is cancelled", async () => {
     dialogMocks.open.mockResolvedValue(null);
     fireEvent.click(await openEdit());
     await waitFor(() => expect(dialogMocks.open).toHaveBeenCalledTimes(1));
-    expect(tauriMocks.setSongThumbnailById).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("crop-dialog")).toBeNull();
+    expect(tauriMocks.setSongThumbnailFromPngDataUrl).not.toHaveBeenCalled();
   });
 
-  it("keeps the old image when saving the new one fails", async () => {
+  it("keeps the old image and saves nothing when the crop is cancelled", async () => {
     tauriMocks.getSongThumbnails.mockResolvedValue({ "id-a.mid": "data:image/png;base64,OLD" });
-    tauriMocks.setSongThumbnailById.mockRejectedValue("too large");
-    dialogMocks.open.mockResolvedValue("C:\pics\big.png");
+    dialogMocks.open.mockResolvedValue("C:\\pics\\cover.png");
     fireEvent.click(await openEdit());
-    await waitFor(() => expect(tauriMocks.setSongThumbnailById).toHaveBeenCalledTimes(1));
+    await screen.findByTestId("crop-dialog");
+    fireEvent.click(screen.getByText("cancel crop"));
+    expect(screen.queryByTestId("crop-dialog")).toBeNull();
+    expect(tauriMocks.setSongThumbnailFromPngDataUrl).not.toHaveBeenCalled();
+    expect(document.querySelector(".folder-view__head img")?.getAttribute("src")).toBe("data:image/png;base64,OLD");
+  });
+
+  it("does not open the crop picker when the picked file cannot be read", async () => {
+    tauriMocks.readImageDataUrl.mockRejectedValue("That image is too large.");
+    dialogMocks.open.mockResolvedValue("C:\\pics\\big.png");
+    fireEvent.click(await openEdit());
+    await waitFor(() => expect(tauriMocks.readImageDataUrl).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId("crop-dialog")).toBeNull();
+  });
+
+  it("keeps the old image when saving the crop fails", async () => {
+    tauriMocks.getSongThumbnails.mockResolvedValue({ "id-a.mid": "data:image/png;base64,OLD" });
+    tauriMocks.setSongThumbnailFromPngDataUrl.mockRejectedValue("locked");
+    dialogMocks.open.mockResolvedValue("C:\\pics\\cover.png");
+    fireEvent.click(await openEdit());
+    await screen.findByTestId("crop-dialog");
+    fireEvent.click(screen.getByText("confirm crop"));
+    await waitFor(() => expect(tauriMocks.setSongThumbnailFromPngDataUrl).toHaveBeenCalledTimes(1));
     expect(document.querySelector(".folder-view__head img")?.getAttribute("src")).toBe("data:image/png;base64,OLD");
   });
 });
@@ -284,7 +359,7 @@ function treeWithProbe() {
       <AppSettingsProvider>
         <PlaybackConfigProvider>
           <TempoProbe />
-          <PlaybackTab onEditTrackSelection={() => {}} />
+          <PlaybackTab />
         </PlaybackConfigProvider>
       </AppSettingsProvider>
     </LogProvider>
@@ -605,12 +680,16 @@ describe("PlaybackTab MIDI folders", () => {
       expect((dialog.getByLabelText("Name") as HTMLInputElement).value).toBe("Nocturne.mid");
     });
 
-    it("Change picture sets the picture of that folder and shows it in the dialog", async () => {
+    it("Change picture crops the picked image, sets the picture of that folder and shows it in the dialog", async () => {
       const dialog = await openEditDialog();
       dialogMocks.open.mockResolvedValue("C:\\pics\\cover.png");
-      tauriMocks.setSongThumbnailById.mockResolvedValue("data:image/png;base64,NEW");
+      tauriMocks.setSongThumbnailFromPngDataUrl.mockResolvedValue("data:image/png;base64,NEW");
       fireEvent.click(dialog.getByRole("button", { name: "Change picture" }));
-      await waitFor(() => expect(tauriMocks.setSongThumbnailById).toHaveBeenCalledWith("f1", "C:\\pics\\cover.png"));
+      await screen.findByTestId("crop-dialog");
+      fireEvent.click(screen.getByText("confirm crop"));
+      await waitFor(() =>
+        expect(tauriMocks.setSongThumbnailFromPngDataUrl).toHaveBeenCalledWith("f1", "data:image/png;base64,CROPPED"),
+      );
       await waitFor(() =>
         expect(document.querySelector(".modal img")?.getAttribute("src")).toBe("data:image/png;base64,NEW"),
       );
@@ -697,6 +776,7 @@ describe("PlaybackTab humanize explanations", () => {
     render(tree());
     fireEvent.click(screen.getByText("Humanize"));
     await waitFor(() => expect(document.querySelector(".playback-tab__humanize-page")).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "HANDS & IMPERFECTION" }));
     const page = document.querySelector(".playback-tab__humanize-page") as HTMLElement;
     for (const text of EXPLANATIONS) expect(screen.queryByText(text)).toBeNull();
     const tips = [...page.querySelectorAll(".info-tip")] as HTMLElement[];
@@ -726,6 +806,7 @@ describe("PlaybackTab generate pedal events button follows the pedal style", () 
   async function openPlaybackPage() {
     render(tree());
     fireEvent.click(screen.getByText("Playback"));
+    fireEvent.click(await screen.findByRole("button", { name: "PEDAL AI THRESHOLDS" }));
     await waitFor(() => expect(screen.getByText("Generate pedal events")).toBeTruthy());
   }
 
@@ -776,6 +857,7 @@ describe("PlaybackTab humanize card reset buttons", () => {
     render(tree());
     fireEvent.click(screen.getByText("Humanize"));
     await waitFor(() => expect(screen.getByRole("switch", { name: "Vary Timing" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "HANDS & IMPERFECTION" }));
   }
 
   function switchNamed(name: string): HTMLElement {
@@ -848,6 +930,7 @@ describe("PlaybackTab humanize presets", () => {
     render(tree());
     fireEvent.click(screen.getByText("Humanize"));
     await waitFor(() => expect(screen.getByRole("switch", { name: "Vary Timing" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "HANDS & IMPERFECTION" }));
   }
 
   function switchNamed(name: string): HTMLElement {
@@ -987,5 +1070,83 @@ describe("PlaybackTab humanize presets", () => {
     const row = screen.getByText("Mistake Chance").closest(".hum-row") as HTMLElement;
     const spinbox = row.querySelector(".slider-spinbox__spinbox") as HTMLInputElement;
     expect(spinbox.max).toBe("5");
+  });
+});
+
+describe("PlaybackTab Info page", () => {
+  it("no longer carries the hover loaded parts sidebar, which now drops down from the file header", async () => {
+    render(tree());
+    await waitFor(() => expect(document.querySelector(".playback-tab__file-page")).not.toBeNull());
+    expect(document.querySelector("aside.side-panel")).toBeNull();
+    expect(screen.queryByText("LOADED PARTS")).toBeNull();
+    expect(document.querySelector(".tab-page__page--with-overlay")).toBeNull();
+  });
+});
+
+describe("PlaybackTab accordion layout", () => {
+  function isOpen(title: string): boolean {
+    return screen.getByRole("button", { name: title }).getAttribute("aria-expanded") === "true";
+  }
+
+  function summaryOf(title: string): string | undefined {
+    const row = screen.getByRole("button", { name: title }).closest(".card__title-row") as HTMLElement;
+    return row.querySelector(".card__summary")?.textContent ?? undefined;
+  }
+
+  function titles(page: string): (string | null)[] {
+    return [...document.querySelectorAll(`${page} .card__title`)].map((t) => t.textContent);
+  }
+
+  async function openSubTab(name: string, section: string) {
+    render(tree());
+    fireEvent.click(screen.getByText(name));
+    await screen.findByRole("button", { name: section });
+  }
+
+  it("stacks Tempo and Performance open above Options and Pedal AI collapsed", async () => {
+    await openSubTab("Playback", "TEMPO");
+    expect(titles(".playback-tab__playback-page")).toEqual(["TEMPO", "PERFORMANCE", "OPTIONS", "PEDAL AI THRESHOLDS"]);
+    expect(["TEMPO", "PERFORMANCE", "OPTIONS", "PEDAL AI THRESHOLDS"].map(isOpen)).toEqual([true, true, false, false]);
+  });
+
+  it("summarizes the collapsed Playback sections in one line", async () => {
+    engine.hasCompiledPedal = false;
+    await openSubTab("Playback", "OPTIONS");
+    expect(summaryOf("OPTIONS")).toBe("Countdown");
+    expect(summaryOf("PEDAL AI THRESHOLDS")).toBe("Not generated");
+  });
+
+  it("summarizes Tempo and Performance once they are collapsed", async () => {
+    await openSubTab("Playback", "TEMPO");
+    fireEvent.click(screen.getByRole("button", { name: "TEMPO" }));
+    fireEvent.click(screen.getByRole("button", { name: "PERFORMANCE" }));
+    expect(summaryOf("TEMPO")).toBe("100%, 120 BPM");
+    expect(summaryOf("PERFORMANCE")).toBe("PedalAI, 0 st");
+  });
+
+  it("keeps Presets and the master switches fixed, Timing & Feel open and Hands & Imperfection collapsed", async () => {
+    await openSubTab("Humanize", "TIMING & FEEL");
+    expect(screen.queryByRole("button", { name: "PRESETS" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "GENERAL SETTINGS" })).toBeNull();
+    for (const name of ["Humanize all", "Simulate Hands", "Chord Roll"]) {
+      expect(screen.getByRole("switch", { name })).toBeTruthy();
+    }
+    expect(isOpen("TIMING & FEEL")).toBe(true);
+    expect(isOpen("HANDS & IMPERFECTION")).toBe(false);
+    expect(screen.queryByRole("switch", { name: "Hand Drift" })).toBeNull();
+  });
+
+  it("counts what is on in the collapsed Hands & Imperfection section", async () => {
+    await openSubTab("Humanize", "HANDS & IMPERFECTION");
+    expect(summaryOf("HANDS & IMPERFECTION")).toBe("0 on");
+    fireEvent.click(screen.getByRole("switch", { name: "Humanize all" }));
+    await waitFor(() => expect(summaryOf("HANDS & IMPERFECTION")).toBe("2 on"));
+  });
+
+  it("counts what is on in Timing & Feel once it is collapsed", async () => {
+    await openSubTab("Humanize", "TIMING & FEEL");
+    fireEvent.click(screen.getByRole("switch", { name: "Tempo Sway" }));
+    fireEvent.click(screen.getByRole("button", { name: "TIMING & FEEL" }));
+    await waitFor(() => expect(summaryOf("TIMING & FEEL")).toBe("1 on"));
   });
 });

@@ -16,7 +16,6 @@ const songImage = vi.hoisted(() => ({
   error: null as string | null,
   canChoose: true,
   choose: vi.fn(),
-  remove: vi.fn(),
   clearImage: vi.fn(),
   dismissError: vi.fn(),
 }));
@@ -26,6 +25,8 @@ vi.mock("../lib/tauri", () => tauriMocks);
 const engine = vi.hoisted(() => ({
   fileName: "song.mid",
   parts: [{ name: "a", meta: "b" }],
+  pedalIntervals: [[0, 1], [2, 3]],
+  tracks: [{}],
   hasCompiledNotes: true,
   isSaving: false,
   save: vi.fn<(name?: string, overwrite?: boolean) => Promise<{ path: string } | { error: string }>>(),
@@ -51,11 +52,14 @@ beforeEach(() => {
   songImage.error = null;
   songImage.canChoose = true;
   songImage.choose.mockReset();
-  songImage.remove.mockReset();
   songImage.clearImage.mockReset();
   songImage.dismissError.mockReset();
   appSettings.allowOverwriteSaves = false;
   tauriMocks.checkSaveName.mockReset().mockImplementation((name) => Promise.resolve(name.trim()));
+  engine.fileName = "song.mid";
+  engine.parts = [{ name: "a", meta: "b" }];
+  engine.pedalIntervals = [[0, 1], [2, 3]];
+  engine.tracks = [{}];
   engine.isSaving = false;
   engine.save.mockReset().mockResolvedValue({ path: "/saves/x.json" });
 });
@@ -236,7 +240,29 @@ describe("FileHeader song image", () => {
     render(<FileHeader />);
     expect((document.querySelector(".file-header__image") as HTMLImageElement).src).toBe(IMAGE_URL);
     expect(tile().querySelector("svg")).toBeNull();
-    expect(screen.getByLabelText("Remove song image")).toBeTruthy();
+    expect(screen.queryByLabelText("Remove song image")).toBeNull();
+  });
+
+  it("shows no blurred backdrop when there is no thumbnail", () => {
+    render(<FileHeader />);
+    expect(document.querySelector(".file-header__backdrop")).toBeNull();
+  });
+
+  it("shows the thumbnail again, hidden from assistive tech, as the blurred header backdrop", () => {
+    songImage.image = IMAGE_URL;
+    render(<FileHeader />);
+    const backdrop = document.querySelector(".file-header__backdrop") as HTMLElement;
+    expect(backdrop.getAttribute("aria-hidden")).toBe("true");
+    const img = backdrop.querySelector(".file-header__backdrop-image") as HTMLImageElement;
+    expect(img.src).toBe(IMAGE_URL);
+    expect(img.getAttribute("alt")).toBe("");
+  });
+
+  it("drops the backdrop together with the tile image when the image fails to display", () => {
+    songImage.image = IMAGE_URL;
+    render(<FileHeader />);
+    fireEvent.error(document.querySelector(".file-header__backdrop-image") as HTMLImageElement);
+    expect(songImage.clearImage).toHaveBeenCalledTimes(1);
   });
 
   it("falls back to the icon when the image fails to display", () => {
@@ -258,11 +284,11 @@ describe("FileHeader song image", () => {
     expect(tile().disabled).toBe(true);
   });
 
-  it("the trash button asks to remove the image", () => {
+  it("has no Remove song image button in the header, even with an image: that lives in the folder's Edit dialog", () => {
     songImage.image = IMAGE_URL;
     render(<FileHeader />);
-    fireEvent.click(screen.getByLabelText("Remove song image"));
-    expect(songImage.remove).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("Remove song image")).toBeNull();
+    expect(document.querySelector(".file-header__actions svg[class*='trash' i]")).toBeNull();
   });
 
   it("shows the failure in the app's own modal and dismisses it with OK", () => {
@@ -296,11 +322,11 @@ describe("FileHeader button group", () => {
     expect(actions().querySelectorAll("button")).toHaveLength(3);
   });
 
-  it("puts the Remove song image button in the same group, before Save, when an image is set", () => {
+  it("keeps exactly Open file, Save and Clear in the group when an image is set", () => {
     songImage.image = "data:image/png;base64,AAEC";
     render(<FileHeader />);
     const buttons = [...actions().querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
-    expect(buttons).toEqual(["Remove song image", "Open file", "Save playback", "Clear"]);
+    expect(buttons).toEqual(["Open file", "Save playback", "Clear"]);
   });
 
   it("keeps the song tile and the name outside the group", () => {
@@ -315,7 +341,7 @@ describe("FileHeader glow preset", () => {
     songImage.image = "data:image/png;base64,AAEC";
     render(<FileHeader />);
     const buttons = document.querySelectorAll(".file-header__actions button");
-    expect(buttons).toHaveLength(4);
+    expect(buttons).toHaveLength(3);
     for (const button of buttons) expect(button.className).toContain("btn--glow");
   });
 
@@ -330,5 +356,134 @@ describe("FileHeader tile is a Button", () => {
     render(<FileHeader />);
     const tile = screen.getByLabelText("Choose song image");
     expect(tile.className.split(" ")).toEqual(expect.arrayContaining(["btn", "btn--bare", "file-header__tile"]));
+  });
+});
+
+describe("FileHeader Show parts button row", () => {
+  function showParts(): HTMLElement {
+    return screen.getByRole("button", { name: /^Show parts/ });
+  }
+
+  function dropdown(): HTMLElement | null {
+    return screen.queryByRole("region", { name: "Loaded parts" });
+  }
+
+  it("shows a Show parts button with a note icon right under the name, always, before anything is pressed", () => {
+    const { container } = render(<FileHeader onEditTrackSelection={() => {}} />);
+    const main = container.querySelector(".file-header__main") as HTMLElement;
+    const info = main.querySelector(".file-header__info") as HTMLElement;
+    const row = main.querySelector(".file-header__buttons") as HTMLElement;
+    expect([...main.children]).toEqual([info, row]);
+    expect(row.contains(showParts())).toBe(true);
+    expect(info.textContent).toContain("song.mid");
+    expect(showParts().querySelector("svg")).not.toBeNull();
+    expect(showParts().className).toContain("file-header__parts-button");
+    expect(showParts().getAttribute("aria-expanded")).toBe("false");
+    expect(dropdown()).toBeNull();
+  });
+
+  it("puts the part count on the button and drops the separate track line", () => {
+    const { container } = render(<FileHeader onEditTrackSelection={() => {}} />);
+    expect(showParts().textContent).toBe("Show parts (1)");
+    expect(container.querySelector(".file-header__meta")).toBeNull();
+    expect(container.textContent).not.toContain("track(s)");
+  });
+
+  it("keeps the plain Show parts label with no count when nothing is loaded", () => {
+    engine.fileName = "";
+    render(<FileHeader onEditTrackSelection={() => {}} />);
+    expect(showParts().textContent).toBe("Show parts");
+  });
+
+  it("is a flat row item with no bordered button background", () => {
+    render(<FileHeader onEditTrackSelection={() => {}} />);
+    const classes = showParts().className.split(" ");
+    expect(classes).toContain("btn--item");
+    expect(classes).not.toContain("btn--default");
+  });
+
+  it("makes the header the tall variant, so the tile grows to fit the row", () => {
+    const { container } = render(<FileHeader onEditTrackSelection={() => {}} />);
+    expect((container.firstElementChild as HTMLElement).className).toContain("file-header--expandable");
+  });
+
+  it("the song name is plain text, not a button, and there is no caret", () => {
+    render(<FileHeader onEditTrackSelection={() => {}} />);
+    expect(screen.queryByRole("button", { name: /song\.mid/ })).toBeNull();
+    expect(document.querySelector(".file-header__caret")).toBeNull();
+  });
+
+  it("pressing it drops down the loaded parts and the pedal, and pressing it again hides them", () => {
+    render(<FileHeader onEditTrackSelection={() => {}} />);
+    fireEvent.click(showParts());
+    expect(showParts().getAttribute("aria-expanded")).toBe("true");
+    const titles = [...dropdown()!.querySelectorAll(".part-card__title")].map((el) => el.textContent);
+    expect(titles).toEqual(["a", "Pedal"]);
+    expect(dropdown()!.textContent).toContain("2 events");
+    fireEvent.click(showParts());
+    expect(dropdown()).toBeNull();
+    expect(showParts().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("works with nothing loaded and shows the No file loaded message the old sidebar showed", () => {
+    engine.fileName = "";
+    engine.parts = [];
+    engine.pedalIntervals = [];
+    engine.tracks = [];
+    render(<FileHeader onEditTrackSelection={() => {}} />);
+    fireEvent.click(showParts());
+    expect(dropdown()!.querySelector(".loaded-parts__empty svg")).not.toBeNull();
+    expect(dropdown()!.querySelector(".loaded-parts__placeholder")?.textContent).toBe("No file loaded.");
+    expect(dropdown()!.querySelector(".part-card")).toBeNull();
+  });
+
+  it("closes on Escape and ignores other keys", () => {
+    render(<FileHeader onEditTrackSelection={() => {}} />);
+    fireEvent.click(showParts());
+    fireEvent.keyDown(document, { key: "Enter" });
+    expect(dropdown()).not.toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(dropdown()).toBeNull();
+  });
+
+  it("closes on a click outside the header and stays open on a click inside the list", () => {
+    render(
+      <>
+        <FileHeader onEditTrackSelection={() => {}} />
+        <p>outside</p>
+      </>,
+    );
+    fireEvent.click(showParts());
+    fireEvent.mouseDown(dropdown()!);
+    expect(dropdown()).not.toBeNull();
+    fireEvent.mouseDown(screen.getByText("outside"));
+    expect(dropdown()).toBeNull();
+  });
+
+  it("stops listening for Escape and outside clicks once closed", () => {
+    const removeSpy = vi.spyOn(document, "removeEventListener");
+    render(<FileHeader onEditTrackSelection={() => {}} />);
+    fireEvent.click(showParts());
+    fireEvent.click(showParts());
+    const removed = removeSpy.mock.calls.map((call) => call[0]);
+    expect(removed).toEqual(expect.arrayContaining(["mousedown", "keydown"]));
+    removeSpy.mockRestore();
+  });
+
+  it("Edit Selection closes the drop-down and opens the track selection", () => {
+    const onEdit = vi.fn();
+    render(<FileHeader onEditTrackSelection={onEdit} />);
+    fireEvent.click(showParts());
+    fireEvent.click(screen.getByLabelText("Edit Selection"));
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(dropdown()).toBeNull();
+  });
+
+  it("has no button row and keeps the compact height when no Edit Selection action is given, as in the collapsed window", () => {
+    const { container } = render(<FileHeader />);
+    expect(screen.queryByRole("button", { name: /^Show parts/ })).toBeNull();
+    expect(container.querySelector(".file-header__buttons")).toBeNull();
+    expect((container.firstElementChild as HTMLElement).className).not.toContain("file-header--expandable");
+    expect(screen.getByText("song.mid")).toBeTruthy();
   });
 });

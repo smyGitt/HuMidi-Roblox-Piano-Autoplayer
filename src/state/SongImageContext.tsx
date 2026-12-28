@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { getSongThumbnail, isTauri, setSongThumbnail } from "../lib/tauri";
+import { getSongThumbnail, isTauri, readImageDataUrl, setSongThumbnailFromPngDataUrlForMidi } from "../lib/tauri";
+import { ThumbnailCropDialog } from "../dialogs/ThumbnailCropDialog";
 import { IMAGE_EXTENSIONS } from "../lib/imageExtensions";
 import { usePlaybackEngine } from "./PlaybackEngineContext";
 
@@ -9,7 +10,6 @@ interface SongImageContextValue {
   error: string | null;
   canChoose: boolean;
   choose: () => Promise<void>;
-  remove: () => Promise<void>;
   clearImage: () => void;
   dismissError: () => void;
 }
@@ -20,11 +20,13 @@ export function SongImageProvider({ children }: { children: ReactNode }) {
   const { midiFilePath } = usePlaybackEngine();
   const [image, setImage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cropSource, setCropSource] = useState<string | null>(null);
   const midiPathRef = useRef(midiFilePath);
   midiPathRef.current = midiFilePath;
 
   useEffect(() => {
     setImage(null);
+    setCropSource(null);
     if (!isTauri() || !midiFilePath) return;
     let current = true;
     getSongThumbnail(midiFilePath)
@@ -39,9 +41,9 @@ export function SongImageProvider({ children }: { children: ReactNode }) {
     };
   }, [midiFilePath]);
 
-  async function change(target: string, imagePath: string | null) {
+  async function change(target: string, dataUrl: string) {
     try {
-      const url = await setSongThumbnail(target, imagePath);
+      const url = await setSongThumbnailFromPngDataUrlForMidi(target, dataUrl);
       if (midiPathRef.current === target) setImage(url);
     } catch (e) {
       setError(`Could not change the song image: ${String(e)}`);
@@ -49,10 +51,18 @@ export function SongImageProvider({ children }: { children: ReactNode }) {
   }
 
   async function choose() {
-    const target = midiPathRef.current;
     const picked = await openDialog({ multiple: false, filters: [{ name: "Images", extensions: IMAGE_EXTENSIONS }] });
     if (!picked || typeof picked !== "string") return;
-    await change(target, picked);
+    try {
+      setCropSource(await readImageDataUrl(picked));
+    } catch (e) {
+      setError(`Could not change the song image: ${String(e)}`);
+    }
+  }
+
+  function confirmCrop(dataUrl: string) {
+    setCropSource(null);
+    void change(midiPathRef.current, dataUrl);
   }
 
   const value: SongImageContextValue = {
@@ -60,12 +70,18 @@ export function SongImageProvider({ children }: { children: ReactNode }) {
     error,
     canChoose: isTauri() && midiFilePath !== "",
     choose,
-    remove: () => change(midiPathRef.current, null),
     clearImage: () => setImage(null),
     dismissError: () => setError(null),
   };
 
-  return <SongImageContext.Provider value={value}>{children}</SongImageContext.Provider>;
+  return (
+    <SongImageContext.Provider value={value}>
+      {children}
+      {cropSource && (
+        <ThumbnailCropDialog source={cropSource} onConfirm={confirmCrop} onCancel={() => setCropSource(null)} />
+      )}
+    </SongImageContext.Provider>
+  );
 }
 
 export function useSongImage() {

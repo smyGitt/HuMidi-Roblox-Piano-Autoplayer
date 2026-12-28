@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ImageIcon, MusicNoteIcon } from "@phosphor-icons/react";
+import { ImageIcon, MusicNoteIcon, TrashIcon } from "@phosphor-icons/react";
 import { Modal } from "../components/Modal";
 import { Button } from "../components/Button";
 import { Label } from "../components/Label";
@@ -12,6 +12,7 @@ interface EditFolderDialogProps {
   midiPath: string | null;
   thumbnail: string | null;
   onChangeImage: () => void;
+  onRemoveImage: () => void;
   onChangeMidi: () => void;
   onRename: (name: string) => Promise<string | null>;
   onClose: () => void;
@@ -22,6 +23,7 @@ export function EditFolderDialog({
   midiPath,
   thumbnail,
   onChangeImage,
+  onRemoveImage,
   onChangeMidi,
   onRename,
   onClose,
@@ -84,6 +86,12 @@ export function EditFolderDialog({
               <ImageIcon weight="fill" />
             </Button>
           </div>
+          {thumbnail && (
+            <Button aria-label="Remove picture" title="Remove picture" onClick={onRemoveImage}>
+              <TrashIcon weight="fill" />
+              Remove
+            </Button>
+          )}
         </div>
         <div className="edit-folder__field">
           <Label>Name</Label>

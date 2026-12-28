@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePersistedState } from "../../state/usePersistedState";
 import { parseOneOf } from "../../state/persistedParsers";
 import { TabPage } from "../../components/TabPage";
-import { LoadedParts } from "./LoadedParts";
 import { SavedSongsPanel } from "./SavedSongsPanel";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { IMAGE_EXTENSIONS } from "../../lib/imageExtensions";
@@ -18,6 +17,7 @@ import { InfoTip } from "../../components/InfoTip";
 import { ApplyToast } from "./ApplyToast";
 import { Card } from "../../components/Card";
 import { LoadSaveDialog, type SaveEntry } from "../../dialogs/LoadSaveDialog";
+import { ThumbnailCropDialog } from "../../dialogs/ThumbnailCropDialog";
 import { usePlaybackConfig } from "../../state/PlaybackConfigContext";
 import { useAppSettings } from "../../state/AppSettingsContext";
 import { usePlaybackEngine } from "../../state/PlaybackEngineContext";
@@ -28,6 +28,8 @@ import {
   listSaves,
   getSongThumbnails,
   setSongThumbnailById,
+  setSongThumbnailFromPngDataUrl,
+  readImageDataUrl,
   listSongFolders,
   createSongFolder,
   setSongMidi,
@@ -46,6 +48,7 @@ import {
   TIMING_AND_FEEL_DEFAULTS,
 } from "./humanizeDefaults";
 import { HumanizePresetsCard } from "./HumanizePresetsCard";
+import { onCountSummary } from "./sectionSummaries";
 import { HumanizePresetDialog } from "../../dialogs/HumanizePresetDialog";
 import {
   HUMANIZE_PRESETS,
@@ -73,11 +76,7 @@ function toSaveEntry(s: SaveSummary): SaveEntry {
   };
 }
 
-interface PlaybackTabProps {
-  onEditTrackSelection: () => void;
-}
-
-export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
+export function PlaybackTab() {
   const [subTab, setSubTab] = usePersistedState("ui_playback_subtab", 0, {
     parse: parseOneOf(TABS.map((_, index) => index)),
   });
@@ -88,6 +87,7 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
   const [saves, setSaves] = useState<SaveSummary[]>([]);
   const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
   const [folders, setFolders] = useState<SongFolder[]>([]);
+  const [cropping, setCropping] = useState<{ songId: string; source: string } | null>(null);
   const [loadDialogOpen, setLoadDialogOpen] = useState(false);
   const [loadDialogSelected, setLoadDialogSelected] = useState<string | null>(
     null,
@@ -164,15 +164,39 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
     const picked = await openDialog({ multiple: false, filters: [{ name: "Images", extensions: IMAGE_EXTENSIONS }] });
     if (!picked || typeof picked !== "string") return;
     try {
-      const url = await setSongThumbnailById(songId, picked);
+      setCropping({ songId, source: await readImageDataUrl(picked) });
+    } catch (e) {
+      appendLog(`Failed to change the song image: ${String(e)}`);
+    }
+  }
+
+  async function handleCropConfirm(dataUrl: string) {
+    const target = cropping;
+    setCropping(null);
+    if (!target) return;
+    try {
+      const url = await setSongThumbnailFromPngDataUrl(target.songId, dataUrl);
       setThumbnails((current) => {
         const next = { ...current };
-        if (url) next[songId] = url;
-        else delete next[songId];
+        if (url) next[target.songId] = url;
+        else delete next[target.songId];
         return next;
       });
     } catch (e) {
       appendLog(`Failed to change the song image: ${String(e)}`);
+    }
+  }
+
+  async function handleRemoveImage(songId: string) {
+    try {
+      await setSongThumbnailById(songId, null);
+      setThumbnails((current) => {
+        const next = { ...current };
+        delete next[songId];
+        return next;
+      });
+    } catch (e) {
+      appendLog(`Failed to remove the song image: ${String(e)}`);
     }
   }
 
@@ -287,16 +311,6 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
         tabs={TABS}
         active={subTab}
         onChange={setSubTab}
-        overlay={
-          subTab === 0 && (
-            <LoadedParts
-              parts={engine.parts}
-              pedalCount={engine.pedalIntervals.length}
-              onEditSelection={onEditTrackSelection}
-              editEnabled={engine.tracks.length > 0}
-            />
-          )
-        }
       >
         {" "}
         {subTab === 0 && (
@@ -310,6 +324,7 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
               onReplaceMidi={(songId) => void handleReplaceMidi(songId)}
               onLoadMidi={handleLoadMidi}
               onChangeImage={(songId) => void handleChangeImage(songId)}
+              onRemoveImage={(songId) => void handleRemoveImage(songId)}
               saves={saves
                 .slice(0, maxVisibleSaves)
                 .map((s) => ({
@@ -331,39 +346,38 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
         {subTab === 1 && (
           <div className="playback-tab__playback-page">
             {" "}
-            <div className="playback-tab__two-col">
-              {" "}
-              <PerformanceCard
-                config={config}
-                onChange={updateConfig}
-                onReset={() =>
-                  updateConfig({
-                    transpose: 0,
-                    pedal_style: "ai",
-                    pedal_before_humanize: true,
-                  })
-                }
-                midiPedalAvailable={false}
-              />{" "}
-              <OptionsCard
-                config={config}
-                onChange={updateConfig}
-                onReset={() =>
-                  updateConfig({
-                    use_88_key_layout: false,
-                    countdown: true,
-                    release_pedal_on_start: false,
-                    debug_mode: false,
-                  })
-                }
-              />{" "}
-            </div>{" "}
             <TempoCard
               tempo={config.tempo}
               originalBpm={engine.originalBpm}
               onTempoChange={(v) => updateConfig({ tempo: v })}
             />{" "}
+            <PerformanceCard
+              config={config}
+              onChange={updateConfig}
+              onReset={() =>
+                updateConfig({
+                  transpose: 0,
+                  pedal_style: "ai",
+                  pedal_before_humanize: true,
+                })
+              }
+              midiPedalAvailable={false}
+            />{" "}
+            <OptionsCard
+              defaultOpen={false}
+              config={config}
+              onChange={updateConfig}
+              onReset={() =>
+                updateConfig({
+                  use_88_key_layout: false,
+                  countdown: true,
+                  release_pedal_on_start: false,
+                  debug_mode: false,
+                })
+              }
+            />{" "}
             <PedalAiCard
+              defaultOpen={false}
               hasThresholds={
                 engine.hasCompiledPedal && engine.aiCurves !== null
               }
@@ -422,6 +436,13 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
             />{" "}
             <Card
               title="TIMING & FEEL"
+              accordion={{
+                summary: onCountSummary([
+                  config.vary_timing,
+                  config.vary_articulation,
+                  config.enable_tempo_sway,
+                ]),
+              }}
               titleButtons={
                 <ResetButton
                   onReset={() => updateConfig(TIMING_AND_FEEL_DEFAULTS)}
@@ -483,6 +504,13 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
             </Card>{" "}
             <Card
               title="HANDS & IMPERFECTION"
+              accordion={{
+                summary: onCountSummary([
+                  config.enable_drift_correction,
+                  config.enable_mistakes,
+                ]),
+                defaultOpen: false,
+              }}
               titleButtons={
                 <ResetButton
                   onReset={() => updateConfig(HANDS_AND_IMPERFECTION_DEFAULTS)}
@@ -526,6 +554,14 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
         onApply={() => void engine.applyConfigChanges()}
         onDiscard={engine.discardConfigChanges}
       />
+
+      {cropping && (
+        <ThumbnailCropDialog
+          source={cropping.source}
+          onConfirm={(dataUrl) => void handleCropConfirm(dataUrl)}
+          onCancel={() => setCropping(null)}
+        />
+      )}
 
       {presetDialogOpen && (
         <HumanizePresetDialog

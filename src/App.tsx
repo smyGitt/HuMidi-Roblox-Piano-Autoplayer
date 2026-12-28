@@ -155,12 +155,10 @@ function AppShell() {
             visualizerDisabled={!showTimeline && !showPiano}
           />
           <div className="app-page-area">
-            <FileHeader />
+            <FileHeader onEditTrackSelection={() => setTrackSelectionOpen(true)} />
             <div className="app-page-content">
               {activePage === "playback" ? (
-                <PlaybackTab
-                  onEditTrackSelection={() => setTrackSelectionOpen(true)}
-                />
+                <PlaybackTab />
               ) : activePage === "visualizer" ? (
                 <VisualizerTab />
               ) : activePage === "settings" ? (

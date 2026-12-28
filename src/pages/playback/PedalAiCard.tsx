@@ -8,6 +8,7 @@ import type { PedalConfidence } from "../../lib/pedalPreview";
 import type { ThresholdCurves } from "../../lib/thresholdCurve";
 import { ThresholdChart } from "./ThresholdChart";
 import { ThresholdLegend } from "./ThresholdLegend";
+import { pedalAiSummary } from "./sectionSummaries";
 
 const THRESHOLDS_NOTE =
   "The On and Off thresholds set how confident the model must be before the pedal goes down and before it lifts.";
@@ -28,6 +29,7 @@ interface PedalAiCardProps {
   onGenerate: () => void;
   onCurvesChange: (curves: ThresholdCurves) => void;
   onReset: () => void;
+  defaultOpen?: boolean;
 }
 
 const CHATTER_MAX_PRESSES_PER_MIN = 45;
@@ -59,6 +61,7 @@ export function PedalAiCard({
   onGenerate,
   onCurvesChange,
   onReset,
+  defaultOpen,
 }: PedalAiCardProps) {
   const warning = stats ? diagnose(stats) : null;
   const [editorOpen, setEditorOpen] = useState(false);
@@ -90,6 +93,7 @@ export function PedalAiCard({
           </>
         }
         className="pedal-ai-card"
+        accordion={{ summary: pedalAiSummary(hasThresholds), defaultOpen }}
       >
         {!hasThresholds ? (
           <div className="pedal-ai-card__pre">

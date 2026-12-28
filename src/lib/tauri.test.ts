@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { checkSaveName, forwardKey, getSongThumbnail, setSongThumbnail, fromBackendConfig, loadSaveForEdit, readImageDataUrl, renameSong, savePlayback, startPlayback, toBackendConfig, writeTextFile, type SaveEditPlan } from "./tauri";
+import { checkSaveName, forwardKey, getSongThumbnail, setSongThumbnail, setSongThumbnailFromPngDataUrl, setSongThumbnailFromPngDataUrlForMidi, fromBackendConfig, loadSaveForEdit, readImageDataUrl, renameSong, savePlayback, startPlayback, toBackendConfig, writeTextFile, type SaveEditPlan } from "./tauri";
 import { DEFAULT_CONFIG, type PlaybackConfig } from "../pages/playback/types";
 
 const coreMocks = vi.hoisted(() => ({
@@ -240,6 +240,38 @@ describe("readImageDataUrl", () => {
     const url = await readImageDataUrl("C:/pics/a.png");
     expect(coreMocks.invoke).toHaveBeenCalledWith("read_image_data_url", { path: "C:/pics/a.png" });
     expect(url).toBe("data:image/png;base64,AAEC");
+  });
+});
+
+describe("setSongThumbnailFromPngDataUrl", () => {
+  it("sends the song id and the cropped png and returns the stored data URL", async () => {
+    coreMocks.invoke.mockResolvedValueOnce("data:image/png;base64,STORED");
+    expect(await setSongThumbnailFromPngDataUrl("f1", "data:image/png;base64,CROP")).toBe("data:image/png;base64,STORED");
+    expect(coreMocks.invoke).toHaveBeenCalledWith("set_song_thumbnail_from_png_data_url", {
+      songId: "f1",
+      dataUrl: "data:image/png;base64,CROP",
+    });
+  });
+
+  it("passes a refusal through", async () => {
+    coreMocks.invoke.mockRejectedValueOnce("That picture is not a PNG.");
+    await expect(setSongThumbnailFromPngDataUrl("f1", "x")).rejects.toBe("That picture is not a PNG.");
+  });
+});
+
+describe("setSongThumbnailFromPngDataUrlForMidi", () => {
+  it("sends the MIDI path and the cropped png and returns the stored data URL", async () => {
+    coreMocks.invoke.mockResolvedValueOnce("data:image/png;base64,STORED");
+    expect(await setSongThumbnailFromPngDataUrlForMidi("C:/m/a.mid", "data:image/png;base64,CROP")).toBe("data:image/png;base64,STORED");
+    expect(coreMocks.invoke).toHaveBeenCalledWith("set_song_thumbnail_from_png_data_url_for_midi", {
+      midiPath: "C:/m/a.mid",
+      dataUrl: "data:image/png;base64,CROP",
+    });
+  });
+
+  it("passes a refusal through", async () => {
+    coreMocks.invoke.mockRejectedValueOnce("That picture is not a PNG.");
+    await expect(setSongThumbnailFromPngDataUrlForMidi("m", "x")).rejects.toBe("That picture is not a PNG.");
   });
 });
 

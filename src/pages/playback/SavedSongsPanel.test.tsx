@@ -20,6 +20,7 @@ function panel(saves: SavedSong[], thumbnails: Record<string, string> = {}, fold
     onRefresh: vi.fn(),
     onOpenAll: vi.fn(),
     onChangeImage: vi.fn(),
+    onRemoveImage: vi.fn(),
     onLoad: vi.fn(),
     onLoadAndEdit: vi.fn(),
     onRename: vi.fn(),
@@ -157,7 +158,7 @@ describe("SavedSongsPanel", () => {
     const handlers = panel(SAVES);
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
     fireEvent.click(screen.getByText("three"));
-    const { rerender, onRefresh, onOpenAll, onChangeImage, onLoad, onLoadAndEdit, onRename, onDelete, onAddMidi, onRenameFolder, onReplaceMidi, onLoadMidi } = handlers;
+    const { rerender, onRefresh, onOpenAll, onChangeImage, onRemoveImage, onLoad, onLoadAndEdit, onRename, onDelete, onAddMidi, onRenameFolder, onReplaceMidi, onLoadMidi } = handlers;
     rerender(
       <SavedSongsPanel
         saves={[SAVES[0], SAVES[1]]}
@@ -170,6 +171,7 @@ describe("SavedSongsPanel", () => {
         onRefresh={onRefresh}
         onOpenAll={onOpenAll}
         onChangeImage={onChangeImage}
+        onRemoveImage={onRemoveImage}
         onLoad={onLoad}
         onLoadAndEdit={onLoadAndEdit}
         onRename={onRename}
@@ -188,7 +190,7 @@ describe("SavedSongsPanel", () => {
   });
 
   it("returns to the folders when the open folder's saves are gone", () => {
-    const { container, rerender, onRefresh, onOpenAll, onChangeImage, onLoad, onLoadAndEdit, onRename, onDelete, onAddMidi, onRenameFolder, onReplaceMidi, onLoadMidi } = panel(SAVES);
+    const { container, rerender, onRefresh, onOpenAll, onChangeImage, onRemoveImage, onLoad, onLoadAndEdit, onRename, onDelete, onAddMidi, onRenameFolder, onReplaceMidi, onLoadMidi } = panel(SAVES);
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
     rerender(
       <SavedSongsPanel
@@ -202,6 +204,7 @@ describe("SavedSongsPanel", () => {
         onRefresh={onRefresh}
         onOpenAll={onOpenAll}
         onChangeImage={onChangeImage}
+        onRemoveImage={onRemoveImage}
         onLoad={onLoad}
         onLoadAndEdit={onLoadAndEdit}
         onRename={onRename}
@@ -582,7 +585,7 @@ describe("SavedSongsPanel", () => {
   });
 
   it("returns to the folders when an open empty folder disappears from the list", () => {
-    const { container, rerender, onRefresh, onOpenAll, onChangeImage, onLoad, onLoadAndEdit, onRename, onDelete, onAddMidi, onRenameFolder, onReplaceMidi, onLoadMidi } = panel([], {}, [folder("f1", "New folder", null)]);
+    const { container, rerender, onRefresh, onOpenAll, onChangeImage, onRemoveImage, onLoad, onLoadAndEdit, onRename, onDelete, onAddMidi, onRenameFolder, onReplaceMidi, onLoadMidi } = panel([], {}, [folder("f1", "New folder", null)]);
     fireEvent.click(screen.getByRole("button", { name: "New folder, 0 saves" }));
     rerender(
       <SavedSongsPanel
@@ -592,6 +595,7 @@ describe("SavedSongsPanel", () => {
         onRefresh={onRefresh}
         onOpenAll={onOpenAll}
         onChangeImage={onChangeImage}
+        onRemoveImage={onRemoveImage}
         onLoad={onLoad}
         onLoadAndEdit={onLoadAndEdit}
         onRename={onRename}
@@ -664,6 +668,17 @@ describe("SavedSongsPanel", () => {
       const { inModal, onChangeImage } = openEdit(SAVES, {}, MOON, "Moonlight.mid, 2 saves");
       fireEvent.click(inModal.getByRole("button", { name: "Change picture" }));
       expect(onChangeImage).toHaveBeenCalledWith("s1");
+    });
+
+    it("Remove picture asks to remove that song's picture, and is missing when it has none", () => {
+      const { inModal, onRemoveImage } = openEdit(SAVES, { s1: "data:image/png;base64,AAA" }, MOON, "Moonlight.mid, 2 saves");
+      fireEvent.click(inModal.getByRole("button", { name: "Remove picture" }));
+      expect(onRemoveImage).toHaveBeenCalledWith("s1");
+    });
+
+    it("has no Remove picture button for a song without a picture", () => {
+      const { inModal } = openEdit(SAVES, {}, MOON, "Moonlight.mid, 2 saves");
+      expect(inModal.queryByRole("button", { name: "Remove picture" })).toBeNull();
     });
 
     it("Browse asks to replace that folder's MIDI", () => {
