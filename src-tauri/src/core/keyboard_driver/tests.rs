@@ -383,3 +383,33 @@ mod test_enigo_features {
         assert!(!enigo_line.contains("libei"), "{enigo_line}");
     }
 }
+
+#[cfg(not(target_os = "macos"))]
+mod test_on_input_thread {
+    use super::*;
+
+    #[test]
+    fn test_returns_the_closure_value() {
+        assert_eq!(on_input_thread(|| 7), 7);
+    }
+
+    #[test]
+    fn test_runs_on_the_calling_thread() {
+        let caller = std::thread::current().id();
+        assert_eq!(on_input_thread(|| std::thread::current().id()), caller);
+    }
+
+    #[test]
+    fn test_runs_the_closure_exactly_once() {
+        let mut calls = 0;
+        on_input_thread(|| calls += 1);
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn test_accepts_state_that_is_not_send() {
+        let shared = std::rc::Rc::new(std::cell::Cell::new(0));
+        on_input_thread(|| shared.set(shared.get() + 1));
+        assert_eq!(shared.get(), 1);
+    }
+}

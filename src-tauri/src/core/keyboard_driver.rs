@@ -179,6 +179,65 @@ fn check_macos_accessibility() -> bool {
     true
 }
 
+#[cfg(target_os = "macos")]
+fn run_on_main_sync<F: FnOnce() -> R + Send, R: Send>(f: F) -> R {
+    use std::ffi::c_void;
+
+    #[link(name = "System")]
+    extern "C" {
+        static _dispatch_main_q: c_void;
+        fn dispatch_sync_f(
+            queue: *const c_void,
+            context: *mut c_void,
+            work: extern "C" fn(*mut c_void),
+        );
+        fn pthread_main_np() -> i32;
+    }
+
+    struct Job<F, R> {
+        work: Option<F>,
+        output: Option<R>,
+    }
+
+    extern "C" fn trampoline<F: FnOnce() -> R, R>(context: *mut c_void) {
+        let job = unsafe { &mut *(context as *mut Job<F, R>) };
+        if let Some(work) = job.work.take() {
+            job.output = Some(work());
+        }
+    }
+
+    if unsafe { pthread_main_np() } != 0 {
+        return f();
+    }
+
+    let mut job = Job {
+        work: Some(f),
+        output: None,
+    };
+    unsafe {
+        dispatch_sync_f(
+            std::ptr::addr_of!(_dispatch_main_q),
+            &mut job as *mut Job<F, R> as *mut c_void,
+            trampoline::<F, R>,
+        );
+    }
+    match job.output {
+        Some(output) => output,
+        None => unreachable!("dispatch_sync_f returns only after the job has run"),
+    }
+}
+
+// Thanks to Lancy for helping troubleshoot the Mac issues behind this main-thread keystroke fix.
+#[cfg(target_os = "macos")]
+fn on_input_thread<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    run_on_main_sync(f)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn on_input_thread<R>(f: impl FnOnce() -> R) -> R {
+    f()
+}
+
 pub struct EnigoDriver {
     enigo: Enigo,
     platform: Platform,
@@ -200,15 +259,15 @@ impl EnigoDriver {
 impl KeyboardDriver for EnigoDriver {
     fn press(&mut self, key: Key) -> KeyActionResult {
         let resolved = resolve_enigo_key(key, self.platform);
-        self.enigo
-            .key(resolved, Direction::Press)
+        let enigo = &mut self.enigo;
+        on_input_thread(|| enigo.key(resolved, Direction::Press))
             .map_err(|e| KeyActionError(e.to_string()))
     }
 
     fn release(&mut self, key: Key) -> KeyActionResult {
         let resolved = resolve_enigo_key(key, self.platform);
-        self.enigo
-            .key(resolved, Direction::Release)
+        let enigo = &mut self.enigo;
+        on_input_thread(|| enigo.key(resolved, Direction::Release))
             .map_err(|e| KeyActionError(e.to_string()))
     }
 }
