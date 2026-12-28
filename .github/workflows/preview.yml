@@ -7,28 +7,62 @@ on:
         description: "Optional note shown in the run summary (what this preview is for)"
         required: false
         type: string
+      windows:
+        description: "Build Windows"
+        required: false
+        default: true
+        type: boolean
+      linux:
+        description: "Build Linux"
+        required: false
+        default: true
+        type: boolean
+      macos:
+        description: "Build macOS (universal)"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
 
 jobs:
+  plan:
+    name: choose platforms
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - name: Pick the platforms to build
+        id: pick
+        env:
+          WANT_WINDOWS: ${{ inputs.windows }}
+          WANT_LINUX: ${{ inputs.linux }}
+          WANT_MACOS: ${{ inputs.macos }}
+        run: |
+          matrix='[]'
+          if [ "$WANT_WINDOWS" = "true" ]; then
+            matrix=$(echo "$matrix" | jq -c '. + [{"name":"windows","platform":"windows-latest","args":"","timeout":60}]')
+          fi
+          if [ "$WANT_LINUX" = "true" ]; then
+            matrix=$(echo "$matrix" | jq -c '. + [{"name":"linux","platform":"ubuntu-latest","args":"","timeout":60}]')
+          fi
+          if [ "$WANT_MACOS" = "true" ]; then
+            matrix=$(echo "$matrix" | jq -c '. + [{"name":"macos-universal","platform":"macos-14","args":"--target universal-apple-darwin","timeout":45}]')
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
   build:
     name: build (${{ matrix.name }})
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: windows
-            platform: windows-latest
-            args: ''
-          - name: linux
-            platform: ubuntu-latest
-            args: ''
-          - name: macos-universal
-            platform: macos-latest
-            args: '--target universal-apple-darwin'
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
 
     runs-on: ${{ matrix.platform }}
+    timeout-minutes: ${{ matrix.timeout }}
     steps:
       - uses: actions/checkout@v4
 
@@ -57,7 +91,7 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.name == 'macos-universal' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
