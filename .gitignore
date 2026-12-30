@@ -24,3 +24,7 @@
 *.local
 *.sw?
 .DS_Store
+
+!/site/
+/site/node_modules/
+/site/dist/
