@@ -8,6 +8,7 @@ const tauriMocks = vi.hoisted(() => ({
   checkSaveName: vi.fn<(name: string) => Promise<string>>(),
 }));
 vi.mock("../lib/tauri", () => tauriMocks);
+vi.mock("./SongSettingsButton", () => ({ SongSettingsButton: () => null }));
 
 const engine = vi.hoisted(() => ({
   fileName: "song.mid",

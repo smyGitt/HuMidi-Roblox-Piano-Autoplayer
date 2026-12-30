@@ -52,6 +52,13 @@ export function moveItem(files: string[], from: number, to: number): string[] {
   return next;
 }
 
+/** `files` with `file` sitting before what is now at `index`, listed once. */
+export function insertAt(files: string[], file: string, index: number): string[] {
+  const before = files.slice(0, index).filter((f) => f !== file);
+  const after = files.slice(index).filter((f) => f !== file);
+  return [...before, file, ...after];
+}
+
 /** A folder's current files, keeping the user's order; new files go last. */
 export function mergeFolderFiles(saved: string[], listed: string[]): string[] {
   const present = new Set(listed);

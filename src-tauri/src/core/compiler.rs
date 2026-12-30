@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rand::Rng;
 
@@ -8,6 +8,62 @@ use crate::core::midi::KeyMapper;
 use crate::core::models::{KeyEvent, MusicalSection, Note};
 use crate::core::pedal::model::PedalModel;
 use crate::core::pedal::{self, AiThresholds};
+
+/// Strikes of one pitch closer than this are a single key press.
+const SAME_STRIKE: f64 = 0.03;
+/// Notes this close in time are heard together.
+const NEIGHBOUR: f64 = 0.05;
+
+/// The hands are humanized apart, so the same pitch can end up struck twice at
+/// once, or released by one hand under the other. `notes` is sorted by start.
+fn separate_same_pitch(notes: &mut Vec<Note>) {
+    let mut last: HashMap<i32, usize> = HashMap::new();
+    let mut kept: Vec<Note> = Vec::with_capacity(notes.len());
+    for note in notes.drain(..) {
+        if let Some(&i) = last.get(&note.pitch) {
+            let earlier = &mut kept[i];
+            if note.start_time - earlier.start_time < SAME_STRIKE {
+                earlier.duration = earlier.end_time().max(note.end_time()) - earlier.start_time;
+                earlier.velocity = earlier.velocity.max(note.velocity);
+                continue;
+            }
+            if note.start_time < earlier.end_time() {
+                earlier.duration = note.start_time - earlier.start_time - 0.005;
+            }
+        }
+        last.insert(note.pitch, kept.len());
+        kept.push(note);
+    }
+    *notes = kept;
+}
+
+/// The computer key a note is typed on; a black key shares it with a white one.
+fn physical_key(mapper: &KeyMapper, pitch: i32) -> Option<char> {
+    let key = mapper.get_key_data(pitch)?.key.to_string().chars().next()?;
+    let base = KeyMapper::SYMBOL_MAP.iter().find(|&&(symbol, _)| symbol == key);
+    Some(base.map_or(key, |&(_, base)| base).to_ascii_lowercase())
+}
+
+/// A slip must not land on a note that is sounding, take its key, or cross over
+/// into where the other hand is playing.
+fn slip_is_clear(mapper: &KeyMapper, notes: &[Note], played: &[Note], at: usize, pitch: i32) -> bool {
+    let note = &notes[at];
+    let together = |o: &Note| {
+        o.start_time < note.end_time() + NEIGHBOUR && o.end_time() > note.start_time - NEIGHBOUR
+    };
+    let free = |o: &Note| o.pitch != pitch && physical_key(mapper, o.pitch) != physical_key(mapper, pitch);
+    let written = notes.iter().enumerate().filter(|&(i, o)| i != at && together(o));
+    for (_, other) in written {
+        if !free(other) {
+            return false;
+        }
+        if other.hand != note.hand && (pitch - other.pitch).signum() != (note.pitch - other.pitch).signum() {
+            return false;
+        }
+    }
+    // Earlier slips are not in `notes`.
+    played.iter().filter(|o| together(o)).all(free)
+}
 
 pub fn compile_note_events(
     config: &PlaybackConfig,
@@ -48,6 +104,18 @@ pub fn compile_note_events_with_played(
     all_notes.sort_by(|a, b| a.start_time.partial_cmp(&b.start_time).unwrap());
 
     humanizer.apply_tempo_rubato(&mut all_notes, sections);
+    all_notes.sort_by(|a, b| a.start_time.total_cmp(&b.start_time));
+
+    // With nothing humanized the file is played exactly as written.
+    if config.vary_timing
+        || config.vary_articulation
+        || config.enable_drift_correction
+        || config.enable_chord_roll
+        || config.enable_tempo_sway
+        || config.enable_mistakes
+    {
+        separate_same_pitch(&mut all_notes);
+    }
 
     let mapper = KeyMapper::new(config.use_88_key_layout);
     let use_mistakes = config.enable_mistakes;
@@ -56,10 +124,14 @@ pub fn compile_note_events_with_played(
     let mut events: Vec<KeyEvent> = Vec::new();
     let mut played: Vec<Note> = Vec::new();
 
-    for note in &all_notes {
+    for (index, note) in all_notes.iter().enumerate() {
         let mut scheduled = false;
         if use_mistakes && rng.random::<f64>() < mistake_chance {
-            if let Some(mistake_pitch) = get_mistake_pitch(&mut rng, note.pitch) {
+            let slip = (0..8).find_map(|_| {
+                get_mistake_pitch(&mut rng, note.pitch)
+                    .filter(|&p| slip_is_clear(&mapper, &all_notes, &played, index, p))
+            });
+            if let Some(mistake_pitch) = slip {
                 if let Some(key_data) = mapper.get_key_data(mistake_pitch) {
                     let mk_char = key_data.key.to_string();
                     let mut press = KeyEvent::new(note.start_time, 2, "press", &mk_char);

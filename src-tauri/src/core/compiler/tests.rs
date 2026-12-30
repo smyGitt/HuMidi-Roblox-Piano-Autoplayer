@@ -520,3 +520,38 @@ mod test_get_mistake_pitch {
         assert!(seen.len() > 1, "expected more than one distinct mistake pitch over 500 draws");
     }
 }
+
+mod test_no_overlaps {
+    use super::*;
+
+    fn note(id: i32, pitch: i32, start: f64, duration: f64, hand: &str) -> Note {
+        let mut n = Note::new(id, pitch, 80, start, duration);
+        n.hand = hand.to_string();
+        n
+    }
+
+    #[test]
+    fn a_slip_avoids_sounding_notes_and_the_other_hand() {
+        let mapper = KeyMapper::new(false);
+        // Right hand plays F5 over a left hand holding E5.
+        let notes = [note(0, 76, 0.0, 1.0, "left"), note(1, 77, 0.0, 1.0, "right")];
+        assert!(!slip_is_clear(&mapper, &notes, &[], 1, 76)); // the very same note
+        assert!(!slip_is_clear(&mapper, &notes, &[], 1, 74)); // below the left hand
+        assert!(slip_is_clear(&mapper, &notes, &[], 1, 79));
+        // Once the left hand has let go there is room again.
+        let apart = [note(0, 76, 0.0, 0.2, "left"), note(1, 77, 1.0, 1.0, "right")];
+        assert!(slip_is_clear(&mapper, &apart, &[], 1, 74));
+    }
+
+    #[test]
+    fn the_same_pitch_from_both_hands_is_struck_once_and_never_cut_short() {
+        let mut notes = vec![
+            note(0, 60, 0.0, 1.0, "left"),
+            note(1, 60, 0.01, 2.0, "right"),
+            note(2, 60, 1.5, 1.0, "left"),
+        ];
+        separate_same_pitch(&mut notes);
+        assert_eq!(notes.len(), 2);
+        assert!(notes[0].end_time() < notes[1].start_time);
+    }
+}

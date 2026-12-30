@@ -151,7 +151,7 @@ function statsFromIntervals(intervals: [number, number][], totalDuration: number
 }
 
 export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
-  const { config, updateConfig } = usePlaybackConfig();
+  const { config, updateConfig, configFor, setSongPath } = usePlaybackConfig();
   const { appendLog, updateSnapshot, clearSnapshot } = useLog();
 
   const [fileName, setFileName] = useState("");
@@ -190,6 +190,9 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
   const [liveKeys] = useState(() => new LiveKeys());
   const [saveDirConfigured, setSaveDirConfigured] = useState(false);
   const running = isPlaying && !isPaused;
+
+  // Clearing, resuming a save and sheet playback all leave no file behind.
+  useEffect(() => setSongPath(midiFilePath), [midiFilePath, setSongPath]);
 
   const configRef = useRef(config);
   configRef.current = config;
@@ -365,6 +368,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     clock.setRate(1);
     setMidiFilePath(path);
     midiFilePathRef.current = path;
+    setSongPath(path);
     setFileName(name);
     setHasCompiledNotes(false);
     setHasCompiledPedal(false);
@@ -388,7 +392,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     clearSnapshot();
     updateSnapshot({ file: name, source: "MIDI file" });
     return version;
-  }, [appendLog]);
+  }, [appendLog, setSongPath]);
 
   const loadFile = useCallback(async (path: string, name: string) => {
     if (isPlayingRef.current) await stopRef.current();
@@ -423,7 +427,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     if (isPlayingRef.current) await stopRef.current();
     const name = fileNameFromPath(path);
     const version = beginSong(path, name);
-    const configUsed = { ...configRef.current, ...NO_AI_CURVES };
+    const configUsed = { ...configFor(path), ...NO_AI_CURVES };
     try {
       const song = await loadPreparedSong(configUsed, path);
       if (version !== songVersionRef.current) return;

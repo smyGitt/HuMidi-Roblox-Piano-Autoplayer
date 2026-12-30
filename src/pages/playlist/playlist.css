@@ -145,3 +145,36 @@
   color: var(--text_muted);
   font-variant-numeric: tabular-nums;
 }
+
+.playlist__list--drop.btn {
+  outline: 1px dashed var(--accent);
+}
+
+/* The song being dragged, carried beside the cursor. */
+.playlist__ghost {
+  position: fixed;
+  z-index: 1000;
+  /* The drop target is found by what is under the pointer, which must not be this. */
+  pointer-events: none;
+  transform: translate(12px, 8px);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 280px;
+  padding: var(--space-1) var(--space-2);
+  background: var(--bg_surface);
+  border: var(--border-width) solid var(--accent);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-modal);
+}
+
+.playlist__ghost svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.playlist__ghost span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

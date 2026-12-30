@@ -49,7 +49,7 @@ const PlaylistContext = createContext<PlaylistContextValue | null>(null);
 
 export function PlaylistProvider({ children }: { children: ReactNode }) {
   const engine = usePlaybackEngine();
-  const { config } = usePlaybackConfig();
+  const { config, configFor, songSettings } = usePlaybackConfig();
   const { appendLog } = useLog();
   const [saved, setSaved] = usePersistedState<Playlist[]>("playlists", [], { parse: parsePlaylists });
   const [queued, setQueued] = useState<Playlist | null>(null);
@@ -152,9 +152,7 @@ export function PlaylistProvider({ children }: { children: ReactNode }) {
   const wanted = playing ? (queue && upcoming !== null ? [queue.files[queue.order[upcoming]]] : []) : listed;
   const wantedKey = wanted.join("\n");
   // Any change to the settings may change the compiled songs; unchanged ones are cache hits.
-  const configKey = JSON.stringify({ ...config, ...NO_AI_CURVES });
-  const configRef = useRef(config);
-  configRef.current = config;
+  const configKey = JSON.stringify([{ ...config, ...NO_AI_CURVES }, songSettings]);
 
   useEffect(() => {
     if (!isTauri() || !wantedKey) return;
@@ -164,7 +162,7 @@ export function PlaylistProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         setStatus((s) => (s[file] === "ready" ? s : { ...s, [file]: "preparing" }));
         try {
-          await prepareSong({ ...configRef.current, ...NO_AI_CURVES }, file);
+          await prepareSong({ ...configFor(file), ...NO_AI_CURVES }, file);
           setStatus((s) => ({ ...s, [file]: "ready" }));
         } catch (e) {
           setStatus((s) => ({ ...s, [file]: "failed" }));
@@ -176,7 +174,7 @@ export function PlaylistProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [wantedKey, configKey, appendLog]);
+  }, [wantedKey, configKey, configFor, appendLog]);
 
   const value: PlaylistContextValue = {
     playlists,

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   DotsSixVerticalIcon,
@@ -11,22 +12,39 @@ import {
   ShuffleIcon,
   TrashIcon,
   MinusCircleIcon,
+  MusicNoteIcon,
 } from "@phosphor-icons/react";
 import { Button } from "../../components/Button";
+import { SongSettingsButton } from "../../components/SongSettingsButton";
 import { addToFolder, isTauri, listMidiFiles, midiDurations } from "../../lib/tauri";
 import { formatTime } from "../../components/TransportBar";
-import { mergeFolderFiles, moveItem, songName, type Playlist } from "../../lib/playlist";
+import { insertAt, mergeFolderFiles, moveItem, songName, type Playlist } from "../../lib/playlist";
 import { useLog } from "../../state/LogContext";
+import { usePlaybackConfig } from "../../state/PlaybackConfigContext";
 import { usePlaylist } from "../../state/PlaylistContext";
 import { setDropTarget, type DropHandler } from "../../lib/dropTarget";
 import "./playlist.css";
 
 const STATUS_TEXT = { preparing: "Preparing…", ready: "Ready", failed: "Failed" };
+export const OPEN_PLAYLIST_DELAY_MS = 400;
+
+interface Drag {
+  source: string;
+  from: number;
+  /** Position in the playlist on screen. */
+  to: number;
+  /** The playlist name under the pointer, if any. */
+  over: string | null;
+  name: string;
+  /** Where the pointer is; unset until it has moved, so a plain click shows nothing. */
+  pointer?: { x: number; y: number };
+}
 
 export function PlaylistTab() {
   const { playlists, setPlaylists, selectedId, select, shuffle, toggleShuffle, loop, cycleLoop, autoNext, toggleAutoNext, currentFile, status, play, reorder } =
     usePlaylist();
   const { appendLog } = useLog();
+  const { songSettings, saveSongSettings, configFor } = usePlaybackConfig();
   const selected = playlists.find((p) => p.id === selectedId) ?? playlists[0];
   // Seconds per file; null when a file could not be read.
   const [durations, setDurations] = useState<Record<string, number | null>>({});
@@ -49,7 +67,12 @@ export function PlaylistTab() {
   const shown = (selected?.files ?? [])
     .map((file, index) => ({ file, index }))
     .filter(({ file }) => songName(file).toLowerCase().includes(needle));
-  const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  // A drag outlives renders (it can switch playlists), so it reads these.
+  const latest = useRef({ playlists, selected });
+  latest.current = { playlists, selected };
+  const stopDrag = useRef<() => void>(() => {});
+  useEffect(() => () => stopDrag.current(), []);
 
   function move(from: number, to: number) {
     const files = moveItem(selected.files, from, to);
@@ -61,25 +84,98 @@ export function PlaylistTab() {
   function startDrag(event: PointerEvent, from: number) {
     if (event.button !== 0) return;
     event.preventDefault();
+    const source = selected.id;
+    const file = selected.files[from];
     let to = from;
-    setDrag({ from, to });
+    let hovered: string | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const name = songName(file);
+    setDrag({ source, from, to, over: null, name });
+
+    const under = (e: globalThis.PointerEvent) => {
+      const node = document.elementFromPoint(e.clientX, e.clientY);
+      return {
+        row: node?.closest<HTMLElement>("[data-song-index]"),
+        list: node?.closest<HTMLElement>("[data-playlist-id]")?.dataset.playlistId,
+        detail: node?.closest(".playlist__detail"),
+      };
+    };
     const onMove = (e: globalThis.PointerEvent) => {
-      const row = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-song-index]");
-      if (!row) return;
-      row.scrollIntoView?.({ block: "nearest" });
-      to = Number(row.dataset.songIndex);
-      setDrag({ from, to });
+      const { row, list, detail } = under(e);
+      const shownList = latest.current.selected;
+      // Resting on another playlist opens it, so the song can be placed there.
+      if (list !== hovered) {
+        hovered = list;
+        clearTimeout(timer);
+        if (list && list !== shownList.id) {
+          timer = setTimeout(() => {
+            to = latest.current.playlists.find((p) => p.id === list)?.files.length ?? 0;
+            select(list);
+          }, OPEN_PLAYLIST_DELAY_MS);
+        }
+      }
+      if (row) {
+        row.scrollIntoView?.({ block: "nearest" });
+        to = Number(row.dataset.songIndex);
+      } else if (detail && shownList.id !== source) {
+        to = shownList.files.length;
+      }
+      setDrag({ source, from, to, over: list ?? null, name, pointer: { x: e.clientX, y: e.clientY } });
     };
     const finish = (e: globalThis.PointerEvent) => {
+      stopDrag.current();
+      setDrag(null);
+      if (e.type !== "pointerup") return;
+      const { list, detail } = under(e);
+      const { playlists: all, selected: shownList } = latest.current;
+      // Let go on a playlist's name: at its end. Otherwise into the one on screen.
+      const target = all.find((p) => p.id === (list ?? shownList.id));
+      if (!target) return;
+      if (target.id === source) {
+        if (shownList.id === source && !list) move(from, to);
+      } else if (list) {
+        void transfer(file, source, target, target.files.length);
+      } else if (detail) {
+        void transfer(file, source, target, to);
+      }
+    };
+    stopDrag.current = () => {
+      clearTimeout(timer);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("pointercancel", finish);
-      setDrag(null);
-      if (e.type === "pointerup") move(from, to);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", finish);
     window.addEventListener("pointercancel", finish);
+  }
+
+  /** Moves a song to another playlist. Files in a folder are never deleted, so from there it is a copy. */
+  async function transfer(file: string, sourceId: string, target: Playlist, index: number) {
+    const source = latest.current.playlists.find((p) => p.id === sourceId);
+    if (!source) return;
+    let placed = file;
+    try {
+      if (target.folder) {
+        if ((await addToFolder([file], target.folder)) > 0) {
+          appendLog(`"${songName(file)}" is already in ${target.name}`);
+          return;
+        }
+        const listed = await listMidiFiles(target.folder);
+        const merged = mergeFolderFiles(target.files, listed);
+        placed = merged.find((f) => !target.files.includes(f) && songName(f) === songName(file)) ?? file;
+        reorder(target.id, insertAt(merged, placed, index));
+        // The copy is a new file; give it the settings of the one it came from.
+        if (songSettings[file]) saveSongSettings(placed, configFor(file));
+      } else {
+        update(target.id, { files: insertAt(target.files, file, index) });
+      }
+    } catch (e) {
+      appendLog(String(e));
+      return;
+    }
+    if (source.folder) appendLog(`Copied "${songName(file)}"; it stays in the ${source.name} folder`);
+    else update(source.id, { files: source.files.filter((f) => f !== file) });
   }
 
   function onHandleKey(event: KeyboardEvent, index: number) {
@@ -90,7 +186,12 @@ export function PlaylistTab() {
   }
 
   function dragClass(index: number) {
-    if (!drag) return "";
+    if (!drag || drag.over) return "";
+    // In another playlist the song is not in the list yet: mark the gap it will take.
+    if (drag.source !== selected.id) {
+      if (index === drag.to) return " playlist__song--drop-above";
+      return drag.to === selected.files.length && index === drag.to - 1 ? " playlist__song--drop-below" : "";
+    }
     if (index === drag.from) return " playlist__song--dragged";
     if (index !== drag.to) return "";
     return drag.to < drag.from ? " playlist__song--drop-above" : " playlist__song--drop-below";
@@ -169,9 +270,25 @@ export function PlaylistTab() {
 
   return (
     <div className="playlist">
+      {drag?.pointer &&
+        createPortal(
+          <div className="playlist__ghost" style={{ left: drag.pointer.x, top: drag.pointer.y }} aria-hidden>
+            <MusicNoteIcon weight="fill" />
+            <span>{drag.name}</span>
+          </div>,
+          document.body,
+        )}
       <div className="playlist__lists">
         {playlists.map((p) => (
-          <Button key={p.id} variant="item" active={p.id === selected?.id} onClick={() => select(p.id)}>
+          <Button
+            key={p.id}
+            variant="item"
+            data-playlist-id={p.id}
+            title={p.name}
+            className={drag && drag.over === p.id && drag.source !== p.id ? "playlist__list--drop" : undefined}
+            active={p.id === selected?.id}
+            onClick={() => select(p.id)}
+          >
             {p.name}
           </Button>
         ))}
@@ -262,10 +379,11 @@ export function PlaylistTab() {
                 >
                   <DotsSixVerticalIcon weight="fill" />
                 </button>
-                <button type="button" className="playlist__title" onClick={() => play(selected.files, index)}>
+                <button type="button" className="playlist__title" title={songName(file)} onClick={() => play(selected.files, index)}>
                   <span className="playlist__number">{index + 1}</span>
                   <span className="playlist__song-name">{songName(file)}</span>
                 </button>
+                <SongSettingsButton path={file} />
                 <span className="playlist__duration">
                   {durations[file] != null ? formatTime(durations[file]) : ""}
                 </span>

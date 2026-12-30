@@ -9,6 +9,8 @@ import { SaveDialog } from "../dialogs/SaveDialog";
 import { SavingDialog } from "../dialogs/SavingDialog";
 import { pickMidiFile } from "../lib/pickMidiFile";
 import { Label } from "./Label";
+import { ToolDrawer } from "./ToolDrawer";
+import { SongSettingsButton } from "./SongSettingsButton";
 
 export function FileHeader() {
   const engine = usePlaybackEngine();
@@ -62,28 +64,36 @@ export function FileHeader() {
         <Label className="file-header__name" slide>{engine.fileName || "No file loaded"}</Label>
         {meta && <Label className="file-header__meta">{meta}</Label>}
       </div>
-      {/* The visualizer puts its sheet and velocity toggles here. */}
-      <span id="page-toolbar" className="file-header__tools" />
-      <Button
-        variant="icon"
-        subtle
-        size="sm"
-        onClick={openSaveDialog}
-        disabled={!engine.hasCompiledNotes}
-        aria-label="Save playback"
-        title="Save playback"
+      <ToolDrawer
+        hidden={
+          <>
+            {/* The visualizer puts its sheet and velocity toggles here. */}
+            <span id="page-toolbar" className="file-header__tools" />
+            <Button
+              variant="icon"
+              subtle
+              size="sm"
+              onClick={openSaveDialog}
+              disabled={!engine.hasCompiledNotes}
+              aria-label="Save playback"
+              title="Save playback"
+            >
+              <FloppyDiskIcon weight="fill" />
+            </Button>
+            <SongSettingsButton path={engine.midiFilePath} />
+          </>
+        }
       >
-        <FloppyDiskIcon weight="fill" />
-      </Button>
-      <Button variant="icon" subtle size="sm" onClick={handleReplace} aria-label="Replace">
-        <FolderOpenIcon weight="fill" />
-      </Button>
-      <Button variant="icon" subtle size="sm" onClick={() => {
-        playlist.clearQueued();
-        void engine.clearSong();
-      }} aria-label="Clear">
-        <XSquareIcon weight="fill" />
-      </Button>
+        <Button variant="icon" subtle size="sm" onClick={handleReplace} aria-label="Replace">
+          <FolderOpenIcon weight="fill" />
+        </Button>
+        <Button variant="icon" subtle size="sm" onClick={() => {
+          playlist.clearQueued();
+          void engine.clearSong();
+        }} aria-label="Clear">
+          <XSquareIcon weight="fill" />
+        </Button>
+      </ToolDrawer>
       {saveDialogOpen && (
         <SaveDialog
           initialName={saveDialogName}
