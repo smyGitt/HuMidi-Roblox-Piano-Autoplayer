@@ -1,3 +1,4 @@
+pub mod accessibility;
 pub mod atomic_write;
 pub mod compiler;
 pub mod config;

@@ -37,6 +37,13 @@ fn the_linux_config_turns_the_window_transparency_off() {
 }
 
 #[test]
+fn the_main_window_cannot_be_made_smaller_than_the_measured_window() {
+    let main = windows(include_str!("../tauri.conf.json"));
+    assert_eq!(main[0]["minWidth"], 796);
+    assert_eq!(main[0]["minHeight"], 567);
+}
+
+#[test]
 fn every_other_platform_keeps_the_window_transparent() {
     let main = windows(include_str!("../tauri.conf.json"));
     assert_eq!(main.len(), 1);
@@ -47,7 +54,7 @@ fn every_other_platform_keeps_the_window_transparent() {
 fn the_linux_window_has_the_same_title_and_size_as_the_main_one() {
     let main = windows(include_str!("../tauri.conf.json"));
     let linux = windows(include_str!("../tauri.linux.conf.json"));
-    for key in ["title", "width", "height"] {
+    for key in ["title", "width", "height", "minWidth", "minHeight"] {
         assert_eq!(linux[0][key], main[0][key], "{key}");
     }
 }

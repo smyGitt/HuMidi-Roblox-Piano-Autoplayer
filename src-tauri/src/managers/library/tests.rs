@@ -668,7 +668,12 @@ mod test_song_folders {
         assert!(is_guid(&id));
         assert_eq!(
             lib.list_songs().unwrap(),
-            vec![SongEntry { song_id: id.clone(), name: "New folder".to_string(), midi_path: None }]
+            vec![SongEntry {
+                song_id: id.clone(),
+                name: "New folder".to_string(),
+                midi_path: None,
+                source: SOURCE_MIDI.to_string()
+            }]
         );
         assert_eq!(lib.song_midi_path(&id).unwrap(), None);
     }
@@ -692,7 +697,17 @@ mod test_song_folders {
         let id = lib.create_empty_song("New folder").unwrap();
         lib.set_song_midi(&id, &midi).unwrap();
         assert_eq!(lib.song_midi_path(&id).unwrap(), Some(midi));
-        assert_eq!(lib.song(&id).unwrap().unwrap().name, "Etude.mid");
+        assert_eq!(lib.song(&id).unwrap().unwrap().name, "Etude");
+    }
+
+    #[test]
+    fn test_the_song_name_drops_only_a_trailing_midi_extension() {
+        assert_eq!(song_name_from_midi_file_name("Song.mid"), "Song");
+        assert_eq!(song_name_from_midi_file_name("Song.MID"), "Song");
+        assert_eq!(song_name_from_midi_file_name("v1.2 remix.midi"), "v1.2 remix");
+        assert_eq!(song_name_from_midi_file_name("  Spaced .mid"), "Spaced");
+        assert_eq!(song_name_from_midi_file_name(".mid"), ".mid");
+        assert_eq!(song_name_from_midi_file_name("Song.mid.bak"), "Song.mid.bak");
     }
 
     #[test]
@@ -705,7 +720,7 @@ mod test_song_folders {
         lib.set_song_midi(&ids.song_id, &second).unwrap();
         assert_eq!(lib.song_midi_path(&ids.song_id).unwrap(), Some(second));
         assert_eq!(lib.saves_for_song(&ids.song_id).unwrap().len(), 1);
-        assert_eq!(lib.song(&ids.song_id).unwrap().unwrap().name, "Two.mid");
+        assert_eq!(lib.song(&ids.song_id).unwrap().unwrap().name, "Two");
     }
 
     #[test]
@@ -713,12 +728,12 @@ mod test_song_folders {
         let dir = tempfile::tempdir().unwrap();
         let midi = write_midi(dir.path(), "Same.mid", b"x");
         let lib = library();
-        let a = lib.create_empty_song("Same.mid").unwrap();
+        let a = lib.create_empty_song("Same").unwrap();
         let b = lib.create_empty_song("Other").unwrap();
         lib.set_song_midi(&b, &midi).unwrap();
         assert_eq!(lib.song_midi_path(&b).unwrap(), Some(midi));
         assert_eq!(lib.song(&b).unwrap().unwrap().name, "Other");
-        assert_eq!(lib.song(&a).unwrap().unwrap().name, "Same.mid");
+        assert_eq!(lib.song(&a).unwrap().unwrap().name, "Same");
     }
 
     #[test]
@@ -1048,6 +1063,163 @@ mod test_song_folders {
     }
 }
 
+mod test_text_sheet_songs {
+    use super::*;
+
+    const SHEET: &str = "[tu] w e";
+    const SHEET_BPM: f64 = 96.5;
+
+    fn old_database(path: &Path) {
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE songs (song_id TEXT PRIMARY KEY, content_hash TEXT UNIQUE, name TEXT NOT NULL, thumbnail_path TEXT, midi_path TEXT);
+             CREATE TABLE saves (save_id TEXT PRIMARY KEY, song_id TEXT NOT NULL REFERENCES songs(song_id) ON DELETE CASCADE, path TEXT NOT NULL UNIQUE, thumbnail_path TEXT);
+             INSERT INTO songs (song_id, name, midi_path) VALUES ('old', 'Old.mid', 'C:\\x\\Old.mid');",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn test_an_empty_folder_and_a_folder_with_a_midi_have_the_midi_source() {
+        let lib = library();
+        let id = lib.create_empty_song("New folder").unwrap();
+        assert_eq!(lib.song_source(&id).unwrap(), Some(SOURCE_MIDI.to_string()));
+        lib.set_song_midi(&id, "C:\\x\\a.mid").unwrap();
+        assert_eq!(lib.song_source(&id).unwrap(), Some(SOURCE_MIDI.to_string()));
+    }
+
+    #[test]
+    fn test_a_database_from_before_the_source_column_is_upgraded_with_every_song_as_midi() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        old_database(&path);
+        let lib = Library::open(&path).unwrap();
+        assert_eq!(lib.song_source("old").unwrap(), Some(SOURCE_MIDI.to_string()));
+        assert_eq!(lib.song_sheet("old").unwrap(), None);
+        assert_eq!(lib.song_midi_path("old").unwrap(), Some("C:\\x\\Old.mid".to_string()));
+        let sheet_id = lib.create_text_sheet_song("Sheet", SHEET, SHEET_BPM).unwrap();
+        drop(lib);
+        let reopened = Library::open(&path).unwrap();
+        assert_eq!(reopened.song_source(&sheet_id).unwrap(), Some(SOURCE_TEXT_SHEET.to_string()));
+        assert_eq!(reopened.list_songs().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn test_a_text_sheet_song_round_trips_its_text_and_bpm() {
+        let lib = library();
+        let id = lib.create_text_sheet_song("Sheet", SHEET, SHEET_BPM).unwrap();
+        assert!(is_guid(&id));
+        assert_eq!(lib.song_source(&id).unwrap(), Some(SOURCE_TEXT_SHEET.to_string()));
+        assert_eq!(
+            lib.song_sheet(&id).unwrap(),
+            Some(SongSheet { text: SHEET.to_string(), bpm: SHEET_BPM })
+        );
+        assert_eq!(lib.song_midi_path(&id).unwrap(), None);
+    }
+
+    #[test]
+    fn test_text_and_multiline_text_are_stored_exactly() {
+        let lib = library();
+        let text = "line one\r\n  line two \u{266a}\n";
+        let id = lib.create_text_sheet_song("Sheet", text, SHEET_BPM).unwrap();
+        assert_eq!(lib.song_sheet(&id).unwrap().unwrap().text, text);
+    }
+
+    #[test]
+    fn test_a_text_sheet_song_is_listed_with_its_source() {
+        let lib = library();
+        let midi = lib.create_empty_song("Folder").unwrap();
+        let sheet = lib.create_text_sheet_song("Sheet", SHEET, SHEET_BPM).unwrap();
+        let listed = lib.list_songs().unwrap();
+        let source_of = |id: &str| listed.iter().find(|s| s.song_id == id).unwrap().source.clone();
+        assert_eq!(source_of(&midi), SOURCE_MIDI);
+        assert_eq!(source_of(&sheet), SOURCE_TEXT_SHEET);
+    }
+
+    #[test]
+    fn test_text_sheet_songs_get_unique_names() {
+        let lib = library();
+        let a = lib.create_text_sheet_song("Sheet", SHEET, SHEET_BPM).unwrap();
+        let b = lib.create_text_sheet_song("Sheet", SHEET, SHEET_BPM).unwrap();
+        assert_eq!(lib.song(&a).unwrap().unwrap().name, "Sheet");
+        assert_eq!(lib.song(&b).unwrap().unwrap().name, "Sheet 2");
+    }
+
+    #[test]
+    fn test_an_unknown_song_has_no_source_and_no_sheet() {
+        let lib = library();
+        assert_eq!(lib.song_source("nope").unwrap(), None);
+        assert_eq!(lib.song_sheet("nope").unwrap(), None);
+    }
+
+    #[test]
+    fn test_a_midi_song_has_no_sheet() {
+        let lib = library();
+        let id = lib.create_empty_song("Folder").unwrap();
+        assert_eq!(lib.song_sheet(&id).unwrap(), None);
+    }
+
+    #[test]
+    fn test_a_text_sheet_song_can_be_renamed_and_deleted_like_a_folder() {
+        let lib = library();
+        let id = lib.create_text_sheet_song("Sheet", SHEET, SHEET_BPM).unwrap();
+        lib.rename_song(&id, "Renamed").unwrap();
+        assert_eq!(lib.song(&id).unwrap().unwrap().name, "Renamed");
+        assert_eq!(lib.song_sheet(&id).unwrap().unwrap().text, SHEET);
+        lib.delete_song(&id).unwrap();
+        assert_eq!(lib.song_source(&id).unwrap(), None);
+    }
+
+    fn sheet_save_data(song_id: &str, save_id: &str) -> Value {
+        let mut data = save_data("", "Sheet", Some(save_id));
+        data["metadata"]["text_sheet_song_id"] = json!(song_id);
+        data
+    }
+
+    #[test]
+    fn test_a_save_naming_a_text_sheet_song_lands_in_that_song() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = library();
+        let id = lib.create_text_sheet_song("Sheet", SHEET, SHEET_BPM).unwrap();
+        let ids = lib
+            .index_save(&dir.path().join("s.json"), &sheet_save_data(&id, &new_guid()))
+            .unwrap();
+        assert_eq!(ids.song_id, id);
+        assert_eq!(lib.saves_for_song(&id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_a_save_naming_an_unknown_song_falls_back_to_the_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = library();
+        let ids = lib
+            .index_save(&dir.path().join("s.json"), &sheet_save_data("no-such-song", &new_guid()))
+            .unwrap();
+        assert_eq!(lib.song(&ids.song_id).unwrap().unwrap().name, "Sheet");
+    }
+
+    #[test]
+    fn test_a_save_naming_a_midi_song_does_not_land_in_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = library();
+        let midi = lib.create_empty_song("Folder").unwrap();
+        let ids = lib
+            .index_save(&dir.path().join("s.json"), &sheet_save_data(&midi, &new_guid()))
+            .unwrap();
+        assert_ne!(ids.song_id, midi);
+    }
+
+    #[test]
+    fn test_a_text_sheet_song_with_a_save_survives_listing_and_cannot_be_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = library();
+        let id = lib.create_text_sheet_song("Sheet", SHEET, SHEET_BPM).unwrap();
+        lib.index_save(&dir.path().join("s.json"), &sheet_save_data(&id, &new_guid())).unwrap();
+        assert_eq!(lib.delete_song(&id).unwrap_err(), FOLDER_HAS_SAVES_MESSAGE);
+        assert!(lib.list_songs().unwrap().iter().any(|s| s.song_id == id));
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod test_linux_filesystems {
     use super::*;
@@ -1149,5 +1321,58 @@ mod test_linux_filesystems {
         };
         let reopened = Library::open(&path).unwrap();
         assert_eq!(reopened.song_for_hash("h", "x").unwrap(), song);
+    }
+}
+
+mod test_song_for_midi_location {
+    use super::*;
+
+    #[test]
+    fn test_a_midi_that_is_a_folders_midi_resolves_to_that_folder_without_making_a_hashed_song() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let lib = library();
+        let folder = lib.create_empty_song("New folder").unwrap();
+        lib.set_song_midi(&folder, &midi).unwrap();
+        assert_eq!(lib.song_for_midi_location(Path::new(&midi)).unwrap(), folder);
+        assert_eq!(lib.list_songs().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_a_midi_in_no_folder_resolves_to_its_hashed_song() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let lib = library();
+        let hashed = lib.song_for_midi_file(Path::new(&midi)).unwrap();
+        assert_eq!(lib.song_for_midi_location(Path::new(&midi)).unwrap(), hashed);
+    }
+
+    #[test]
+    fn test_a_different_midi_does_not_resolve_to_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let other = write_midi(dir.path(), "Other.mid", b"other bytes");
+        let lib = library();
+        let folder = lib.create_empty_song("New folder").unwrap();
+        lib.set_song_midi(&folder, &midi).unwrap();
+        assert_ne!(lib.song_for_midi_location(Path::new(&other)).unwrap(), folder);
+    }
+
+    #[test]
+    fn test_a_missing_midi_in_no_folder_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = library();
+        assert!(lib.song_for_midi_location(&dir.path().join("gone.mid")).is_err());
+    }
+
+    #[test]
+    fn test_a_folders_midi_still_resolves_to_the_folder_after_the_file_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let lib = library();
+        let folder = lib.create_empty_song("New folder").unwrap();
+        lib.set_song_midi(&folder, &midi).unwrap();
+        std::fs::remove_file(&midi).unwrap();
+        assert_eq!(lib.song_for_midi_location(Path::new(&midi)).unwrap(), folder);
     }
 }

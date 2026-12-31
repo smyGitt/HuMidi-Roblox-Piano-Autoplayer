@@ -384,6 +384,35 @@ fn setting_a_thumbnail_by_song_id_is_registered_and_rejects_an_unknown_song() {
 }
 
 #[test]
+fn setting_a_cropped_thumbnail_is_registered_and_uses_the_frontend_argument_names() {
+    let harness = Harness::new();
+    let error = harness
+        .invoke(
+            "set_song_thumbnail_from_png_data_url",
+            json!({ "songId": "no-such-song", "dataUrl": "data:image/png;base64,AAAA" }),
+        )
+        .unwrap_err();
+    assert!(!is_not_found(&error), "{error}");
+}
+
+#[test]
+fn setting_a_cropped_thumbnail_by_midi_path_is_registered_and_stores_it() {
+    let harness = Harness::new();
+    let midi = harness.dir().join("song.mid");
+    std::fs::write(&midi, b"midi bytes").unwrap();
+    let midi_path = midi.to_string_lossy().to_string();
+    let data_url = "data:image/png;base64,AAEC";
+    let set = harness
+        .invoke(
+            "set_song_thumbnail_from_png_data_url_for_midi",
+            json!({ "midiPath": midi_path, "dataUrl": data_url }),
+        )
+        .unwrap();
+    assert_eq!(set, json!(data_url));
+    assert_eq!(harness.invoke("get_song_thumbnail", json!({ "midiPath": midi_path })).unwrap(), set);
+}
+
+#[test]
 fn a_thumbnail_request_for_a_missing_midi_file_is_an_error_over_ipc() {
     let harness = Harness::new();
     let error = harness
@@ -399,6 +428,7 @@ fn song_folder_commands_are_registered_and_use_the_frontend_argument_names() {
     let song_id = created["song_id"].as_str().unwrap().to_string();
     assert_eq!(created["name"], "New folder");
     assert!(created["midi_path"].is_null());
+    assert_eq!(created["source"], "midi");
     let listed = harness.invoke("list_song_folders", json!({})).unwrap();
     assert!(listed.as_array().unwrap().iter().any(|s| s["song_id"] == song_id.as_str()));
     let error = harness
@@ -410,4 +440,30 @@ fn song_folder_commands_are_registered_and_use_the_frontend_argument_names() {
     harness.invoke("delete_song_folder", json!({ "songId": song_id })).unwrap();
     let after = harness.invoke("list_song_folders", json!({})).unwrap();
     assert!(!after.as_array().unwrap().iter().any(|s| s["song_id"] == song_id.as_str()));
+}
+
+#[test]
+fn text_sheet_song_commands_are_registered_and_use_the_frontend_argument_names() {
+    let harness = Harness::new();
+    let created = harness
+        .invoke("create_text_sheet_song", json!({ "name": "Sheet", "sheetText": "[tu] w e", "bpm": 90.0 }))
+        .unwrap();
+    let song_id = created["song_id"].as_str().unwrap().to_string();
+    assert_eq!(created["source"], "text_sheet");
+    assert!(created["midi_path"].is_null());
+    let sheet = harness.invoke("get_song_sheet", json!({ "songId": song_id })).unwrap();
+    assert_eq!(sheet["text"], "[tu] w e");
+    assert_eq!(sheet["bpm"], 90.0);
+    let listed = harness.invoke("list_song_folders", json!({})).unwrap();
+    let entry = listed.as_array().unwrap().iter().find(|s| s["song_id"] == song_id.as_str()).unwrap();
+    assert_eq!(entry["source"], "text_sheet");
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn accessibility_commands_are_registered_and_report_granted_off_macos() {
+    let harness = Harness::new();
+    assert_eq!(harness.invoke("check_accessibility_permission", json!({})).unwrap(), json!("granted"));
+    assert_eq!(harness.invoke("request_accessibility_permission", json!({})).unwrap(), json!("granted"));
+    assert_eq!(harness.invoke("open_accessibility_settings", json!({})).unwrap(), Value::Null);
 }

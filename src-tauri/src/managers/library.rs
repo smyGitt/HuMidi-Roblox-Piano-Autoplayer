@@ -15,6 +15,9 @@ const GUID_GROUP_BYTES: [usize; 5] = [4, 2, 2, 2, 6];
 const BUSY_TIMEOUT_MS: u64 = 5000;
 const UNKNOWN_SONG_NAME: &str = "Unknown MIDI";
 const FIRST_DUPLICATE_SUFFIX: u32 = 2;
+pub const SOURCE_MIDI: &str = "midi";
+pub const SOURCE_TEXT_SHEET: &str = "text_sheet";
+const TEXT_SHEET_SONG_ID_KEY: &str = "text_sheet_song_id";
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS songs (
@@ -50,6 +53,13 @@ pub struct SongEntry {
     pub song_id: String,
     pub name: String,
     pub midi_path: Option<String>,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SongSheet {
+    pub text: String,
+    pub bpm: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +74,24 @@ pub struct SaveRow {
 pub struct SaveIds {
     pub save_id: String,
     pub song_id: String,
+}
+
+/// A song imported from a MIDI file is named after the file without a trailing .mid or .midi
+/// (case-insensitive, last extension only). Only the extension is removed: a name that would be left empty
+/// keeps the full file name.
+fn song_name_from_midi_file_name(file_name: &str) -> String {
+    let trimmed = file_name.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    for extension in [".midi", ".mid"] {
+        if lower.ends_with(extension) {
+            let stem = trimmed[..trimmed.len() - extension.len()].trim();
+            if !stem.is_empty() {
+                return stem.to_string();
+            }
+            break;
+        }
+    }
+    trimmed.to_string()
 }
 
 fn sql_error(e: rusqlite::Error) -> String {
@@ -119,6 +147,21 @@ fn save_from_row(row: &rusqlite::Row) -> rusqlite::Result<SaveRow> {
     })
 }
 
+fn add_songs_column_if_missing(conn: &Connection, column: &str, definition: &str) -> Result<(), String> {
+    let present: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('songs') WHERE name = ?1)",
+            [column],
+            |r| r.get(0),
+        )
+        .map_err(sql_error)?;
+    if !present {
+        conn.execute_batch(&format!("ALTER TABLE songs ADD COLUMN {column} {definition};"))
+            .map_err(sql_error)?;
+    }
+    Ok(())
+}
+
 impl Library {
     fn from_connection(conn: Connection, write_ahead_log: bool) -> Result<Self, String> {
         conn.busy_timeout(std::time::Duration::from_millis(BUSY_TIMEOUT_MS))
@@ -128,16 +171,10 @@ impl Library {
         }
         conn.pragma_update(None, "foreign_keys", true).map_err(sql_error)?;
         conn.execute_batch(SCHEMA).map_err(sql_error)?;
-        let has_midi_column: bool = conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('songs') WHERE name = 'midi_path')",
-                [],
-                |r| r.get(0),
-            )
-            .map_err(sql_error)?;
-        if !has_midi_column {
-            conn.execute_batch("ALTER TABLE songs ADD COLUMN midi_path TEXT;").map_err(sql_error)?;
-        }
+        add_songs_column_if_missing(&conn, "midi_path", "TEXT")?;
+        add_songs_column_if_missing(&conn, "source", "TEXT NOT NULL DEFAULT 'midi'")?;
+        add_songs_column_if_missing(&conn, "sheet_text", "TEXT")?;
+        add_songs_column_if_missing(&conn, "sheet_bpm", "REAL")?;
         let library = Library { conn };
         library.merge_folder_duplicates()?;
         Ok(library)
@@ -190,6 +227,13 @@ impl Library {
         self.song_for_hash(&hash_bytes(&bytes), &name)
     }
 
+    pub fn song_for_midi_location(&self, path: &Path) -> Result<String, String> {
+        match self.folder_for_midi_path(&path.to_string_lossy())? {
+            Some(folder) => Ok(folder),
+            None => self.song_for_midi_file(path),
+        }
+    }
+
     pub fn song(&self, song_id: &str) -> Result<Option<SongRow>, String> {
         self.conn
             .query_row(
@@ -201,13 +245,53 @@ impl Library {
             .map_err(sql_error)
     }
 
-    pub fn create_empty_song(&self, base_name: &str) -> Result<String, String> {
+    fn unused_name_without_hash(&self, base_name: &str) -> Result<String, String> {
         let mut name = base_name.to_string();
         let mut suffix = FIRST_DUPLICATE_SUFFIX;
         while self.name_taken_without_hash(&name)? {
             name = format!("{base_name} {suffix}");
             suffix += 1;
         }
+        Ok(name)
+    }
+
+    pub fn create_text_sheet_song(&self, base_name: &str, text: &str, bpm: f64) -> Result<String, String> {
+        let name = self.unused_name_without_hash(base_name)?;
+        let song_id = new_guid();
+        self.conn
+            .execute(
+                "INSERT INTO songs (song_id, name, source, sheet_text, sheet_bpm) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![song_id, name, SOURCE_TEXT_SHEET, text, bpm],
+            )
+            .map_err(sql_error)?;
+        Ok(song_id)
+    }
+
+    pub fn song_source(&self, song_id: &str) -> Result<Option<String>, String> {
+        self.conn
+            .query_row("SELECT source FROM songs WHERE song_id = ?1", [song_id], |r| r.get(0))
+            .optional()
+            .map_err(sql_error)
+    }
+
+    pub fn song_sheet(&self, song_id: &str) -> Result<Option<SongSheet>, String> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT sheet_text, sheet_bpm FROM songs WHERE song_id = ?1",
+                [song_id],
+                |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<f64>>(1)?)),
+            )
+            .optional()
+            .map_err(sql_error)?;
+        Ok(match row {
+            Some((Some(text), Some(bpm))) => Some(SongSheet { text, bpm }),
+            _ => None,
+        })
+    }
+
+    pub fn create_empty_song(&self, base_name: &str) -> Result<String, String> {
+        let name = self.unused_name_without_hash(base_name)?;
         let song_id = new_guid();
         self.conn
             .execute(
@@ -254,7 +338,7 @@ impl Library {
             self.conn
                 .execute(
                     "UPDATE OR IGNORE songs SET name = ?2 WHERE song_id = ?1",
-                    params![song_id, name.to_string_lossy().to_string()],
+                    params![song_id, song_name_from_midi_file_name(&name.to_string_lossy())],
                 )
                 .map_err(sql_error)?;
         }
@@ -339,14 +423,14 @@ impl Library {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT song_id, name, midi_path FROM songs
+                "SELECT song_id, name, midi_path, source FROM songs
                  WHERE content_hash IS NULL OR EXISTS(SELECT 1 FROM saves WHERE saves.song_id = songs.song_id)
                  ORDER BY name, song_id",
             )
             .map_err(sql_error)?;
         let rows = stmt
             .query_map([], |r| {
-                Ok(SongEntry { song_id: r.get(0)?, name: r.get(1)?, midi_path: r.get(2)? })
+                Ok(SongEntry { song_id: r.get(0)?, name: r.get(1)?, midi_path: r.get(2)?, source: r.get(3)? })
             })
             .map_err(sql_error)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(sql_error)
@@ -476,6 +560,14 @@ impl Library {
 
     fn song_for_save_data(&self, data: &Value) -> Result<String, String> {
         let metadata = data.get("metadata");
+        if let Some(id) = metadata
+            .and_then(|m| m.get(TEXT_SHEET_SONG_ID_KEY))
+            .and_then(|v| v.as_str())
+        {
+            if self.song_source(id)?.as_deref() == Some(SOURCE_TEXT_SHEET) {
+                return Ok(id.to_string());
+            }
+        }
         let name = metadata
             .and_then(|m| m.get("source_midi_filename"))
             .and_then(|v| v.as_str())
