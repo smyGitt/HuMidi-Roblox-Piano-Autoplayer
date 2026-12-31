@@ -1,7 +1,6 @@
 name: Pages
 
 on:
-  gollum:
   push:
     branches: [main]
     paths:
@@ -27,11 +26,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ github.repository }}.wiki
-          path: wiki
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -47,7 +41,7 @@ jobs:
         working-directory: site
 
       - name: Build
-        run: npm run build -- --wiki ../wiki --out ../public-site --repo ${{ github.repository }}
+        run: npm run build -- --out ../public-site --repo ${{ github.repository }}
         working-directory: site
 
       - uses: actions/configure-pages@v5

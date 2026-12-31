@@ -21,7 +21,7 @@ HuMidi includes various humanization options for a natural, human-like playback.
 - Themes
 - Hotkeys that work while Roblox has focus
 
-Easy to run via executable or source code, with GUI support included. Every setting is explained in the [Settings reference](https://github.com/smyGitt/HuMidi-Roblox-Piano-Autoplayer/wiki/Settings-Reference) on the wiki.
+Easy to run via executable or source code, with GUI support included.
 
 <img width="594" height="542" alt="v2 3 1showcase" src="https://github.com/user-attachments/assets/222d6dc0-ee3f-401d-b077-07d460b28a54" /> [Showcase video](https://youtu.be/SBgUwCTg3e0?si=sWQaj2faSUBnTLk1)
 

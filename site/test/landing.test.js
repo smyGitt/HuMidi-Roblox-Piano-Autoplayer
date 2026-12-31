@@ -22,17 +22,17 @@ function fixture() {
 
 test("buildLanding copies the landing files, nested folders included, to the site root", () => {
   const { landing, assets, font, out } = fixture();
-  buildLanding({ landingDir: landing, assetsDir: assets, fontPath: font, outDir: out, baseUrl: "https://x.github.io/r/", wikiPaths: ["Saves.html"], date: "2026-12-30" });
+  buildLanding({ landingDir: landing, assetsDir: assets, fontPath: font, outDir: out, baseUrl: "https://x.github.io/r/", date: "2026-12-30" });
   for (const name of ["index.html", "landing.css", "robots.txt", "screenshots/a.jpg", "assets/tokens.css", "assets/Inter-Variable.ttf", ".nojekyll"]) {
     assert.ok(existsSync(join(out, name)), name);
   }
   assert.equal(readFileSync(join(out, "index.html"), "utf8"), "<h1>hero</h1>");
 });
 
-test("buildLanding writes a sitemap with the home page and every wiki page", () => {
+test("buildLanding writes a sitemap with only the home page", () => {
   const { landing, assets, font, out } = fixture();
-  buildLanding({ landingDir: landing, assetsDir: assets, fontPath: font, outDir: out, baseUrl: "https://x.github.io/r/", wikiPaths: ["Saves.html"], date: "2026-12-30" });
+  buildLanding({ landingDir: landing, assetsDir: assets, fontPath: font, outDir: out, baseUrl: "https://x.github.io/r/", date: "2026-12-30" });
   const xml = readFileSync(join(out, "sitemap.xml"), "utf8");
   assert.match(xml, /<loc>https:\/\/x\.github\.io\/r\/<\/loc>/);
-  assert.match(xml, /<loc>https:\/\/x\.github\.io\/r\/wiki\/Saves\.html<\/loc>/);
+  assert.equal(xml.match(/<loc>/g).length, 1);
 });
