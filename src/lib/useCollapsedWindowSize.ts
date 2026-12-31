@@ -1,16 +1,23 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { isTauri, loadAppConfig, saveAppConfig } from "./tauri";
-import { FULL_SIZE_KEY, MINI_SIZE_KEY, readSavedSize, sameSize, type WindowSize } from "./windowSizes";
+import { FULL_MIN_SIZE, FULL_SIZE_KEY, MINI_MIN_WIDTH, MINI_SIZE_KEY, readSavedSize, sameSize, type WindowSize } from "./windowSizes";
 
 const STRIP_SELECTORS = [".file-header", ".transport-bar"];
 const RESIZE_SAVE_DELAY_MS = 400;
 
 function stripHeight(root: HTMLElement): number {
-  return STRIP_SELECTORS.reduce((total, selector) => {
+  let count = 0;
+  const strips = STRIP_SELECTORS.reduce((total, selector) => {
     const element = root.querySelector(selector);
+    if (element) count += 1;
     return total + (element ? element.getBoundingClientRect().height : 0);
   }, 0);
+  // the mini window draws its strips as cards on the backdrop: add the edge padding and the gaps between them
+  const style = getComputedStyle(root);
+  const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+  const gaps = (parseFloat(style.rowGap) || 0) * Math.max(count - 1, 0);
+  return strips + padding + gaps;
 }
 
 export function useCollapsedWindowSize(
@@ -41,6 +48,7 @@ export function useCollapsedWindowSize(
 
   async function applyMini(fullWidth: number, height: number) {
     miniApplied.current = true;
+    await getCurrentWindow().setMinSize(new LogicalSize(MINI_MIN_WIDTH, height));
     await applySize(sizes.current.mini ?? { width: fullWidth, height });
   }
 
@@ -118,6 +126,7 @@ export function useCollapsedWindowSize(
     } else {
       enqueue(async () => {
         miniApplied.current = false;
+        await getCurrentWindow().setMinSize(new LogicalSize(FULL_MIN_SIZE.width, FULL_MIN_SIZE.height));
         if (sizes.current.full) await applySize(sizes.current.full);
       });
     }

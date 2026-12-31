@@ -10,6 +10,7 @@ import {
   compileNotesFromSheet as invokeCompileNotesFromSheet,
   compilePedal as invokeCompilePedal,
   startPlayback as invokeStartPlayback,
+  checkAccessibilityPermission,
   togglePause as invokeTogglePause,
   stopPlayback as invokeStopPlayback,
   seekPlayback as invokeSeekPlayback,
@@ -84,6 +85,9 @@ interface PlaybackEngineValue {
   seek: (time: number) => Promise<void>;
   isSaving: boolean;
   saveCount: number;
+  refreshLibrary: () => void;
+  sheetSongId: string | null;
+  setSheetSongId: (songId: string | null) => void;
   save: (name?: string, overwrite?: boolean) => Promise<SaveResult>;
   resumeSave: (filepath: string, label: string) => Promise<void>;
   loadSaveForEditing: (filepath: string, label: string) => Promise<void>;
@@ -92,7 +96,11 @@ interface PlaybackEngineValue {
   dismissLoadError: () => void;
   playbackError: string | null;
   dismissPlaybackError: () => void;
-  loadTranslatedSheet: (sheetText: string, bpm: number) => Promise<void>;
+  accessibilityMissing: boolean;
+  accessibilityNotice: boolean;
+  dismissAccessibilityNotice: () => void;
+  dismissAccessibilityMissing: () => void;
+  loadTranslatedSheet: (sheetText: string, bpm: number, songId?: string | null) => Promise<void>;
   clearSong: () => Promise<void>;
   blockedInput: string | null;
   dismissBlockedInput: () => void;
@@ -156,7 +164,10 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
   const [legacyThresholdNotice, setLegacyThresholdNotice] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const [accessibilityMissing, setAccessibilityMissing] = useState(false);
+  const [accessibilityNotice, setAccessibilityNotice] = useState(false);
   const [saveCount, setSaveCount] = useState(0);
+  const [sheetSongId, setSheetSongId] = useState<string | null>(null);
   const [pedalIntervals, setPedalIntervals] = useState<[number, number][]>([]);
   const [aiCurves, setAiCurves] = useState<ThresholdCurves | null>(null);
   const [pedalConfidence, setPedalConfidence] = useState<PedalConfidence | null>(null);
@@ -184,6 +195,17 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
   const atEndRef = useRef(false);
   const isSavingRef = useRef(false);
   const songVersionRef = useRef(0);
+  useEffect(() => {
+    if (!isTauri()) return;
+    let active = true;
+    void accessibilityIsMissing().then((missing) => {
+      if (active && missing) setAccessibilityNotice(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const playRef = useRef(play);
   playRef.current = play;
   const stopRef = useRef(stop);
@@ -263,6 +285,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     const version = ++songVersionRef.current;
     setMidiFilePath(path);
     midiFilePathRef.current = path;
+    setSheetSongId(null);
     setFileName(name);
     setHasCompiledNotes(false);
     setHasCompiledPedal(false);
@@ -476,6 +499,14 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     else setPlaybackError(String(e));
   }
 
+  async function accessibilityIsMissing(): Promise<boolean> {
+    try {
+      return (await checkAccessibilityPermission()) === "denied";
+    } catch {
+      return false;
+    }
+  }
+
   async function play() {
     if (isGeneratingPedalRef.current) return;
     setIsPaused(false);
@@ -484,6 +515,13 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
       return;
     }
     setPlaybackError(null);
+    if (await accessibilityIsMissing()) {
+      setAccessibilityMissing(true);
+      setAccessibilityNotice(true);
+      return;
+    }
+    setAccessibilityMissing(false);
+    setAccessibilityNotice(false);
     try {
       if (!hasCompiledPedal) await generatePedal();
       await invokeStartPlayback(configRef.current, midiFilePath, clock.time());
@@ -556,6 +594,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
         fileName,
         name ?? defaultSaveName(fileName),
         overwrite,
+        sheetSongId,
       );
       appendLog(`Saved to ${path}`);
       setSaveCount((c) => c + 1);
@@ -595,6 +634,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
       setLegacyThresholdNotice(result.legacy_pedal_thresholds);
       setFileName(label);
       setMidiFilePath("");
+      setSheetSongId(null);
       setParts([]);
       setSelectedTracksInfo([]);
       clearSnapshot();
@@ -671,7 +711,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     if (await compileNotesNow(info, settings)) await compilePedalNow(settings);
   }
 
-  async function loadTranslatedSheet(sheetText: string, bpm: number) {
+  async function loadTranslatedSheet(sheetText: string, bpm: number, songId: string | null = null) {
     if (!isTauri()) {
       appendLog("Sheet loading unavailable outside the desktop app");
       return;
@@ -694,6 +734,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
       updateConfig(NO_AI_CURVES);
       setFileName("Translated sheet");
       setMidiFilePath("");
+      setSheetSongId(songId);
       setParts([]);
       setSelectedTracksInfo([]);
       clearSnapshot();
@@ -725,6 +766,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     songVersionRef.current += 1;
     setFileName("");
     setMidiFilePath("");
+    setSheetSongId(null);
     setTracks([]);
     setParts([]);
     setSelectedTracksInfo([]);
@@ -769,6 +811,9 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     isGeneratingPedal,
     isSaving,
     saveCount,
+    refreshLibrary: () => setSaveCount((c) => c + 1),
+    sheetSongId,
+    setSheetSongId,
     pedalIntervals,
     aiCurves,
     pedalConfidence,
@@ -798,6 +843,10 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     dismissLoadError: () => setLoadError(null),
     playbackError,
     dismissPlaybackError: () => setPlaybackError(null),
+    accessibilityMissing,
+    accessibilityNotice,
+    dismissAccessibilityNotice: () => setAccessibilityNotice(false),
+    dismissAccessibilityMissing: () => setAccessibilityMissing(false),
     loadTranslatedSheet,
     clearSong,
     blockedInput,

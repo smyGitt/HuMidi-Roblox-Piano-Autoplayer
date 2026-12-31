@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   loadAppConfig: vi.fn<() => Promise<Record<string, unknown>>>(),
   saveAppConfig: vi.fn<(patch: Record<string, unknown>) => Promise<void>>(),
   setSize: vi.fn<(size: unknown) => Promise<void>>(),
+  setMinSize: vi.fn<(size: unknown) => Promise<void>>(),
   innerSize: vi.fn(),
   scaleFactor: vi.fn(),
   resizeHandler: null as unknown,
@@ -43,6 +44,7 @@ vi.mock("@tauri-apps/api/window", () => {
       innerSize: mocks.innerSize,
       scaleFactor: mocks.scaleFactor,
       setSize: mocks.setSize,
+      setMinSize: mocks.setMinSize,
       onResized: (handler: unknown) => {
         mocks.resizeHandler = handler;
         return Promise.resolve(() => {});
@@ -52,6 +54,7 @@ vi.mock("@tauri-apps/api/window", () => {
 });
 
 import { useCollapsedWindowSize } from "./useCollapsedWindowSize";
+import { FULL_MIN_SIZE, MINI_MIN_WIDTH } from "./windowSizes";
 
 function buildRoot() {
   const root = document.createElement("div");
@@ -80,6 +83,7 @@ beforeEach(() => {
   mocks.loadAppConfig.mockReset().mockReturnValue(Promise.resolve({}));
   mocks.saveAppConfig.mockReset().mockReturnValue(Promise.resolve());
   mocks.setSize.mockReset().mockReturnValue(Promise.resolve());
+  mocks.setMinSize.mockReset().mockReturnValue(Promise.resolve());
   mocks.innerSize.mockReset().mockReturnValue(Promise.resolve(physical(WINDOW_WIDTH, WINDOW_HEIGHT)));
   mocks.scaleFactor.mockReset().mockReturnValue(Promise.resolve(SCALE_FACTOR));
   mocks.resizeHandler = null;
@@ -148,6 +152,53 @@ describe("useCollapsedWindowSize: collapsing and expanding", () => {
     const { rerender, report } = renderResize();
     rerender({ collapsed: true });
     await waitFor(() => expect(report).toHaveBeenCalledWith("Window resize failed: Error: not allowed"));
+  });
+});
+
+describe("useCollapsedWindowSize: minimum sizes", () => {
+  const STRIP = HEADER_HEIGHT + TRANSPORT_HEIGHT;
+
+  function order(mock: { mock: { invocationCallOrder: number[] } }, index = 0) {
+    return mock.mock.invocationCallOrder[index];
+  }
+
+  it("leaves the full minimum to the window config on launch", async () => {
+    renderResize();
+    await waitFor(() => expect(mocks.loadAppConfig).toHaveBeenCalled());
+    expect(mocks.setMinSize).not.toHaveBeenCalled();
+  });
+
+  it("gives the mini player its own minimum, the strip height, before shrinking to it", async () => {
+    const { rerender } = renderResize();
+    rerender({ collapsed: true });
+    await waitFor(() => expect(mocks.setSize).toHaveBeenCalledTimes(1));
+    expect(mocks.setMinSize).toHaveBeenCalledWith(expect.objectContaining({ width: MINI_MIN_WIDTH, height: STRIP }));
+    expect(order(mocks.setMinSize)).toBeLessThan(order(mocks.setSize));
+  });
+
+  it("puts the normal minimum back before growing again on expand", async () => {
+    const { rerender } = renderResize();
+    rerender({ collapsed: true });
+    await waitFor(() => expect(mocks.setSize).toHaveBeenCalledTimes(1));
+    rerender({ collapsed: false });
+    await waitFor(() => expect(mocks.setSize).toHaveBeenCalledTimes(2));
+    expect(mocks.setMinSize).toHaveBeenLastCalledWith(expect.objectContaining(FULL_MIN_SIZE));
+    expect(order(mocks.setMinSize, 1)).toBeLessThan(order(mocks.setSize, 1));
+  });
+
+  it("sets the mini minimum on launch when the app starts collapsed", async () => {
+    const rootRef = { current: buildRoot() };
+    renderHook(() => useCollapsedWindowSize(true, rootRef, vi.fn()));
+    await waitFor(() => expect(mocks.setSize).toHaveBeenCalledTimes(1));
+    expect(mocks.setMinSize).toHaveBeenCalledWith(expect.objectContaining({ width: MINI_MIN_WIDTH, height: STRIP }));
+    expect(order(mocks.setMinSize)).toBeLessThan(order(mocks.setSize));
+  });
+
+  it("reports a failed minimum size change", async () => {
+    mocks.setMinSize.mockReturnValue(Promise.reject(new Error("denied")));
+    const { rerender, report } = renderResize();
+    rerender({ collapsed: true });
+    await waitFor(() => expect(report).toHaveBeenCalledWith("Window resize failed: Error: denied"));
   });
 });
 

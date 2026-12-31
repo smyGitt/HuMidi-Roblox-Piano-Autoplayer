@@ -3,6 +3,9 @@ export interface WindowSize {
   height: number;
 }
 
+export const FULL_MIN_SIZE: WindowSize = { width: 796, height: 567 };
+export const MINI_MIN_WIDTH = 480;
+
 export const FULL_SIZE_KEY = "window_size_full";
 export const MINI_SIZE_KEY = "window_size_mini";
 

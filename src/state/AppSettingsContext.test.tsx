@@ -178,6 +178,22 @@ describe("AppSettingsContext (Tauri mode, isTauri() = true)", () => {
     expect(tauriMocks.saveAppConfig).toHaveBeenCalledWith({ show_status_text: true });
   });
 
+  it("setHideMidiExtension updates the value and persists under hide_midi_extension", async () => {
+    tauriMocks.isTauri.mockReturnValue(true);
+    const { result } = renderHook(() => useAppSettings(), { wrapper });
+    await act(async () => result.current.setHideMidiExtension(false));
+    expect(result.current.hideMidiExtension).toBe(false);
+    expect(tauriMocks.saveAppConfig).toHaveBeenCalledWith({ hide_midi_extension: false });
+  });
+
+  it("keeps hideMidiExtension on when the config holds no value for it", async () => {
+    tauriMocks.isTauri.mockReturnValue(true);
+    tauriMocks.loadAppConfig.mockReturnValue(Promise.resolve({ show_status_text: true }));
+    const { result } = renderHook(() => useAppSettings(), { wrapper });
+    await waitFor(() => expect(result.current.showStatusText).toBe(true));
+    expect(result.current.hideMidiExtension).toBe(true);
+  });
+
   it("setSwitchToVisualizerOnPlay persists under switch_to_visualizer_on_play", async () => {
     const { result } = renderHook(() => useAppSettings(), { wrapper });
     await act(async () => result.current.setSwitchToVisualizerOnPlay(false));

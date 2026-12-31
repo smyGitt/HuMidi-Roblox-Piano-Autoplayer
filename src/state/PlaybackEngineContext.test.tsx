@@ -32,6 +32,7 @@ const tauriMocks = vi.hoisted(() => ({
   loadSaveForEdit: vi.fn(),
   getSaveDir: vi.fn(() => Promise.resolve(null)),
   clearLoadedSong: vi.fn(() => Promise.resolve()),
+  checkAccessibilityPermission: vi.fn(() => Promise.resolve("granted")),
 }));
 
 vi.mock("../lib/tauri", async () => {
@@ -84,6 +85,7 @@ beforeEach(() => {
   tauriMocks.resumeFromSave.mockReset();
   tauriMocks.loadSaveForEdit.mockReset();
   tauriMocks.getSaveDir.mockReturnValue(Promise.resolve(null));
+  tauriMocks.checkAccessibilityPermission.mockReset().mockResolvedValue("granted");
   dialogOpen.mockReset();
 });
 
@@ -771,6 +773,73 @@ describe("PlaybackEngineContext (Tauri mode, isTauri() = true)", () => {
     expect(saved).toEqual({ path: "/saves/song_20260101_000000.json" });
     expect(tauriMocks.savePlayback.mock.calls[0][3]).toBe("song.mid");
     expect(tauriMocks.savePlayback.mock.calls[0][4]).toBe("my name");
+  });
+
+  it("save passes no text sheet song id for a MIDI song", async () => {
+    tauriMocks.savePlayback.mockResolvedValue("/saves/a.json");
+    const { result } = renderEngine();
+    await act(async () => result.current.engine.loadFile("/real/song.mid", "song.mid"));
+    await act(async () => {
+      await result.current.engine.save("n");
+    });
+    expect(tauriMocks.savePlayback.mock.calls[0][6]).toBeNull();
+  });
+
+  it("a sheet loaded for a library song makes save pass that song id", async () => {
+    tauriMocks.compileNotesFromSheet.mockResolvedValue({
+      final_notes: [],
+      played_notes: [],
+      total_dur: 0.25,
+      tempo_events: [],
+      time_signatures: [],
+      measure_boundaries: [],
+    });
+    tauriMocks.compilePedal.mockResolvedValue({ pedal_intervals: [], curve_on: [], curve_off: [], confidence: [], confidence_fps: PEDAL_FPS });
+    tauriMocks.savePlayback.mockResolvedValue("/saves/a.json");
+    const { result } = renderEngine();
+    await act(async () => result.current.engine.loadTranslatedSheet("y y y", 140, "sheet-1"));
+    expect(result.current.engine.sheetSongId).toBe("sheet-1");
+    await act(async () => {
+      await result.current.engine.save("n");
+    });
+    expect(tauriMocks.savePlayback.mock.calls[0][6]).toBe("sheet-1");
+  });
+
+  it("a sheet loaded without a library song has no sheet song id", async () => {
+    tauriMocks.compileNotesFromSheet.mockResolvedValue({
+      final_notes: [],
+      played_notes: [],
+      total_dur: 0.25,
+      tempo_events: [],
+      time_signatures: [],
+      measure_boundaries: [],
+    });
+    tauriMocks.compilePedal.mockResolvedValue({ pedal_intervals: [], curve_on: [], curve_off: [], confidence: [], confidence_fps: PEDAL_FPS });
+    const { result } = renderEngine();
+    await act(async () => result.current.engine.loadTranslatedSheet("y y y", 140));
+    expect(result.current.engine.sheetSongId).toBeNull();
+  });
+
+  it("setSheetSongId binds the loaded sheet to a library song, and loading a MIDI file unbinds it", async () => {
+    const { result } = renderEngine();
+    act(() => result.current.engine.setSheetSongId("sheet-2"));
+    expect(result.current.engine.sheetSongId).toBe("sheet-2");
+    await act(async () => result.current.engine.loadFile("/real/song.mid", "song.mid"));
+    expect(result.current.engine.sheetSongId).toBeNull();
+  });
+
+  it("clearing the song unbinds the sheet song", async () => {
+    const { result } = renderEngine();
+    act(() => result.current.engine.setSheetSongId("sheet-3"));
+    await act(async () => result.current.engine.clearSong());
+    expect(result.current.engine.sheetSongId).toBeNull();
+  });
+
+  it("refreshLibrary bumps the count that the sidebar and the playback page refresh on", () => {
+    const { result } = renderEngine();
+    const before = result.current.engine.saveCount;
+    act(() => result.current.engine.refreshLibrary());
+    expect(result.current.engine.saveCount).toBe(before + 1);
   });
 
   it("save generates the pedal first when none is compiled and saves with the generated AI thresholds", async () => {
@@ -1811,6 +1880,135 @@ describe("PlaybackEngineContext playback start failures (Tauri mode)", () => {
     expect(result.current.engine.playbackError).toBe(ACCESS_MESSAGE);
     await act(async () => result.current.engine.play());
     expect(result.current.engine.playbackError).toBeNull();
+  });
+
+  async function renderSettled() {
+    const rendered = renderEngine();
+    await waitFor(() => expect(tauriMocks.checkAccessibilityPermission).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    tauriMocks.checkAccessibilityPermission.mockClear();
+    return rendered;
+  }
+
+  it("starts with no missing accessibility permission", async () => {
+    const { result } = await renderSettled();
+    expect(result.current.engine.accessibilityMissing).toBe(false);
+    expect(result.current.engine.accessibilityNotice).toBe(false);
+  });
+
+  it("pressing Play checks the accessibility permission before anything is compiled or started", async () => {
+    const { result } = await renderSettled();
+    await act(async () => result.current.engine.play());
+    expect(tauriMocks.checkAccessibilityPermission).toHaveBeenCalledTimes(1);
+    expect(tauriMocks.checkAccessibilityPermission.mock.invocationCallOrder[0]).toBeLessThan(
+      tauriMocks.compilePedal.mock.invocationCallOrder[0],
+    );
+    expect(tauriMocks.checkAccessibilityPermission.mock.invocationCallOrder[0]).toBeLessThan(
+      tauriMocks.startPlayback.mock.invocationCallOrder[0],
+    );
+    expect(result.current.engine.accessibilityMissing).toBe(false);
+  });
+
+  it("a missing accessibility permission stops Play before the pedal is compiled or playback starts", async () => {
+    tauriMocks.checkAccessibilityPermission.mockResolvedValue("denied");
+    const { result } = await renderSettled();
+    await act(async () => result.current.engine.play());
+    expect(result.current.engine.accessibilityMissing).toBe(true);
+    expect(tauriMocks.compilePedal).not.toHaveBeenCalled();
+    expect(tauriMocks.startPlayback).not.toHaveBeenCalled();
+    expect(result.current.engine.playbackError).toBeNull();
+  });
+
+  it("pressing Play again checks again and starts once the permission has been granted", async () => {
+    tauriMocks.startPlayback.mockResolvedValue(undefined);
+    const { result } = await renderSettled();
+    tauriMocks.checkAccessibilityPermission.mockResolvedValueOnce("denied");
+    await act(async () => result.current.engine.play());
+    expect(result.current.engine.accessibilityMissing).toBe(true);
+    await act(async () => result.current.engine.play());
+    expect(tauriMocks.checkAccessibilityPermission).toHaveBeenCalledTimes(2);
+    expect(result.current.engine.accessibilityMissing).toBe(false);
+    expect(result.current.engine.accessibilityNotice).toBe(false);
+    expect(tauriMocks.startPlayback).toHaveBeenCalledTimes(1);
+  });
+
+  it("pressing Play while still denied keeps the dialog up and starts nothing", async () => {
+    tauriMocks.checkAccessibilityPermission.mockResolvedValue("denied");
+    const { result } = await renderSettled();
+    await act(async () => result.current.engine.play());
+    await act(async () => result.current.engine.play());
+    expect(tauriMocks.checkAccessibilityPermission).toHaveBeenCalledTimes(2);
+    expect(result.current.engine.accessibilityMissing).toBe(true);
+    expect(tauriMocks.startPlayback).not.toHaveBeenCalled();
+  });
+
+  it("dismissing the accessibility dialog clears it", async () => {
+    tauriMocks.checkAccessibilityPermission.mockResolvedValue("denied");
+    const { result } = await renderSettled();
+    await act(async () => result.current.engine.play());
+    act(() => result.current.engine.dismissAccessibilityMissing());
+    expect(result.current.engine.accessibilityMissing).toBe(false);
+  });
+
+  it("a failed permission check does not block playback, the backend still enforces it", async () => {
+    const { result } = await renderSettled();
+    tauriMocks.checkAccessibilityPermission.mockRejectedValue(new Error("no backend"));
+    tauriMocks.startPlayback.mockResolvedValue(undefined);
+    await act(async () => result.current.engine.play());
+    expect(result.current.engine.accessibilityMissing).toBe(false);
+    expect(tauriMocks.startPlayback).toHaveBeenCalledTimes(1);
+  });
+
+  it("outside the desktop app neither startup nor Play asks for the accessibility permission", async () => {
+    tauriMocks.isTauri.mockReturnValue(false);
+    const { result } = renderEngine();
+    await act(async () => result.current.engine.play());
+    expect(tauriMocks.checkAccessibilityPermission).not.toHaveBeenCalled();
+    expect(result.current.engine.accessibilityNotice).toBe(false);
+  });
+
+  it("startup shows the accessibility notice when the permission is missing", async () => {
+    tauriMocks.checkAccessibilityPermission.mockResolvedValue("denied");
+    const { result } = renderEngine();
+    await waitFor(() => expect(result.current.engine.accessibilityNotice).toBe(true));
+    expect(result.current.engine.accessibilityMissing).toBe(false);
+  });
+
+  it("startup shows no accessibility notice when the permission is granted", async () => {
+    const { result } = renderEngine();
+    await waitFor(() => expect(tauriMocks.checkAccessibilityPermission).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(result.current.engine.accessibilityNotice).toBe(false);
+  });
+
+  it("startup shows no accessibility notice when the check fails", async () => {
+    tauriMocks.checkAccessibilityPermission.mockRejectedValue(new Error("no backend"));
+    const { result } = renderEngine();
+    await waitFor(() => expect(tauriMocks.checkAccessibilityPermission).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(result.current.engine.accessibilityNotice).toBe(false);
+  });
+
+  it("dismissing the accessibility notice clears it until the next startup", async () => {
+    tauriMocks.checkAccessibilityPermission.mockResolvedValue("denied");
+    const first = renderEngine();
+    await waitFor(() => expect(first.result.current.engine.accessibilityNotice).toBe(true));
+    act(() => first.result.current.engine.dismissAccessibilityNotice());
+    expect(first.result.current.engine.accessibilityNotice).toBe(false);
+    first.unmount();
+    const second = renderEngine();
+    await waitFor(() => expect(second.result.current.engine.accessibilityNotice).toBe(true));
+  });
+
+  it("a granted permission found by Play removes the notice, and a denied one brings it back", async () => {
+    tauriMocks.checkAccessibilityPermission.mockResolvedValueOnce("denied").mockResolvedValueOnce("granted").mockResolvedValue("denied");
+    tauriMocks.startPlayback.mockResolvedValue(undefined);
+    const { result } = renderEngine();
+    await waitFor(() => expect(result.current.engine.accessibilityNotice).toBe(true));
+    await act(async () => result.current.engine.play());
+    expect(result.current.engine.accessibilityNotice).toBe(false);
+    await act(async () => result.current.engine.play());
+    expect(result.current.engine.accessibilityNotice).toBe(true);
   });
 
   it("loading a sheet never starts playback, so it raises no playback error", async () => {
