@@ -21,7 +21,7 @@ describe("LoadFailedDialog", () => {
   it("dismisses with the close button too", () => {
     const onDismiss = vi.fn();
     render(<LoadFailedDialog message={REASON} onDismiss={onDismiss} />);
-    fireEvent.click(screen.getByRole("button", { name: "×" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 });

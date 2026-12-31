@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { toBackendConfig } from "./lib/tauri";
@@ -156,11 +156,17 @@ function invoked(command: string) {
   return tauriApi.invoke.mock.calls.filter(([name]) => name === command);
 }
 
+async function openPlayback() {
+  fireEvent.click(await screen.findByRole("button", { name: "Browse library" }));
+}
+
 async function openSavedSong() {
   render(<App />);
+  await openPlayback();
   fireEvent.click(await screen.findByRole("button", { name: /, 1 save$/ }));
-  fireEvent.click(await screen.findByText("first"));
-  return screen.findByRole("button", { name: "Load and Edit" });
+  const row = (await screen.findByText("first")).closest(".save-track") as HTMLElement;
+  fireEvent.click(within(row).getByRole("button", { name: "Save actions" }));
+  return screen.findByRole("menuitem", { name: "Load and Edit" });
 }
 
 describe("App Load and Edit", () => {
@@ -175,7 +181,7 @@ describe("App Load and Edit", () => {
     fireEvent.click(await openSavedSong());
     await waitFor(() => expect(invoked(COMPILE_PEDAL_COMMAND)).toHaveLength(1));
     expect(screen.queryByText("Load Save")).toBeNull();
-    expect(screen.queryByText("Select Tracks")).toBeNull();
+    expect(screen.queryByText("PARTS")).toBeNull();
     expect((invoked(COMPILE_NOTES_COMMAND)[0][1] as { selectedTracksInfo: unknown }).selectedTracksInfo).toEqual([
       [1, "Right Hand"],
     ]);
@@ -200,8 +206,9 @@ describe("App Load and Edit", () => {
     answers();
     tauriApi.dialogOpen.mockResolvedValue(MIDI_PATH);
     render(<App />);
+    await openPlayback();
     fireEvent.click(await screen.findByRole("button", { name: "Open file" }));
-    expect(await screen.findByText("Select Tracks")).toBeTruthy();
+    expect(await screen.findByText("PARTS")).toBeTruthy();
     expect(invoked(LOAD_FOR_EDIT_COMMAND)).toHaveLength(0);
   });
 
@@ -221,6 +228,39 @@ describe("App Load and Edit", () => {
     expect(screen.getByText(reason)).toBeTruthy();
     fireEvent.click(screen.getByText("OK"));
     expect(screen.queryByText("Cannot start playback")).toBeNull();
+  });
+
+  it("shows the Accessibility notice at startup when permission is missing, and Dismiss hides it", async () => {
+    answers({ check_accessibility_permission: () => "denied" });
+    render(<App />);
+    expect(await screen.findByText(/HuMidi needs Accessibility permission/)).toBeTruthy();
+    expect(screen.getByText(/remove it with the - button, add it again with the \+ button/)).toBeTruthy();
+    fireEvent.click(screen.getByText("Open System Settings"));
+    await waitFor(() => expect(invoked("open_accessibility_settings")).toHaveLength(1));
+    fireEvent.click(screen.getByText("Dismiss"));
+    expect(screen.queryByText(/HuMidi needs Accessibility permission/)).toBeNull();
+  });
+
+  it("shows no Accessibility notice when permission is granted", async () => {
+    answers({ check_accessibility_permission: () => "granted" });
+    render(<App />);
+    await waitFor(() => expect(invoked("check_accessibility_permission")).toHaveLength(1));
+    expect(screen.queryByText(/HuMidi needs Accessibility permission/)).toBeNull();
+  });
+
+  it("explains how to enable Accessibility when macOS has not granted it, and starts nothing", async () => {
+    answers({ check_accessibility_permission: () => "denied" });
+    fireEvent.click(await openSavedSong());
+    await waitFor(() => expect(invoked(COMPILE_PEDAL_COMMAND)).toHaveLength(1));
+    const play = screen.getByTitle("Play") as HTMLButtonElement;
+    await waitFor(() => expect(play.disabled).toBe(false));
+    fireEvent.click(play);
+    expect(await screen.findByText("Accessibility permission needed")).toBeTruthy();
+    expect(invoked("start_playback")).toHaveLength(0);
+    fireEvent.click(screen.getAllByText("Open System Settings").at(-1)!);
+    await waitFor(() => expect(invoked("open_accessibility_settings")).toHaveLength(1));
+    fireEvent.click(screen.getByText("Close"));
+    expect(screen.queryByText("Accessibility permission needed")).toBeNull();
   });
 });
 
@@ -301,7 +341,48 @@ describe("App header", () => {
   it("has no hover frost layer and no blur, only the song image band when an image is set", async () => {
     answers();
     render(<App />);
+    await openPlayback();
     await screen.findByRole("button", { name: "Open file" });
     expect(document.querySelector(".header-frost")).toBeNull();
+  });
+});
+
+describe("App home button", () => {
+  it("leaves the settings page for Playback and clears the song search", async () => {
+    render(<App />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
+    expect(screen.getByRole("button", { name: "Display" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Search songs"), { target: { value: "abc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    expect(screen.queryByRole("button", { name: "Display" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Search songs")).toHaveValue("");
+  });
+});
+
+describe("App startup page", () => {
+  it("opens on Home even when the saved config names another page or song", async () => {
+    answers({ load_app_config: () => ({ ui_active_page: "playback", ui_selected_song: "song.mid" }) });
+    render(<App />);
+    expect(await screen.findByText("Recently played")).toBeInTheDocument();
+    expect(document.querySelector(".song-page")).toBeNull();
+  });
+
+  it("saves neither the open page nor the picked song", async () => {
+    answers();
+    render(<App />);
+    await openPlayback();
+    fireEvent.click(await screen.findByRole("button", { name: /, 1 save$/ }));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    const keys = tauriApi.invoke.mock.calls
+      .filter(([c]) => c === "save_app_config")
+      .flatMap(([, a]) => Object.keys((a as { patch: Record<string, unknown> }).patch));
+    expect(keys).not.toContain("ui_active_page");
+    expect(keys).not.toContain("ui_selected_song");
   });
 });

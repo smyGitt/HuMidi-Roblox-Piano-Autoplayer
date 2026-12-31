@@ -33,17 +33,10 @@ describe("transport bar media controls", () => {
     expect(controls()).toMatch(/align-items:\s*center/);
   });
 
-  it("glows on hover: a round gradient from the text color fading to transparent, no solid fill", () => {
-    const hover = ruleBody(".btn--glow:hover:not(:disabled)");
-    expect(hover).toMatch(/background:\s*var\(--glow\)/);
+  it("has no glowing background on hover: the glow buttons stay round and only change colour and scale", () => {
+    expect(() => ruleBody(".btn--glow:hover:not(:disabled)")).toThrow();
     expect(ruleBody(".btn--glow")).toMatch(/border-radius:\s*50%/);
-    expect(css.indexOf("\n.btn--glow:hover:not(:disabled) {")).toBeGreaterThan(css.indexOf("\n.btn--icon:hover:not(:disabled)"));
     expect(() => ruleBody(".transport-bar__controls .btn--icon:hover:not(:disabled)")).toThrow();
-    expect(hover).not.toMatch(/\d+px/);
-    const root = css.slice(css.indexOf(":root {"), css.indexOf("}", css.indexOf(":root {")));
-    expect(root).toMatch(
-      /--glow:\s*radial-gradient\(circle,\s*color-mix\(in srgb,\s*var\(--text_primary\)\s+var\(--glow-strength\),\s*transparent\),\s*transparent\s+var\(--glow-reach\)\)/,
-    );
   });
 
   it("has the glow strength and reach as named tokens in :root", () => {

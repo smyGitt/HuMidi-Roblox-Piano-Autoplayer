@@ -67,7 +67,7 @@ describe("ThresholdEditorDialog", () => {
   it("closes from the close button", () => {
     const onClose = vi.fn();
     renderDialog({ onClose });
-    fireEvent.click(screen.getByText("×"));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

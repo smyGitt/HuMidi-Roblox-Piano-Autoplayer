@@ -11,6 +11,7 @@ function dialog(overrides: Partial<Parameters<typeof EditFolderDialog>[0]> = {})
     midiPath: MIDI as string | null,
     thumbnail: null as string | null,
     onChangeImage: vi.fn(),
+    onRemoveImage: vi.fn(),
     onChangeMidi: vi.fn(),
     onRename: vi.fn().mockResolvedValue(null),
     onClose: vi.fn(),
@@ -163,5 +164,23 @@ describe("EditFolderDialog", () => {
     const { container, onClose } = dialog();
     fireEvent.click(container.ownerDocument.querySelector(".modal-overlay")!);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers Remove picture only when the folder has a picture, and it asks to remove it", () => {
+    const withImage = dialog({ thumbnail: "data:image/png;base64,AAA" });
+    fireEvent.click(screen.getByRole("button", { name: "Remove picture" }));
+    expect(withImage.props.onRemoveImage).toHaveBeenCalledTimes(1);
+    expect(withImage.props.onChangeImage).not.toHaveBeenCalled();
+    withImage.unmount();
+    dialog();
+    expect(screen.queryByRole("button", { name: "Remove picture" })).toBeNull();
+  });
+
+  it("puts Remove picture under the picture, with a trash icon", () => {
+    dialog({ thumbnail: "data:image/png;base64,AAA" });
+    const button = screen.getByRole("button", { name: "Remove picture" });
+    expect(button.closest(".edit-folder__picture")).not.toBeNull();
+    expect(button.closest(".edit-folder__image")).toBeNull();
+    expect(button.querySelector("svg")).not.toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ImageIcon, MusicNoteIcon } from "@phosphor-icons/react";
+import { ImageIcon, MusicNoteIcon, TrashIcon } from "@phosphor-icons/react";
 import { Modal } from "../components/Modal";
 import { Button } from "../components/Button";
 import { Label } from "../components/Label";
@@ -10,8 +10,10 @@ const EDIT_DIALOG_WIDTH = 520;
 interface EditFolderDialogProps {
   name: string;
   midiPath: string | null;
+  showMidi?: boolean;
   thumbnail: string | null;
   onChangeImage: () => void;
+  onRemoveImage: () => void;
   onChangeMidi: () => void;
   onRename: (name: string) => Promise<string | null>;
   onClose: () => void;
@@ -20,8 +22,10 @@ interface EditFolderDialogProps {
 export function EditFolderDialog({
   name,
   midiPath,
+  showMidi = true,
   thumbnail,
   onChangeImage,
+  onRemoveImage,
   onChangeMidi,
   onRename,
   onClose,
@@ -84,6 +88,12 @@ export function EditFolderDialog({
               <ImageIcon weight="fill" />
             </Button>
           </div>
+          {thumbnail && (
+            <Button aria-label="Remove picture" title="Remove picture" onClick={onRemoveImage}>
+              <TrashIcon weight="fill" />
+              Remove
+            </Button>
+          )}
         </div>
         <div className="edit-folder__field">
           <Label>Name</Label>
@@ -98,13 +108,15 @@ export function EditFolderDialog({
           />
           {error && <span className="save-dialog__error">{error}</span>}
         </div>
-        <div className="edit-folder__field">
-          <Label>MIDI location</Label>
-          <div className="edit-folder__location">
-            <TextInput aria-label="MIDI location" readOnly value={midiPath ?? ""} placeholder="No MIDI chosen" />
-            <Button onClick={onChangeMidi}>Browse</Button>
+        {showMidi && (
+          <div className="edit-folder__field">
+            <Label>MIDI location</Label>
+            <div className="edit-folder__location">
+              <TextInput aria-label="MIDI location" readOnly value={midiPath ?? ""} placeholder="No MIDI chosen" />
+              <Button onClick={onChangeMidi}>Browse</Button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </Modal>
   );

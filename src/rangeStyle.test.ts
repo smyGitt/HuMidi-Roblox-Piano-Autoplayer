@@ -180,16 +180,14 @@ describe("disabled sliders", () => {
 });
 
 describe("humanize slider row layout", () => {
-  it("is a two column grid: the switch inline with the title in the first row, centered against it", () => {
+  it("is a three column grid: switch, name and slider, centered on one line", () => {
     const row = ruleBody(".hum-row");
     expect(row).toMatch(/display:\s*grid/);
-    expect(row).toMatch(/grid-template-columns:\s*auto\s+1fr/);
+    expect(row).toMatch(/grid-template-columns:\s*auto\s+var\(--row-name-width\)\s+1fr/);
     expect(row).toMatch(/align-items:\s*center/);
   });
 
-  it("puts the slider under the title, in the second column, starting where the title starts", () => {
-    const slider = ruleBody(".hum-row > .slider-spinbox");
-    expect(slider).toMatch(/grid-column:\s*2/);
+  it("has no stacked wrapper for the slider", () => {
     expect(appCss).not.toMatch(/\.hum-row__stack/);
   });
 

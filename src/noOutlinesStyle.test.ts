@@ -36,7 +36,7 @@ describe("tabs", () => {
     expectNoOutline(".btn--tab");
     const active = ruleBody(".btn--tab.btn--active");
     expect(active).not.toMatch(/margin-bottom/);
-    expect(active).toMatch(/background:\s*var\(--bg_primary\)/);
+    expect(active).toMatch(/background:\s*transparent/);
   });
 
 });
@@ -44,8 +44,8 @@ describe("tabs", () => {
 describe("left sidebar", () => {
   it("has no line on its right edge and is exactly the sidebar width, with the page area starting right after it", () => {
     expectNoOutline(".sidebar");
-    expect(ruleBody(".sidebar")).toMatch(/width:\s*var\(--sidebar-width\);/);
-    expect(ruleBody(".app-page-area")).toMatch(/margin-left:\s*var\(--sidebar-width\);/);
+    expect(ruleBody(".sidebar")).toMatch(/width:\s*var\(--sidebar-list-width\);/);
+    expect(ruleBody(".app-page-area")).toMatch(/margin-left:\s*calc\(var\(--sidebar-list-width\) \+ var\(--card-gap\)\);/);
   });
 });
 
@@ -125,8 +125,8 @@ describe("no outlines anywhere", () => {
 
   it("keeps default and accent buttons findable with a fill instead of a line", () => {
     expect(ruleBody(".btn--default")).toMatch(/background:\s*var\(--bg_input\)/);
-    expect(ruleBody(".btn--accent")).toMatch(/background:\s*var\(--bg_input\)/);
-    expect(ruleBody(".btn--accent")).toMatch(/color:\s*var\(--accent\)/);
+    expect(ruleBody(".btn--accent")).toMatch(/background:\s*var\(--accent\)/);
+    expect(ruleBody(".btn--accent")).toMatch(/color:\s*var\(--accent_contrast\)/);
     expect(ruleBody(".btn--accent")).not.toMatch(/border/);
     expect(ruleBody(".btn--accent:disabled")).not.toMatch(/border/);
   });

@@ -1,5 +1,6 @@
-import { render } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setUiLocked } from "../lib/interactionLock";
 import { Modal } from "./Modal";
 
 function modalElement(): HTMLElement {
@@ -20,5 +21,29 @@ describe("Modal height", () => {
   it("fits its content when asked for auto", () => {
     render(<Modal title="T" height="auto" onClose={vi.fn()}>x</Modal>);
     expect(modalElement().style.height).toBe("auto");
+  });
+});
+
+describe("Modal and the interaction lock", () => {
+  afterEach(() => setUiLocked(false));
+
+  it("closes when the lock turns on", () => {
+    const onClose = vi.fn();
+    render(<Modal title="T" onClose={onClose}>x</Modal>);
+    act(() => setUiLocked(true));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes right away when it opens during the lock", () => {
+    const onClose = vi.fn();
+    setUiLocked(true);
+    render(<Modal title="T" onClose={onClose}>x</Modal>);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays open when no song is playing", () => {
+    const onClose = vi.fn();
+    render(<Modal title="T" onClose={onClose}>x</Modal>);
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

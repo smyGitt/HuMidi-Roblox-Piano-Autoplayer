@@ -22,7 +22,7 @@ describe("PlaybackFailedDialog", () => {
   it("dismisses with the close button too", () => {
     const onDismiss = vi.fn();
     render(<PlaybackFailedDialog message={REASON} onDismiss={onDismiss} />);
-    fireEvent.click(screen.getByRole("button", { name: "×" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 });
