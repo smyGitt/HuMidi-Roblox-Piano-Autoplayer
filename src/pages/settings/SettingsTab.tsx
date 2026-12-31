@@ -80,6 +80,14 @@ function DisplayPage() {
           <ToggleSwitch checked={settings.showStatusText} onChange={settings.setShowStatusText} label="Show Status Text" />
           <Platforms id="showStatusText" />
         </div>
+        <div className="control-row">
+          <ToggleSwitch
+            checked={settings.hideMidiExtension}
+            onChange={settings.setHideMidiExtension}
+            label="Hide .mid in Song Titles"
+          />
+          <Platforms id="hideMidiExtension" />
+        </div>
       </Card>
 
       <Card title="Visualizer">

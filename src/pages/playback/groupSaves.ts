@@ -1,4 +1,4 @@
-import type { SongFolder } from "../../lib/tauri";
+import type { SongFolder, SongSource } from "../../lib/tauri";
 
 export interface SaveGroup<T> {
   songId: string;
@@ -8,6 +8,7 @@ export interface SaveGroup<T> {
 
 export interface FolderGroup<T> extends SaveGroup<T> {
   midiPath: string | null;
+  source: SongSource;
 }
 
 export function groupSavesBySong<T extends { songId: string; songName: string }>(saves: T[]): SaveGroup<T>[] {
@@ -24,12 +25,12 @@ export function withSongFolders<T>(groups: SaveGroup<T>[], folders: SongFolder[]
   const byId = new Map(folders.map((f) => [f.song_id, f]));
   const merged: FolderGroup<T>[] = groups.map((g) => {
     const folder = byId.get(g.songId);
-    return { ...g, songName: folder?.name ?? g.songName, midiPath: folder?.midi_path ?? null };
+    return { ...g, songName: folder?.name ?? g.songName, midiPath: folder?.midi_path ?? null, source: folder?.source ?? "midi" };
   });
   const present = new Set(groups.map((g) => g.songId));
   for (const folder of folders) {
     if (!present.has(folder.song_id)) {
-      merged.push({ songId: folder.song_id, songName: folder.name, saves: [], midiPath: folder.midi_path });
+      merged.push({ songId: folder.song_id, songName: folder.name, saves: [], midiPath: folder.midi_path, source: folder.source ?? "midi" });
     }
   }
   return merged;

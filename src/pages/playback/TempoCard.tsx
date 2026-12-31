@@ -1,6 +1,7 @@
 import { Card } from "../../components/Card";
 import { SliderSpinbox } from "../../components/SliderSpinbox";
 import { NumberInput } from "../../components/Field";
+import { tempoSummary } from "./sectionSummaries";
 
 const MIN_TEMPO_PERCENT = 10;
 const MAX_TEMPO_PERCENT = 500;
@@ -25,6 +26,7 @@ export function TempoCard({ tempo, originalBpm, onTempoChange }: TempoCardProps)
     <Card
       title="TEMPO"
       className="tempo-card"
+      accordion={{ summary: tempoSummary(tempo, originalBpm) }}
       side={
         <>
           <div className="tempo-card__stat">

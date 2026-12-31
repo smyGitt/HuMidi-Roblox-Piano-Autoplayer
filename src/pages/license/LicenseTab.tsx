@@ -117,6 +117,8 @@ dirs / rand / chrono
 `,
 
   "Phosphor Icons": MIT_LICENSE("2020", "Phosphor Icons"),
+
+  Thanks: `Thank you, Lancy, for helping troubleshoot the Mac issues in HuMidi.`,
 };
 
 const NAV_ITEMS = Object.keys(LICENSE_TEXTS);

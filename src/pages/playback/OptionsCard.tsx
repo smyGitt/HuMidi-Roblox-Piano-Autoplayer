@@ -3,14 +3,16 @@ import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
 import { ToggleSwitch } from "../../components/ToggleSwitch";
 import type { PlaybackConfig } from "./types";
 import { Button } from "../../components/Button";
+import { optionsSummary } from "./sectionSummaries";
 
 interface OptionsCardProps {
   config: PlaybackConfig;
   onChange: (patch: Partial<PlaybackConfig>) => void;
   onReset: () => void;
+  defaultOpen?: boolean;
 }
 
-export function OptionsCard({ config, onChange, onReset }: OptionsCardProps) {
+export function OptionsCard({ config, onChange, onReset, defaultOpen }: OptionsCardProps) {
   return (
     <Card
       title="OPTIONS"
@@ -20,6 +22,7 @@ export function OptionsCard({ config, onChange, onReset }: OptionsCardProps) {
         </Button>
       }
       className="options-card"
+      accordion={{ summary: optionsSummary(config), defaultOpen }}
     >
       <div className="control-row">
         <ToggleSwitch

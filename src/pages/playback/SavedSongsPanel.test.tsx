@@ -7,8 +7,8 @@ function save(name: string, songId: string, songName: string): SavedSong {
   return { filepath: `C:\\saves\\${name}.json`, saveName: name, songName, timeStr: "10:00", songId };
 }
 
-function folder(songId: string, name: string, midiPath: string | null): SongFolder {
-  return { song_id: songId, name, midi_path: midiPath };
+function folder(songId: string, name: string, midiPath: string | null, source: SongFolder["source"] = "midi"): SongFolder {
+  return { song_id: songId, name, midi_path: midiPath, source };
 }
 
 function panel(saves: SavedSong[], thumbnails: Record<string, string> = {}, folders: SongFolder[] = []) {
@@ -20,6 +20,7 @@ function panel(saves: SavedSong[], thumbnails: Record<string, string> = {}, fold
     onRefresh: vi.fn(),
     onOpenAll: vi.fn(),
     onChangeImage: vi.fn(),
+    onRemoveImage: vi.fn(),
     onLoad: vi.fn(),
     onLoadAndEdit: vi.fn(),
     onRename: vi.fn(),
@@ -46,7 +47,7 @@ describe("SavedSongsPanel", () => {
     const { container } = panel(SAVES);
     expect(container.querySelectorAll(".folder-tile")).toHaveLength(2);
     expect(screen.getByRole("button", { name: "Moonlight, 2 saves" })).toBeTruthy();
-    expect(container.querySelectorAll(".save-card")).toHaveLength(0);
+    expect(container.querySelectorAll(".save-track")).toHaveLength(0);
   });
 
   it("gives a folder its song's thumbnail and the others the placeholder", () => {
@@ -59,55 +60,53 @@ describe("SavedSongsPanel", () => {
   it("opening a folder lists only that song's saves", () => {
     const { container } = panel(SAVES);
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    expect([...container.querySelectorAll(".save-card")].map((c) => c.textContent)).toEqual([
+    expect([...container.querySelectorAll(".save-track")].map((c) => c.textContent)).toEqual([
       expect.stringContaining("one"),
       expect.stringContaining("three"),
     ]);
     expect(container.querySelectorAll(".folder-tile")).toHaveLength(0);
   });
 
-  it("clicking a save row expands it with the save actions instead of opening a dialog", () => {
-    panel(SAVES);
+  /** Opens the vertical-dots menu of the save row with this name. */
+  function openMenu(name: string) {
+    const row = screen.getByText(name).closest(".save-track") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Save actions" }));
+  }
+
+  it("clicking a save row does nothing: there is no expand panel", () => {
+    const { container } = panel(SAVES);
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    expect(screen.queryByRole("button", { name: "Load" })).toBeNull();
     fireEvent.click(screen.getByText("three"));
+    expect(container.querySelector(".save-track__actions")).toBeNull();
+    expect(screen.queryByRole("menu")).toBeNull();
     for (const name of ["Load", "Load and Edit", "Rename", "Delete"]) {
-      expect(screen.getByRole("button", { name })).toBeTruthy();
+      expect(screen.queryByRole("button", { name })).toBeNull();
     }
   });
 
-  it("clicking the expanded row again collapses it", () => {
+  it("the vertical-dots button opens a menu with Load, Load and Edit, Rename and Delete", () => {
     panel(SAVES);
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    fireEvent.click(screen.getByText("three"));
-    fireEvent.click(screen.getByText("three"));
-    expect(screen.queryByRole("button", { name: "Load" })).toBeNull();
+    openMenu("three");
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Load", "Load and Edit", "Rename", "Delete"]);
   });
 
-  it("only one row is expanded at a time", () => {
+  it("Escape closes the menu", () => {
     panel(SAVES);
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    fireEvent.click(screen.getByText("one"));
-    fireEvent.click(screen.getByText("three"));
-    expect(screen.getAllByRole("button", { name: "Load" })).toHaveLength(1);
+    openMenu("three");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("clicking an action does not collapse the row", () => {
-    panel(SAVES);
-    fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    fireEvent.click(screen.getByText("three"));
-    const ask = vi.spyOn(window, "prompt").mockReturnValue(null);
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
-    ask.mockRestore();
-    expect(screen.getByRole("button", { name: "Load" })).toBeTruthy();
-  });
-
-  it("Load and Load and Edit report the expanded save's path", () => {
+  it("Load and Load and Edit report the save's path and close the menu", () => {
     const { onLoad, onLoadAndEdit } = panel(SAVES);
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    fireEvent.click(screen.getByText("three"));
-    fireEvent.click(screen.getByRole("button", { name: "Load" }));
-    fireEvent.click(screen.getByRole("button", { name: "Load and Edit" }));
+    openMenu("three");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Load" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    openMenu("three");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Load and Edit" }));
     expect(onLoad).toHaveBeenCalledWith(SAVES[2].filepath);
     expect(onLoadAndEdit).toHaveBeenCalledWith(SAVES[2].filepath);
   });
@@ -116,8 +115,8 @@ describe("SavedSongsPanel", () => {
     const { onRename } = panel(SAVES);
     const ask = vi.spyOn(window, "prompt").mockReturnValue("renamed");
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    fireEvent.click(screen.getByText("three"));
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    openMenu("three");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
     expect(ask).toHaveBeenCalledWith("New name", "three");
     expect(onRename).toHaveBeenCalledWith(SAVES[2].filepath, "renamed");
     ask.mockRestore();
@@ -127,13 +126,11 @@ describe("SavedSongsPanel", () => {
     const { onRename } = panel(SAVES);
     const ask = vi.spyOn(window, "prompt");
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    fireEvent.click(screen.getByText("three"));
-    ask.mockReturnValueOnce(null);
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
-    ask.mockReturnValueOnce("three");
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
-    ask.mockReturnValueOnce("   ");
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    for (const answer of [null, "three", "   "]) {
+      ask.mockReturnValueOnce(answer);
+      openMenu("three");
+      fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    }
     expect(onRename).not.toHaveBeenCalled();
     ask.mockRestore();
   });
@@ -142,41 +139,16 @@ describe("SavedSongsPanel", () => {
     const { onDelete } = panel(SAVES);
     const confirm = vi.spyOn(window, "confirm");
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    fireEvent.click(screen.getByText("three"));
     confirm.mockReturnValueOnce(false);
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    openMenu("three");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     expect(onDelete).not.toHaveBeenCalled();
     confirm.mockReturnValueOnce(true);
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    openMenu("three");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     expect(confirm).toHaveBeenLastCalledWith('Delete "three"? This cannot be undone.');
     expect(onDelete).toHaveBeenCalledWith(SAVES[2].filepath);
     confirm.mockRestore();
-  });
-
-  it("collapses when the expanded save disappears", () => {
-    const handlers = panel(SAVES);
-    fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    fireEvent.click(screen.getByText("three"));
-    const { rerender, onRefresh, onOpenAll, onChangeImage, onLoad, onLoadAndEdit, onRename, onDelete, onAddMidi, onRenameFolder, onReplaceMidi, onLoadMidi } = handlers;
-    rerender(
-      <SavedSongsPanel
-        saves={[SAVES[0], SAVES[1]]}
-        thumbnails={{}}
-        folders={[]}
-        onAddMidi={onAddMidi}
-        onRenameFolder={onRenameFolder}
-        onReplaceMidi={onReplaceMidi}
-        onLoadMidi={onLoadMidi}
-        onRefresh={onRefresh}
-        onOpenAll={onOpenAll}
-        onChangeImage={onChangeImage}
-        onLoad={onLoad}
-        onLoadAndEdit={onLoadAndEdit}
-        onRename={onRename}
-        onDelete={onDelete}
-      />,
-    );
-    expect(screen.queryByRole("button", { name: "Load" })).toBeNull();
   });
 
   it("the back button returns to the folders", () => {
@@ -184,11 +156,11 @@ describe("SavedSongsPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
     fireEvent.click(screen.getByTitle("Back to folders"));
     expect(container.querySelectorAll(".folder-tile")).toHaveLength(2);
-    expect(container.querySelectorAll(".save-card")).toHaveLength(0);
+    expect(container.querySelectorAll(".save-track")).toHaveLength(0);
   });
 
   it("returns to the folders when the open folder's saves are gone", () => {
-    const { container, rerender, onRefresh, onOpenAll, onChangeImage, onLoad, onLoadAndEdit, onRename, onDelete, onAddMidi, onRenameFolder, onReplaceMidi, onLoadMidi } = panel(SAVES);
+    const { container, rerender, onRefresh, onOpenAll, onChangeImage, onRemoveImage, onLoad, onLoadAndEdit, onRename, onDelete, onAddMidi, onRenameFolder, onReplaceMidi, onLoadMidi } = panel(SAVES);
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
     rerender(
       <SavedSongsPanel
@@ -202,6 +174,7 @@ describe("SavedSongsPanel", () => {
         onRefresh={onRefresh}
         onOpenAll={onOpenAll}
         onChangeImage={onChangeImage}
+        onRemoveImage={onRemoveImage}
         onLoad={onLoad}
         onLoadAndEdit={onLoadAndEdit}
         onRename={onRename}
@@ -209,7 +182,7 @@ describe("SavedSongsPanel", () => {
       />,
     );
     expect(container.querySelectorAll(".folder-tile")).toHaveLength(1);
-    expect(container.querySelectorAll(".save-card")).toHaveLength(0);
+    expect(container.querySelectorAll(".save-track")).toHaveLength(0);
   });
 
   it("has no title", () => {
@@ -350,7 +323,7 @@ describe("SavedSongsPanel", () => {
       const { container } = panel(SAVES);
       fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
       type("thr");
-      expect([...container.querySelectorAll(".save-row .save-card__name")].map((n) => n.textContent)).toEqual(["three"]);
+      expect([...container.querySelectorAll(".save-track__name")].map((n) => n.textContent)).toEqual(["three"]);
     });
 
     it("inside a folder it says so when no save matches, but not for an empty folder", () => {
@@ -559,6 +532,23 @@ describe("SavedSongsPanel", () => {
     expect(onLoadMidi).not.toHaveBeenCalled();
   });
 
+  it("a text sheet song shows Load sheet, enabled without a MIDI path, and loads through the same handler", () => {
+    const { onLoadMidi } = panel([], {}, [folder("t1", "Nocturne", null, "text_sheet")]);
+    fireEvent.click(screen.getByRole("button", { name: "Nocturne, 0 saves" }));
+    expect(screen.queryByRole("button", { name: "Load MIDI" })).toBeNull();
+    const load = screen.getByRole("button", { name: "Load sheet" }) as HTMLButtonElement;
+    expect(load.disabled).toBe(false);
+    fireEvent.click(load);
+    expect(onLoadMidi).toHaveBeenCalledWith("t1");
+  });
+
+  it("the edit dialog of a text sheet song has no MIDI location, and a MIDI folder's still does", () => {
+    panel([], {}, [folder("t1", "Nocturne", null, "text_sheet")]);
+    fireEvent.click(screen.getByRole("button", { name: "Nocturne, 0 saves" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.queryByLabelText("MIDI location")).toBeNull();
+  });
+
   it("Load MIDI is disabled for a folder known only from saves, with no stored MIDI path", () => {
     panel(SAVES);
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
@@ -582,7 +572,7 @@ describe("SavedSongsPanel", () => {
   });
 
   it("returns to the folders when an open empty folder disappears from the list", () => {
-    const { container, rerender, onRefresh, onOpenAll, onChangeImage, onLoad, onLoadAndEdit, onRename, onDelete, onAddMidi, onRenameFolder, onReplaceMidi, onLoadMidi } = panel([], {}, [folder("f1", "New folder", null)]);
+    const { container, rerender, onRefresh, onOpenAll, onChangeImage, onRemoveImage, onLoad, onLoadAndEdit, onRename, onDelete, onAddMidi, onRenameFolder, onReplaceMidi, onLoadMidi } = panel([], {}, [folder("f1", "New folder", null)]);
     fireEvent.click(screen.getByRole("button", { name: "New folder, 0 saves" }));
     rerender(
       <SavedSongsPanel
@@ -592,6 +582,7 @@ describe("SavedSongsPanel", () => {
         onRefresh={onRefresh}
         onOpenAll={onOpenAll}
         onChangeImage={onChangeImage}
+        onRemoveImage={onRemoveImage}
         onLoad={onLoad}
         onLoadAndEdit={onLoadAndEdit}
         onRename={onRename}
@@ -664,6 +655,17 @@ describe("SavedSongsPanel", () => {
       const { inModal, onChangeImage } = openEdit(SAVES, {}, MOON, "Moonlight.mid, 2 saves");
       fireEvent.click(inModal.getByRole("button", { name: "Change picture" }));
       expect(onChangeImage).toHaveBeenCalledWith("s1");
+    });
+
+    it("Remove picture asks to remove that song's picture, and is missing when it has none", () => {
+      const { inModal, onRemoveImage } = openEdit(SAVES, { s1: "data:image/png;base64,AAA" }, MOON, "Moonlight.mid, 2 saves");
+      fireEvent.click(inModal.getByRole("button", { name: "Remove picture" }));
+      expect(onRemoveImage).toHaveBeenCalledWith("s1");
+    });
+
+    it("has no Remove picture button for a song without a picture", () => {
+      const { inModal } = openEdit(SAVES, {}, MOON, "Moonlight.mid, 2 saves");
+      expect(inModal.queryByRole("button", { name: "Remove picture" })).toBeNull();
     });
 
     it("Browse asks to replace that folder's MIDI", () => {

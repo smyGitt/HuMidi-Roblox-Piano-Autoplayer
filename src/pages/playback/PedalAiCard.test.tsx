@@ -139,7 +139,7 @@ describe("PedalAiCard curve editor", () => {
     expect(screen.queryByText("Edit threshold curves")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTitle("Edit curves"));
     expect(screen.getByText("Edit threshold curves")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("×"));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByText("Edit threshold curves")).not.toBeInTheDocument();
   });
 

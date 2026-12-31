@@ -26,7 +26,12 @@ describe("groupSavesBySong", () => {
 });
 
 describe("withSongFolders", () => {
-  const folder = (song_id: string, name: string, midi_path: string | null) => ({ song_id, name, midi_path });
+  const folder = (song_id: string, name: string, midi_path: string | null, source: "midi" | "text_sheet" = "midi") => ({
+    song_id,
+    name,
+    midi_path,
+    source,
+  });
 
   it("keeps save groups as they are when there are no song folders", () => {
     const groups = withSongFolders(groupSavesBySong([save("a", "s1", "Song")]), []);
@@ -45,6 +50,20 @@ describe("withSongFolders", () => {
     expect(groups).toHaveLength(1);
     expect(groups[0].songName).toBe("New.mid");
     expect(groups[0].midiPath).toBe("C:\New.mid");
+  });
+
+  it("carries the source of a folder, and treats a group with no folder as midi", () => {
+    const groups = withSongFolders(groupSavesBySong([save("a", "s1"), save("b", "s2")]), [
+      folder("s1", "Sheet", null, "text_sheet"),
+      folder("f1", "Empty sheet", null, "text_sheet"),
+      folder("f2", "Empty midi", null),
+    ]);
+    expect(groups.map((g) => [g.songId, g.source])).toEqual([
+      ["s1", "text_sheet"],
+      ["s2", "midi"],
+      ["f1", "text_sheet"],
+      ["f2", "midi"],
+    ]);
   });
 
   it("keeps the order of the song folders for the ones without saves", () => {

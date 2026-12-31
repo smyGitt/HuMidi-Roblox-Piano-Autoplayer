@@ -35,4 +35,27 @@ describe("LicenseTab", () => {
     fireEvent.click(screen.getByText("Phosphor Icons"));
     expect(screen.getByText(/Copyright \(c\) 2020 Phosphor Icons/)).toBeInTheDocument();
   });
+
+  it("Thanks tab thanks Lancy for helping troubleshoot Mac issues", () => {
+    render(<LicenseTab />);
+    fireEvent.click(screen.getByText("Thanks"));
+    expect(screen.getByText(/Thank you, Lancy/)).toBeInTheDocument();
+    expect(screen.getByText(/troubleshoot/)).toBeInTheDocument();
+    expect(screen.getByText(/Mac/)).toBeInTheDocument();
+  });
+
+  it("keeps the thanks out of the license and credits tabs", () => {
+    render(<LicenseTab />);
+    ["HuMidi", "PedalAI Dataset", "Third-Party Libraries", "Phosphor Icons"].forEach((name) => {
+      fireEvent.click(screen.getByText(name));
+      expect(screen.queryByText(/Lancy/)).not.toBeInTheDocument();
+    });
+  });
+
+  it("puts Thanks after Phosphor Icons so persisted tab indexes keep pointing at the same license", () => {
+    render(<LicenseTab />);
+    const phosphor = screen.getByText("Phosphor Icons");
+    const thanks = screen.getByText("Thanks");
+    expect(phosphor.compareDocumentPosition(thanks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });

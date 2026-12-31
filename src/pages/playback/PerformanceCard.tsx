@@ -6,6 +6,7 @@ import { Button } from "../../components/Button";
 import { NumberInput, Select } from "../../components/Field";
 import { Label } from "../../components/Label";
 import { InfoTip } from "../../components/InfoTip";
+import { performanceSummary } from "./sectionSummaries";
 
 const PEDAL_STYLE_NOTE = "PedalAI or Adaptive is recommended, or pick None or no pedal event generation";
 
@@ -31,8 +32,9 @@ export function PerformanceCard({ config, onChange, onReset, midiPedalAvailable 
         </Button>
       }
       className="performance-card"
+      accordion={{ summary: performanceSummary(config) }}
     >
-      <div className="control-row">
+      <div className="control-row control-row--aligned">
         <div className="control-row__label">
           <Label>Pedal Style</Label>
           <InfoTip text={PEDAL_STYLE_NOTE} />
@@ -56,7 +58,7 @@ export function PerformanceCard({ config, onChange, onReset, midiPedalAvailable 
         />
       </div>
 
-      <div className="control-row">
+      <div className="control-row control-row--aligned">
         <div className="control-row__label">
           <Label>Transpose</Label>
         </div>

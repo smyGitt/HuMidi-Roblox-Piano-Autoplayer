@@ -169,6 +169,20 @@ describe("SettingsTab > Display page", () => {
     expect(button.nextElementSibling?.className).toBe("platform-icons");
   });
 
+  it("has a Hide .mid in song titles switch in the Display page, on by default", () => {
+    renderSettings();
+    const toggle = screen.getByRole("switch", { name: "Hide .mid in Song Titles" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(toggle.closest(".control-row")?.querySelector(".platform-icons")).not.toBeNull();
+  });
+
+  it("the Hide .mid switch turns off and persists under hide_midi_extension", async () => {
+    renderSettings();
+    fireEvent.click(screen.getByRole("switch", { name: "Hide .mid in Song Titles" }));
+    await waitFor(() => expect(tauriMocks.saveAppConfig).toHaveBeenCalledWith({ hide_midi_extension: false }));
+    expect(screen.getByRole("switch", { name: "Hide .mid in Song Titles" }).getAttribute("aria-checked")).toBe("false");
+  });
+
   it("the Appearance card has no footer any more", () => {
     renderSettings();
     const card = screen.getByText("Theme").closest(".card") as HTMLElement;
@@ -461,7 +475,7 @@ vi.mock("./settingsPlatforms", async () => {
 
 describe("SettingsTab > platform icons", () => {
   const PAGES = [
-    { page: "Display", controls: 10 },
+    { page: "Display", controls: 11 },
     { page: "Files", controls: 3 },
     { page: "Hotkey", controls: 3 },
     { page: "System", controls: 4 },
