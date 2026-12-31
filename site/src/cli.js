@@ -9,7 +9,7 @@ const FIRST_USER_ARGUMENT = 2;
 const DATE_LENGTH = 10;
 const WIKI_FOLDER = "wiki";
 const SITE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const FONT_PATH = resolve(SITE_ROOT, "..", "src", "assets", "fonts", "Inter-Variable.ttf");
+const FONT_PATH = resolve(SITE_ROOT, "assets", "Inter-Variable.ttf");
 const ASSETS_DIR = resolve(SITE_ROOT, "assets");
 
 const options = parseArgs(globalThis.process.argv.slice(FIRST_USER_ARGUMENT));
