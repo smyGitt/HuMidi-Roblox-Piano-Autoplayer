@@ -7,6 +7,6 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
-    css: { include: [/App.css/] },
+    css: { include: [/App.css/, /online-midi\.css/, /drawers\.css/] },
   },
 });
