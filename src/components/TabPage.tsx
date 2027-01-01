@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
+import { useScrollEnds } from "../lib/useScrollEnds";
 import { Button } from "./Button";
+import { ScrollCarets } from "./ScrollCarets";
 
 interface TabPageProps {
   title?: string;
@@ -13,18 +15,23 @@ interface TabPageProps {
 }
 
 export function TabPage({ title, tabs, active, onChange, lead, overlay, hideTabs = false, children }: TabPageProps) {
+  const strip = useScrollEnds(tabs.length);
+  const overflowing = !(strip.atStart && strip.atEnd);
   return (
     <div className="tab-page">
       {!hideTabs && (
         <div className="tab-page__header">
           {title && <h1 className="tab-page__title">{title}</h1>}
           {lead}
-          <div className="tab-page__tabs">
-            {tabs.map((label, i) => (
-              <Button key={label} variant="tab" active={active === i} onClick={() => onChange(i)}>
-                {label}
-              </Button>
-            ))}
+          <div className="tab-page__tabs-wrap">
+            {overflowing && <ScrollCarets strip={strip} leftLabel="Scroll tabs left" rightLabel="Scroll tabs right" />}
+            <div className="tab-page__tabs" ref={strip.ref} onScroll={strip.onScroll}>
+              {tabs.map((label, i) => (
+                <Button key={label} variant="tab" active={active === i} data-label={label} onClick={() => onChange(i)}>
+                  {label}
+                </Button>
+              ))}
+            </div>
           </div>
         </div>
       )}

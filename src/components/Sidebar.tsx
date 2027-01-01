@@ -9,6 +9,7 @@ import {
   FolderOpenIcon,
   TextboxIcon,
   MagnifyingGlassIcon,
+  PlaylistIcon,
 } from "@phosphor-icons/react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Button } from "./Button";
@@ -26,7 +27,9 @@ import {
   type SongSource,
 } from "../lib/tauri";
 import { fileNameFromPath } from "../lib/fileNameFromPath";
-import { matchesQuery, matchesTag } from "../lib/songFilter";
+import { matchesQuery, matchesTag, showsPlaylists } from "../lib/songFilter";
+import { usePlaylists } from "../state/PlaylistsContext";
+import { playlistCover, type Playlist } from "../pages/playlist/playlists";
 import { MIDI_EXTENSIONS } from "../lib/midiExtensions";
 import { useLog } from "../state/LogContext";
 import { useHoverClose } from "../lib/useHoverClose";
@@ -75,6 +78,42 @@ function SongItem({
   );
 }
 
+function PlaylistItem({
+  playlist,
+  cover,
+  selected,
+  onOpen,
+}: {
+  playlist: Playlist;
+  cover: string | null;
+  selected: boolean;
+  onOpen: () => void;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const shown = cover && cover !== failedSrc ? cover : null;
+  return (
+    <Button
+      variant="bare"
+      className={`sidebar__song sidebar__playlist${selected ? " sidebar__song--selected" : ""}`}
+      aria-current={selected}
+      onClick={onOpen}
+      title={playlist.name}
+      aria-label={`Playlist ${playlist.name}`}
+    >
+      <span className="sidebar__song-image">
+        {shown ? (
+          <img src={shown} alt="" onError={() => setFailedSrc(shown)} />
+        ) : (
+          <span className="sidebar__song-placeholder">
+            <PlaylistIcon />
+          </span>
+        )}
+      </span>
+      <Label className="sidebar__song-name">{playlist.name}</Label>
+    </Button>
+  );
+}
+
 const TAGS = ["MIDI", "Text Sheet", "Playlist"] as const;
 type Tag = (typeof TAGS)[number];
 
@@ -85,10 +124,22 @@ interface SidebarProps {
   onFromText: () => void;
   selectedSongId: string | null;
   onSelectSong: (songId: string) => void;
+  selectedPlaylistId?: string | null;
+  onSelectPlaylist?: (playlistId: string, created?: boolean) => void;
 }
 
-export function Sidebar({ inert, collapsed, onToggle, onFromText, selectedSongId, onSelectSong }: SidebarProps) {
+export function Sidebar({
+  inert,
+  collapsed,
+  onToggle,
+  onFromText,
+  selectedSongId,
+  onSelectSong,
+  selectedPlaylistId = null,
+  onSelectPlaylist,
+}: SidebarProps) {
   const engine = usePlaybackEngine();
+  const playlistsApi = usePlaylists();
   const { appendLog } = useLog();
   const [menuOpen, setMenuOpen] = useState(false);
   // Hover is worked out from the pointer position and the sidebar's rectangle instead of from
@@ -259,6 +310,12 @@ export function Sidebar({ inert, collapsed, onToggle, onFromText, selectedSongId
       .filter((s) => matchesTag(s, tag) && matchesQuery(s.name, query))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [songs, tag, query]);
+  const sortedPlaylists = useMemo(() => {
+    if (!showsPlaylists(tag)) return [];
+    return playlistsApi.playlists
+      .filter((p) => matchesQuery(p.name, query))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [playlistsApi.playlists, tag, query]);
 
   useEffect(() => {
     syncThumb();
@@ -268,7 +325,7 @@ export function Sidebar({ inert, collapsed, onToggle, onFromText, selectedSongId
     observer.observe(el);
     Array.from(el.children).forEach((child) => observer.observe(child));
     return () => observer.disconnect();
-  }, [collapsed, sorted, syncThumb]);
+  }, [collapsed, sorted, sortedPlaylists, syncThumb]);
 
   return (
     <aside
@@ -320,7 +377,7 @@ export function Sidebar({ inert, collapsed, onToggle, onFromText, selectedSongId
             setMenuOpen((o) => !o);
           }}
         >
-          <PlusIcon weight="bold" />
+          <PlusIcon weight="regular" />
         </Button>
         {menuOpen &&
           menuAnchor &&
@@ -346,6 +403,18 @@ export function Sidebar({ inert, collapsed, onToggle, onFromText, selectedSongId
             >
               <TextboxIcon />
               From text
+            </Button>
+            <Button
+              variant="bare"
+              className="sidebar__menu-item"
+              role="menuitem"
+              onClick={() => {
+                setMenuOpen(false);
+                onSelectPlaylist?.(playlistsApi.create(), true);
+              }}
+            >
+              <PlaylistIcon />
+              New playlist
             </Button>
           </div>,
           document.body,
@@ -427,6 +496,15 @@ export function Sidebar({ inert, collapsed, onToggle, onFromText, selectedSongId
           syncThumb();
         }}
       >
+        {sortedPlaylists.map((playlist) => (
+          <PlaylistItem
+            key={playlist.id}
+            playlist={playlist}
+            cover={playlistCover(playlist, thumbnails)}
+            selected={playlist.id === selectedPlaylistId}
+            onOpen={() => onSelectPlaylist?.(playlist.id)}
+          />
+        ))}
         {sorted.map((song) => (
           <SongItem
             key={song.songId}

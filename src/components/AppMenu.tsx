@@ -5,8 +5,6 @@ import {
   DiscordLogoIcon,
   GearSixIcon,
   HouseIcon,
-  MusicNoteIcon,
-  WaveformIcon,
   type Icon as PhosphorIcon,
 } from "@phosphor-icons/react";
 import type { PageId } from "../pages/pageIds";
@@ -15,8 +13,6 @@ import { DiscordRedirectDialog } from "../dialogs/DiscordRedirectDialog";
 import { useHoverClose } from "../lib/useHoverClose";
 
 const NAV_ITEMS: { id: PageId; label: string; icon: PhosphorIcon }[] = [
-  { id: "playback", label: "Playback", icon: MusicNoteIcon },
-  { id: "visualizer", label: "Visualizer", icon: WaveformIcon },
   { id: "settings", label: "Settings", icon: GearSixIcon },
   { id: "debug", label: "Debug", icon: BugIcon },
   { id: "license", label: "About", icon: CertificateIcon },
@@ -26,10 +22,9 @@ interface AppMenuProps {
   activePage: PageId;
   onNavigate: (page: PageId) => void;
   onHome: () => void;
-  visualizerDisabled?: boolean;
 }
 
-export function AppMenu({ activePage, onNavigate, onHome, visualizerDisabled }: AppMenuProps) {
+export function AppMenu({ activePage, onNavigate, onHome }: AppMenuProps) {
   const [open, setOpen] = useState(false);
   const [discordOpen, setDiscordOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -79,7 +74,6 @@ export function AppMenu({ activePage, onNavigate, onHome, visualizerDisabled }: 
               variant="bare"
               className={`sidebar__menu-item app-menu__item${activePage === id ? " sidebar__menu-item--active" : ""}`}
               role="menuitem"
-              disabled={id === "visualizer" && visualizerDisabled}
               onClick={() => {
                 setOpen(false);
                 onNavigate(id);

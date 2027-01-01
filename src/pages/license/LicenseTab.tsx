@@ -119,6 +119,22 @@ dirs / rand / chrono
   "Phosphor Icons": MIT_LICENSE("2020", "Phosphor Icons"),
 
   Thanks: `Thank you, Lancy, for helping troubleshoot the Mac issues in HuMidi.`,
+
+  "dl-librescore": `dl-librescore
+https://github.com/LibreScore/dl-librescore
+
+HuMidi's "Find MIDI online" window runs the dl-librescore userscript,
+unmodified, on MuseScore score pages to download their MIDI. The script is
+kept in HuMidi's third_party folder next to its own copy of this license.
+dl-librescore is not an official MuseScore product and is not endorsed by
+MuseScore.
+
+A MIDI downloaded this way stays credited to its original author and keeps
+the link to its MuseScore score, both shown on the song page.
+
+License : MIT
+
+${MIT_LICENSE("2024", "LibreScore")}`,
 };
 
 const NAV_ITEMS = Object.keys(LICENSE_TEXTS);

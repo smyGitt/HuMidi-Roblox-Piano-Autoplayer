@@ -1,20 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { DotsThreeIcon, FolderOpenIcon, ImageIcon, PencilSimpleIcon, TrashIcon } from "@phosphor-icons/react";
+import { DotsThreeIcon, FolderOpenIcon, ImageIcon, ListPlusIcon, PencilSimpleIcon, TrashIcon } from "@phosphor-icons/react";
 import { Button } from "../../components/Button";
 import { useHoverClose } from "../../lib/useHoverClose";
 
 interface SongOptionsMenuProps {
   onEditThumbnail: () => void;
   onEditTitle: () => void;
-  /** Omitted while the song has no thumbnail. */
   onRemoveThumbnail?: () => void;
-  /** Omitted for text sheet songs, which have no MIDI file. */
   onChangeMidi?: () => void;
+  onAddToPlaylist?: () => void;
 }
 
-/** The song page's horizontal-dots button: one dropdown with the thumbnail, title and MIDI location edits, each on its own. */
-export function SongOptionsMenu({ onEditThumbnail, onEditTitle, onRemoveThumbnail, onChangeMidi }: SongOptionsMenuProps) {
+export function SongOptionsMenu({ onEditThumbnail, onEditTitle, onRemoveThumbnail, onChangeMidi, onAddToPlaylist }: SongOptionsMenuProps) {
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<{ top: number; left: number } | null>(null);
   const buttonRef = useRef<HTMLSpanElement>(null);
@@ -71,6 +69,12 @@ export function SongOptionsMenu({ onEditThumbnail, onEditTitle, onRemoveThumbnai
             role="menu"
             style={{ top: anchor.top, left: anchor.left }}
           >
+            {onAddToPlaylist && (
+              <Button variant="bare" className="sidebar__menu-item" role="menuitem" onClick={() => run(onAddToPlaylist)}>
+                <ListPlusIcon />
+                Add to playlist
+              </Button>
+            )}
             <Button variant="bare" className="sidebar__menu-item" role="menuitem" onClick={() => run(onEditThumbnail)}>
               <ImageIcon />
               Edit thumbnail

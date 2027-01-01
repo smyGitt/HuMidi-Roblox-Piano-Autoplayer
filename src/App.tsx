@@ -15,6 +15,11 @@ import {
   usePlaybackEngine,
 } from "./state/PlaybackEngineContext";
 import { SongImageProvider, useSongImage } from "./state/SongImageContext";
+import { PlaylistsProvider, usePlaylists } from "./state/PlaylistsContext";
+import { PlaylistPage } from "./pages/playlist/PlaylistPage";
+import { GenerateSavesDialog } from "./dialogs/GenerateSavesDialog";
+import { GeneratingSavesDialog } from "./dialogs/GeneratingSavesDialog";
+import { usePlaylistPlayback } from "./pages/playlist/usePlaylistPlayback";
 import { Sidebar } from "./components/Sidebar";
 import { AppMenu } from "./components/AppMenu";
 import { SongMenu } from "./components/SongMenu";
@@ -25,11 +30,17 @@ import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import { pageTransition, type PageTransition } from "./lib/pageTransition";
 import type { DrawerStack } from "./lib/drawerStack";
 import { DrawerProvider } from "./state/DrawerContext";
+import { VisualizerExtendProvider, VisualizerPanelProvider } from "./state/VisualizerPanelContext";
+import { isVisualizerExtended, parseExtendMode, type VisualizerExtendMode } from "./lib/visualizerExtend";
+import { VisualizerExtendControl } from "./components/VisualizerExtendControl";
+import { measureRequiredWidth, visualizerPanelFits } from "./lib/visualizerPanelFit";
+import { useOpenVisualizerOnPlay } from "./lib/useOpenVisualizerOnPlay";
 import { useLoadFlow } from "./lib/useLoadFlow";
 import { DRUM_CHANNEL, type TrackRow } from "./lib/partSelection";
 import { TransportBar } from "./components/TransportBar";
 import { FileHeader } from "./components/FileHeader";
 import { HeartButton } from "./components/HeartButton";
+import { VisualizerOptions } from "./components/VisualizerOptions";
 import { EmptySongHeader } from "./components/EmptySongHeader";
 import {
   TrackSelectionDialog,
@@ -63,7 +74,6 @@ import "./styles/polish.css";
 const PAGE_TITLES: Record<PageId, string> = {
   home: "Home",
   playback: "Playback",
-  visualizer: "Visualizer",
   translator: "Translator",
   settings: "Settings",
   debug: "Debug",
@@ -92,8 +102,32 @@ function AppShell() {
     false,
     { parse: parseBoolean },
   );
+  const [visualizerPanelOpen, setVisualizerPanelOpen] = usePersistedState(
+    "ui_visualizer_panel",
+    false,
+    { parse: parseBoolean },
+  );
+  const [extendMode, setExtendMode] = usePersistedState<VisualizerExtendMode>(
+    "ui_visualizer_extend_mode",
+    "manual",
+    { parse: parseExtendMode },
+  );
+  const [manualExtended, setManualExtended] = usePersistedState(
+    "ui_visualizer_extended",
+    false,
+    { parse: parseBoolean },
+  );
+  function toggleSidebar() {
+    const expanding = sidebarCollapsed;
+    if (expanding && visualizerPanelOpen && !visualizerPanelFits(window.innerWidth, measureRequiredWidth())) {
+      setVisualizerPanelOpen(false);
+    }
+    setSidebarCollapsed((c) => !c);
+  }
   // The song picked in the sidebar. It is only shown (Info tab, with its Load MIDI button), never loaded.
   const [selectedSongId, setSelectedSongId] = useState<string | null>(null);
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  const [newPlaylistId, setNewPlaylistId] = useState<string | null>(null);
   const selection = useMemo(() => (selectedSongId === null ? null : { songId: selectedSongId }), [selectedSongId]);
   const [songQuery, setSongQuery] = useState("");
   const [drawers, setDrawers] = useState<DrawerStack>([]);
@@ -106,8 +140,10 @@ function AppShell() {
   const searchBoxRef = useRef<HTMLDivElement>(null);
   // A picked song gets its own page on the Playback page, which replaces the loaded-song block.
   const songPageShown = selection !== null && activePage === "playback";
+  const playlistPageShown = selectedPlaylistId !== null && activePage === "playback";
   function openSongPage(songId: string) {
     setSongQuery("");
+    setSelectedPlaylistId(null);
     setSelectedSongId(songId);
     setActivePage("playback");
   }
@@ -138,28 +174,85 @@ function AppShell() {
   const {
     opacity,
     showStatusText,
-    showTimeline,
-    showPiano,
     switchToVisualizerOnPlay,
     showUpdatePrompt,
     resolveUpdatePrompt,
     updateAvailable,
     dismissUpdateAvailable,
   } = useAppSettings();
+  const visualizerPanel = {
+    open: visualizerPanelOpen,
+    toggle: () => setVisualizerPanelOpen((open) => !open),
+  };
   const engine = usePlaybackEngine();
+  const playbackRunning = engine.isPlaying && !engine.isPaused;
+  const visualizerExtended = isVisualizerExtended({
+    mode: extendMode,
+    manualExtended,
+    playing: playbackRunning,
+    panelOpen: visualizerPanelOpen,
+  });
+  const visualizerExtend = {
+    mode: extendMode,
+    extended: visualizerExtended,
+    // Pressing the button by hand overrides AUTO, so it leaves AUTO and keeps what the person asked for.
+    toggleExtend: () => {
+      setExtendMode("manual");
+      setManualExtended(!visualizerExtended);
+    },
+    toggleAuto: () => {
+      if (extendMode === "auto") {
+        setExtendMode("manual");
+        setManualExtended(visualizerExtended);
+      } else {
+        setExtendMode("auto");
+      }
+    },
+  };
   const [playRequested, setPlayRequested] = useState(false);
+  const engineRef = useRef(engine);
+  engineRef.current = engine;
+  const flowLoadedNotes = useRef(false);
   const loadFlow = useLoadFlow({
     setStack: setDrawers,
-    onFinish: (selection) => {
-      void engine.confirmTrackSelection(selection).then(() => setPlayRequested(true));
+    onPartsConfirmed: (selection) => {
+      if (selection.length === 0) return;
+      flowLoadedNotes.current = true;
+      void engineRef.current.ensureNotes(selection, false);
     },
-    onCancel: announceTrackSelectionCancelled,
+    onFinish: (selection) => {
+      flowLoadedNotes.current = false;
+      if (playlistPlayer.generation.handleFlowFinish(selection)) return;
+      void engineRef.current.ensureNotes(selection, true).then((compiled) => {
+        if (compiled) setPlayRequested(true);
+      });
+    },
+    onCancel: () => {
+      if (flowLoadedNotes.current) {
+        flowLoadedNotes.current = false;
+        void engineRef.current.clearSong();
+      }
+      playlistPlayer.generation.abort();
+      announceTrackSelectionCancelled();
+    },
   });
   useEffect(() => {
     if (!playRequested) return;
     setPlayRequested(false);
     void engine.play();
   }, [playRequested]);
+  const playlistPlayer = usePlaylistPlayback({
+    engine,
+    requestPlay: () => setPlayRequested(true),
+    loadFlow: {
+      expect: () => loadFlow.expect(),
+      dismiss: () => loadFlow.dismiss(),
+      label: (text) => loadFlow.setFinishLabel(text),
+      active: loadFlow.pending || loadFlow.flow !== null,
+    },
+    appendLog,
+    playlists: usePlaylists(),
+  });
   const songImage = useSongImage();
   const { config } = usePlaybackConfig();
 
@@ -175,7 +268,6 @@ function AppShell() {
   }, []);
 
   const drawerOverlay = drawers.length > 0 || loadFlow.pending;
-  const playbackRunning = engine.isPlaying && !engine.isPaused;
   // The engine's own dialogs (errors, permission) keep working, so they lift the lock while they show.
   const uiLocked = useInteractionLock(
     playbackRunning,
@@ -185,27 +277,17 @@ function AppShell() {
       engine.accessibilityMissing ||
       engine.legacyThresholdNotice,
   );
-  const visualizerAvailableRef = useRef(showTimeline || showPiano);
-  visualizerAvailableRef.current = showTimeline || showPiano;
-  const switchOnPlayRef = useRef(switchToVisualizerOnPlay);
-  switchOnPlayRef.current = switchToVisualizerOnPlay;
-  const wasRunningRef = useRef(false);
-
-  useEffect(() => {
-    if (
-      playbackRunning &&
-      !wasRunningRef.current &&
-      switchOnPlayRef.current &&
-      visualizerAvailableRef.current
-    ) {
-      setActivePage("visualizer");
-    }
-    wasRunningRef.current = playbackRunning;
-  }, [playbackRunning, setActivePage]);
+  useOpenVisualizerOnPlay({
+    running: playbackRunning,
+    enabled: switchToVisualizerOnPlay,
+    panelOpen: visualizerPanelOpen,
+    canOpen: () => sidebarCollapsed || visualizerPanelFits(window.innerWidth, measureRequiredWidth()),
+    open: () => setVisualizerPanelOpen(true),
+  });
 
   useEffect(() => {
     if (engine.tracks.length > 0 && engine.parts.length === 0) {
-      if (!loadFlow.startIfExpected(trackRows(engine.tracks))) setTrackSelectionOpen(true);
+      if (!loadFlow.startIfExpected(trackRows(engine.tracks)) && playlistPlayer.generation.job === null) setTrackSelectionOpen(true);
     }
   }, [engine.tracks]);
 
@@ -242,6 +324,8 @@ function AppShell() {
 
   return (
     <DrawerProvider value={{ stack: drawers, setStack: setDrawers, loadFlow, layer: drawerLayer }}>
+    <VisualizerPanelProvider value={visualizerPanel}>
+    <VisualizerExtendProvider value={visualizerExtend}>
     <div
       ref={windowRef}
       className={`app-window${isCollapsed ? " app-window--collapsed" : ""}${uiLocked ? " app-window--locked" : ""}`}
@@ -252,16 +336,17 @@ function AppShell() {
         <div className="app-topbar" inert={uiLocked || drawerOverlay}>
           <AppMenu
             activePage={activePage}
-            visualizerDisabled={!showTimeline && !showPiano}
             onHome={() => {
               setTranslatorImport(false);
               setSelectedSongId(null);
+              setSelectedPlaylistId(null);
               setSongQuery("");
               setActivePage("home");
             }}
             onNavigate={(page) => {
               setTranslatorImport(false);
               setSelectedSongId(null);
+              setSelectedPlaylistId(null);
               setActivePage(page);
             }}
           />
@@ -303,18 +388,27 @@ function AppShell() {
       )}
 
       {!isCollapsed && (
-        <div className="app-body" inert={uiLocked}>
+        <div className={`app-body${visualizerExtended ? " app-body--visualizer-extended" : ""}`} inert={uiLocked}>
           <Sidebar
             inert={drawerOverlay}
             collapsed={sidebarCollapsed}
-            onToggle={() => setSidebarCollapsed((c) => !c)}
+            onToggle={toggleSidebar}
             onFromText={() => {
               setTranslatorImport(true);
               setActivePage("translator");
             }}
             selectedSongId={selection?.songId ?? null}
             onSelectSong={(songId) => {
+              setSelectedPlaylistId(null);
               setSelectedSongId(songId);
+              setActivePage("playback");
+            }}
+            selectedPlaylistId={selectedPlaylistId}
+            onSelectPlaylist={(playlistId, created = false) => {
+              setNewPlaylistId(created ? playlistId : null);
+              setSongQuery("");
+              setSelectedSongId(null);
+              setSelectedPlaylistId(playlistId);
               setActivePage("playback");
             }}
           />
@@ -322,7 +416,7 @@ function AppShell() {
                         {engine.accessibilityNotice && (
               <AccessibilityNotice onDismiss={engine.dismissAccessibilityNotice} />
             )}
-            {songQuery.trim() === "" && activePage === "playback" && !songPageShown && <FileHeader content />}
+            {songQuery.trim() === "" && activePage === "playback" && !songPageShown && !playlistPageShown && <FileHeader content />}
             {songQuery.trim() === "" && fromTextShown && (
               <EmptySongHeader
                 title={fromTextTitle}
@@ -350,6 +444,7 @@ function AppShell() {
                   onOpenSong={openSongPage}
                   onBrowseLibrary={() => {
                     setSelectedSongId(null);
+                    setSelectedPlaylistId(null);
                     setActivePage("playback");
                   }}
                   onNewFromText={() => {
@@ -357,10 +452,20 @@ function AppShell() {
                     setActivePage("translator");
                   }}
                 />
+              ) : playlistPageShown && selectedPlaylistId !== null ? (
+                <>
+                  <PlaylistPage
+                    key={selectedPlaylistId}
+                    renameOnOpen={newPlaylistId === selectedPlaylistId}
+                    playlistId={selectedPlaylistId}
+                    player={playlistPlayer}
+                    onDeleted={() => setSelectedPlaylistId(null)}
+                    refreshKey={engine.saveCount}
+                  />
+                  <PlaybackTab drawersOnly />
+                </>
               ) : activePage === "playback" ? (
                 <PlaybackTab selection={selection} onFolderOpened={openSongPage} />
-              ) : activePage === "visualizer" ? (
-                <VisualizerTab />
               ) : activePage === "settings" ? (
                 <SettingsTab />
               ) : activePage === "translator" ? (
@@ -383,6 +488,27 @@ function AppShell() {
               )}
             </div>
           </div>
+          {visualizerPanelOpen && (
+            <aside className="visualizer-panel" aria-label="Visualizer">
+              <VisualizerOptions />
+              <VisualizerExtendControl />
+              <Button
+                variant="icon"
+                subtle
+                glow
+                size="md"
+                className="visualizer-panel__close"
+                aria-label="Close visualizer"
+                title="Close visualizer"
+                onClick={visualizerPanel.toggle}
+              >
+                <XIcon weight="regular" />
+              </Button>
+              <div className="visualizer-panel__content">
+                <VisualizerTab />
+              </div>
+            </aside>
+          )}
         </div>
       )}
 
@@ -439,6 +565,17 @@ function AppShell() {
         inert={uiLocked}
       />
 
+      {playlistPlayer.prompt && (
+        <GenerateSavesDialog
+          prompt={playlistPlayer.prompt}
+          onSetUp={() => void playlistPlayer.confirmPrompt()}
+          onPlaySaved={playlistPlayer.playSavedOnly}
+          onCancel={playlistPlayer.dismissPrompt}
+        />
+      )}
+      {playlistPlayer.generation.progress !== null && !playlistPlayer.generation.awaitingFlow && (
+        <GeneratingSavesDialog progress={playlistPlayer.generation.progress} onCancel={playlistPlayer.generation.cancel} />
+      )}
       {engine.blockedInput !== null && (
         <BlockedInputDialog
           message={engine.blockedInput}
@@ -475,6 +612,8 @@ function AppShell() {
         />
       )}
     </div>
+    </VisualizerExtendProvider>
+    </VisualizerPanelProvider>
     </DrawerProvider>
   );
 }
@@ -487,7 +626,9 @@ function App() {
           <PlaybackConfigProvider>
             <PlaybackEngineProvider>
               <SongImageProvider>
-                <AppShell />
+                <PlaylistsProvider>
+                  <AppShell />
+                </PlaylistsProvider>
               </SongImageProvider>
             </PlaybackEngineProvider>
           </PlaybackConfigProvider>

@@ -231,15 +231,17 @@ describe("SettingsTab > Display page", () => {
     expect(card.querySelector(".card__title")?.textContent).toBe("Saved Songs");
   });
 
-  it("Horizontal Scrolling sits in the Visualizer card, starts on, and persists under visualizer_horizontal", async () => {
+  it("no longer holds the timeline, horizontal scrolling, piano or pedal switches, which moved into the visualizer panel", () => {
     renderSettings();
-    const toggle = screen.getByText("Horizontal Scrolling").closest("[role='switch']") as HTMLElement;
-    const card = toggle.closest(".card") as HTMLElement;
-    expect(card.querySelector(".card__title")?.textContent).toBe("Visualizer");
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(toggle);
-    await waitFor(() => expect(tauriMocks.saveAppConfig).toHaveBeenCalledWith({ visualizer_horizontal: false }));
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    for (const label of ["Show Timeline", "Horizontal Scrolling", "Show Piano", "Show Piano Pedal"]) {
+      expect(screen.queryByText(label)).toBeNull();
+    }
+  });
+
+  it("keeps Open Visualizer on Play in the Visualizer card", () => {
+    renderSettings();
+    const toggle = screen.getByText("Open Visualizer on Play").closest("[role='switch']") as HTMLElement;
+    expect((toggle.closest(".card") as HTMLElement).querySelector(".card__title")?.textContent).toBe("Visualizer");
   });
 });
 
@@ -475,7 +477,7 @@ vi.mock("./settingsPlatforms", async () => {
 
 describe("SettingsTab > platform icons", () => {
   const PAGES = [
-    { page: "Display", controls: 11 },
+    { page: "Display", controls: 7 },
     { page: "Files", controls: 3 },
     { page: "Hotkey", controls: 3 },
     { page: "System", controls: 4 },
@@ -575,5 +577,16 @@ describe("SettingsTab > Linux logo hover", () => {
       [...list.querySelectorAll("li")].map((item) => item.textContent),
     );
     expect(lists).toEqual([["System A"], ["System B"]]);
+  });
+});
+
+describe("SettingsTab > Open Visualizer on Play", () => {
+  it("is on by default and persists under the old switch_to_visualizer_on_play key", async () => {
+    renderSettings();
+    const toggle = screen.getByText("Open Visualizer on Play").closest("[role='switch']") as HTMLElement;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(tauriMocks.saveAppConfig).toHaveBeenCalledWith({ switch_to_visualizer_on_play: false }));
+    expect(screen.queryByText("Switch to Visualizer on Play")).toBeNull();
   });
 });

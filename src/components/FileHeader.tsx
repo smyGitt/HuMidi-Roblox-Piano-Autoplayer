@@ -173,7 +173,7 @@ export function FileHeader({ onEditTrackSelection, content }: FileHeaderProps) {
           onClick={() => void engine.clearSong()}
           aria-label="Clear"
         >
-          <XSquareIcon weight="fill" />
+          <XSquareIcon weight="regular" />
         </Button>
       </div>
       {showParts && (

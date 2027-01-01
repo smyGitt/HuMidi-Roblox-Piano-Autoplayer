@@ -36,6 +36,21 @@
   font-weight: var(--font-weight-bold);
 }
 
+.btn--tab[data-label] {
+  flex-direction: column;
+  gap: 0;
+}
+
+.btn--tab[data-label]::before {
+  content: attr(data-label);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  font-weight: var(--font-weight-bold);
+}
+
 .btn--tab::after {
   background: var(--underline-gradient);
   box-shadow: var(--glow-accent-soft);
@@ -129,4 +144,53 @@
 .status-indicator[data-status="ready"] .status-indicator__spinner,
 .status-indicator[data-status="loaded"] .status-indicator__spinner {
   filter: drop-shadow(var(--glow-accent-soft));
+}
+
+.scroll-caret {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  --icon-size: var(--space-4);
+  --scroll-caret-color: var(--scroll-caret-fade, var(--bg_surface));
+  --scroll-caret-soft: color-mix(in srgb, var(--scroll-caret-color) 55%, transparent);
+  width: calc(var(--space-9) + var(--space-2));
+  padding: 0 var(--space-1);
+  align-items: center;
+  border-radius: 0;
+  box-shadow: none;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration) var(--easing);
+}
+
+.scroll-caret--left {
+  left: 0;
+  justify-content: flex-start;
+  background: linear-gradient(to right, var(--scroll-caret-color), var(--scroll-caret-soft) 45%, transparent);
+}
+
+.scroll-caret--right {
+  right: 0;
+  justify-content: flex-end;
+  background: linear-gradient(to left, var(--scroll-caret-color), var(--scroll-caret-soft) 45%, transparent);
+}
+
+:hover > .scroll-caret:not(:disabled),
+:focus-within > .scroll-caret:not(:disabled) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.scroll-caret:disabled {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tab-page__tabs-wrap {
+  position: relative;
+}
+
+.tab-page__tabs::-webkit-scrollbar {
+  display: none;
 }

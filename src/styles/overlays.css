@@ -34,7 +34,7 @@
 @keyframes pop-in {
   from {
     opacity: 0;
-    transform: translateY(var(--enter-distance)) scale(var(--pop-scale));
+    transform: translateX(var(--enter-distance));
   }
 }
 

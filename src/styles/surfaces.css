@@ -26,16 +26,9 @@
   box-shadow: var(--shadow-bar);
 }
 
-.folder-tile,
-.all-saves-tile,
 .sidebar__song-image,
 .file-header__tile {
   transition: box-shadow var(--duration) var(--easing);
-}
-
-.folder-tile:hover,
-.all-saves-tile:hover {
-  box-shadow: var(--shadow-lift);
 }
 
 .sidebar__song:hover .sidebar__song-image {

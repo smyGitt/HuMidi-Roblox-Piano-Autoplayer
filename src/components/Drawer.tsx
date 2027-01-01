@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { CaretLeftIcon, SlidersHorizontalIcon, SparkleIcon, XIcon } from "@phosphor-icons/react";
+import { CaretLeftIcon, FootprintsIcon, SlidersHorizontalIcon, SparkleIcon, XIcon } from "@phosphor-icons/react";
 import { Button } from "./Button";
 import type { DrawerId, DrawerStack } from "../lib/drawerStack";
 
@@ -50,7 +50,7 @@ export function Drawer({ id, label, depth, onClose, onRaise, actions, head, icon
         {actions && <div className="drawer__actions">{actions}</div>}
         {!actions && (
           <Button variant="icon" subtle glow size="md" aria-label={`Close ${label}`} title={`Close ${label}`} onClick={onClose}>
-            <XIcon weight="fill" />
+            <XIcon weight="regular" />
           </Button>
         )}
       </div>
@@ -62,6 +62,7 @@ export function Drawer({ id, label, depth, onClose, onRaise, actions, head, icon
 
 const TOGGLES: { id: DrawerId; label: string; icon: typeof SlidersHorizontalIcon }[] = [
   { id: "playback", label: "Playback options", icon: SlidersHorizontalIcon },
+  { id: "pedal", label: "Pedal options", icon: FootprintsIcon },
   { id: "humanize", label: "Humanize options", icon: SparkleIcon },
 ];
 

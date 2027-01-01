@@ -52,3 +52,21 @@ describe("AppMenu Discord button", () => {
     expect(openUrl).not.toHaveBeenCalled();
   });
 });
+
+describe("AppMenu menu items", () => {
+  it("lists only Settings, Debug and About, with no Playback or Visualizer entry", () => {
+    renderMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    const items = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(items).toEqual(["Settings", "Debug", "About"]);
+    expect(screen.queryByRole("menuitem", { name: "Playback" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Visualizer" })).toBeNull();
+  });
+
+  it("navigates to the page of the item that is pressed", () => {
+    const { onNavigate } = renderMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "About" }));
+    expect(onNavigate).toHaveBeenCalledWith("license");
+  });
+});

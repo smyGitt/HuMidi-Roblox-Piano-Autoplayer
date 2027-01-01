@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchesQuery, matchesTag } from "./songFilter";
+import { matchesQuery, matchesTag, showsPlaylists } from "./songFilter";
 
 const midi = { midiPath: "C:\\a.mid", source: "midi" as const };
 const emptyFolder = { midiPath: null, source: "midi" as const };
@@ -22,8 +22,20 @@ describe("matchesTag", () => {
     expect(matchesTag({ midiPath: "C:\\a.mid", source: "text_sheet" }, "MIDI")).toBe(false);
   });
 
-  it("the Playlist pill filters nothing, as before", () => {
-    expect([midi, emptyFolder, sheet].map((s) => matchesTag(s, "Playlist"))).toEqual([true, true, true]);
+  it("the Playlist pill hides every song, because it lists playlists", () => {
+    expect([midi, emptyFolder, sheet].map((s) => matchesTag(s, "Playlist"))).toEqual([false, false, false]);
+  });
+});
+
+describe("showsPlaylists", () => {
+  it("shows playlists with no pill and with the Playlist pill", () => {
+    expect(showsPlaylists(null)).toBe(true);
+    expect(showsPlaylists("Playlist")).toBe(true);
+  });
+
+  it("hides playlists under the MIDI and Text Sheet pills", () => {
+    expect(showsPlaylists("MIDI")).toBe(false);
+    expect(showsPlaylists("Text Sheet")).toBe(false);
   });
 });
 

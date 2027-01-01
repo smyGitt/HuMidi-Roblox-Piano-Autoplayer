@@ -6,7 +6,7 @@
     transform var(--duration-fast) var(--easing);
 }
 
-.btn:active:not(:disabled):not(.btn--tab):not(.btn--item):not(.btn--nav) {
+.btn:active:not(:disabled):not(.btn--tab):not(.btn--item):not(.btn--nav):not(.scroll-caret) {
   transform: scale(var(--press-scale));
 }
 

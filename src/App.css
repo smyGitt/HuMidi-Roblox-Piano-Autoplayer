@@ -39,7 +39,6 @@
   --file-header-expanded-height: var(--space-10);
   --tab-flare: var(--space-1);
   --folder-size: var(--space-16);
-  --tile-hover-scale: 0.95;
   --tilt-perspective: var(--space-25);
   --tile-return-duration: 600ms;
   --gloss-angle: 160deg;
@@ -53,20 +52,23 @@
   --space-7: 56px;
   --space-9: 72px;
   --space-10: 80px;
+  --space-15: 120px;
   --space-11: 88px;
+  --space-12: 96px;
   --space-16: 128px;
   --space-18: 144px;
   --space-20: 160px;
   --space-21: 168px;
   --space-25: 200px;
+  --space-26: 208px;
   --space-28: 224px;
   --space-30: 240px;
   --space-33: 264px;
   --space-34: 272px;
   --space-40: 320px;
+  --space-50: 400px;
   --sidebar-width: var(--space-7);
   --tile-size: var(--space-16);
-  --pedal-square-size: var(--tile-size);
   --pedal-chart-height: var(--space-25);
   --pedal-editor-chart-height: var(--space-40);
   --pedal-node-size: var(--space-1);
@@ -80,6 +82,12 @@
   /* rail = left pad + highlight (thumbnail + its padding) + right pad; the scrollbar overlays the rows */
   --sidebar-rail-width: calc(2 * var(--sidebar-list-pad) + var(--sidebar-thumb-size) + 2 * var(--sidebar-highlight-pad));
   --card-gap: 8px;
+  --visualizer-panel-width: var(--space-40);
+  --main-min-width: var(--space-50);
+  --visualizer-panel-collapse-width: calc(
+    var(--card-gap) + var(--sidebar-list-width) + var(--card-gap) + var(--main-min-width) + var(--card-gap) +
+      var(--visualizer-panel-width) + var(--card-gap)
+  );
   /* one hover enlargement for every icon (icon buttons and menu icons): 10% */
   --icon-hover-scale: 1.1;
   /* the progress bar row under the media controls: the controls' width (32 + 48 + 32 + two 2px gaps = 116px) plus about 204px */
@@ -120,6 +128,18 @@
   --black-key-height: 62%;
   --visualizer-max-width: 744px;
   --piano-keys-height: var(--space-10);
+  --piano-panel-aspect-ratio: 12;
+  --humanize-tile-size: var(--space-25);
+  --humanize-grid-gap: var(--space-1);
+  --tile-radius: 10px;
+  --humanize-tile-icon-size: var(--space-10);
+  --pedal-tile-size: var(--space-26);
+  --pedal-tile-image-position: center;
+  --pedal-desc-lines: 2;
+  --pedal-tile-padding: var(--space-1);
+  --tile-image-blur: 3px;
+  --tile-image-scrim: linear-gradient(to bottom, transparent 40%, color-mix(in srgb, black 80%, transparent));
+  --tile-image-text: white;
   --piano-pedal-height: var(--space-1);
   --viz-second-length: var(--space-20);
   --viz-note-gap: var(--border-width);
@@ -141,6 +161,9 @@
   --surface-selected: color-mix(in srgb, var(--bg_surface) 86%, var(--text_primary));
   --field-hover: color-mix(in srgb, var(--bg_input) 90%, var(--text_primary));
   --field-focus: color-mix(in srgb, var(--bg_input) 82%, var(--text_primary));
+  --field-dark-hover: color-mix(in srgb, var(--bg_surface) 80%, black);
+  --title-edit-pad: calc(var(--space-1) / 2);
+  --field-dark-focus: color-mix(in srgb, var(--bg_surface) 66%, black);
   --underline-gradient: linear-gradient(to right, var(--accent), color-mix(in srgb, var(--accent) 55%, var(--text_primary)));
   --scroll-thumb: color-mix(in srgb, var(--text_muted) 45%, transparent);
   --press-scale: 0.96;
@@ -162,27 +185,33 @@
   --accent-hover-bg: color-mix(in srgb, var(--accent) 85%, var(--accent_contrast));
   --home-cover-size: var(--space-18);
   --home-greeting-size: 24pt;
-  --drawer-inset-front: var(--space-10);
-  --drawer-inset-far: calc(var(--space-1) * 0);
+  --drawer-inset-front: var(--space-15);
+  --drawer-inset-farthest: calc(var(--space-1) * 0);
   --drawer-inset-block: 0;
   --parts-hand-width: var(--space-20);
   --divider-color: color-mix(in srgb, var(--text_primary) 15%, transparent);
   --heading-size: calc(var(--font-size) + 12pt);
   --heading-tracking: 0.04em;
-  --drawer-inset-back: var(--space-5);
+  --drawer-inset-back: var(--space-10);
+  --drawer-inset-far: var(--space-5);
   --drawer-hover-pull: var(--space-1);
+  --drawer-max-width: 480px;
   --drawer-bar-height: var(--space-9);
   --drawer-bg: color-mix(in srgb, var(--bg_surface) 92%, var(--text_primary));
   --drawer-header-bg: color-mix(in srgb, var(--drawer-bg) 82%, black);
   --drawer-scrim: color-mix(in srgb, var(--bg_primary) 55%, transparent);
   --drawer-back-dim: color-mix(in srgb, var(--bg_primary) 45%, transparent);
   --shadow-drawer: -8px 0 32px rgb(0 0 0 / 0.45);
+  --glass-bg: color-mix(in srgb, var(--bg_input) 55%, transparent);
+  --glass-border: color-mix(in srgb, var(--text_primary) 18%, transparent);
+  --glass-blur: 12px;
   --z-drawer-layer: 50; /* the drawer layer, a window level overlay: above the top bar, sidebar and menus, below modals */
   --z-drawer-backdrop: 0;
-  --z-drawer-far: 1;
-  --z-drawer: 2;
-  --z-drawer-front: 3;
-  --z-drawer-toast: 4;
+  --z-drawer-farthest: 1;
+  --z-drawer-far: 2;
+  --z-drawer: 3;
+  --z-drawer-front: 4;
+  --z-drawer-toast: 5;
   --duration-page: 340ms;
   --slide-distance: 32px;
   --swap-scale: 0.98;
@@ -488,6 +517,10 @@ button:disabled {
 .field:disabled {
   opacity: var(--opacity-disabled);
   cursor: not-allowed;
+}
+
+.field[aria-invalid="true"] {
+  border-color: var(--accent_stop);
 }
 
 .range {
@@ -1096,6 +1129,135 @@ button:disabled {
   isolation: isolate;
 }
 
+.visualizer-panel {
+  position: relative;
+  flex: none;
+  width: var(--visualizer-panel-width);
+  margin-left: var(--card-gap);
+  background: var(--bg_surface);
+  border-radius: var(--card-radius);
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+}
+
+.song-page__visualizer--open.btn--subtle {
+  color: var(--accent);
+}
+
+.visualizer-panel__close {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  z-index: var(--z-raised);
+}
+
+/* Extend left: the visualizer panel grows over the sidebar and the page, which are hidden, not removed */
+.visualizer-extend {
+  position: absolute;
+  top: var(--space-1);
+  /* just left of the close button: its inset, its width (icon + two paddings) and one gap */
+  right: calc(var(--space-1) + var(--space-3) + 2 * var(--space-1) + var(--space-1));
+  z-index: var(--z-raised);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration) var(--easing);
+}
+
+.visualizer-panel:hover .visualizer-extend,
+.visualizer-panel:focus-within .visualizer-extend {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.app-body--visualizer-extended .sidebar,
+.app-body--visualizer-extended .app-page-area {
+  display: none;
+}
+
+.app-body--visualizer-extended .visualizer-panel {
+  flex: 1;
+  width: auto;
+  margin-left: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .visualizer-extend {
+    transition: none;
+  }
+}
+
+.visualizer-options {
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  z-index: var(--z-raised);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration) var(--easing);
+}
+
+.visualizer-panel:hover .visualizer-options,
+.visualizer-panel:focus-within .visualizer-options,
+.visualizer-options--open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.visualizer-options__menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin-top: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--bg_input);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-drawer);
+}
+
+.visualizer-options__toggle.btn--subtle {
+  border-radius: var(--radius-pill);
+  color: var(--text_muted);
+}
+
+.visualizer-options__toggle--on.btn--subtle {
+  color: var(--accent);
+}
+
+.visualizer-options__arrow {
+  transition: transform var(--duration) var(--easing);
+}
+
+.visualizer-options__arrow--sideways {
+  transform: rotate(-90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .visualizer-options,
+  .visualizer-options__arrow {
+    transition: none;
+  }
+
+  .visualizer-options__arrow--sideways {
+    transform: rotate(-90deg);
+  }
+}
+
+.visualizer-panel .piano-keyboard__keys {
+  height: auto;
+  aspect-ratio: var(--piano-panel-aspect-ratio);
+}
+
+.visualizer-panel__content {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--card-radius);
+}
+
 .app-page-area--wide {
   margin-left: calc(var(--sidebar-rail-width) + var(--card-gap));
 }
@@ -1404,6 +1566,7 @@ button:disabled {
   color: var(--text_primary);
 }
 
+
 .transport-bar__image {
   position: absolute;
   z-index: var(--z-behind);
@@ -1582,10 +1745,13 @@ button:disabled {
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
   width: max-content;
+  max-width: 100%;
   align-items: end;
   gap: var(--space-1);
   padding: 0 var(--space-3);
   min-height: var(--tab-row-height);
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .tab-page__body {
@@ -1618,6 +1784,7 @@ button:disabled {
 
 .playback-tab__file-page,
 .playback-tab__playback-page,
+.playback-tab__pedal-page,
 .playback-tab__humanize-page {
   display: flex;
   flex-direction: column;
@@ -1626,14 +1793,9 @@ button:disabled {
 
 /* No frame or divider lines: the sections sit directly on the main window and are
    separated by spacing (the shared gap above). */
-.playback-tab__playback-page > .card,
 .playback-tab__humanize-page > .card {
   background: transparent;
   border-radius: 0;
-}
-
-.playback-tab__playback-page > .card > .card__side {
-  background: transparent;
 }
 
 .preset-row {
@@ -1749,9 +1911,21 @@ button:disabled {
 
 .file-header__title-button {
   display: block;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: calc(100% + 2 * var(--title-edit-pad));
   min-width: 0;
+  margin: calc(-1 * var(--title-edit-pad));
+  padding: var(--title-edit-pad);
+  border-radius: var(--radius);
   text-align: left;
   cursor: text;
+  transition: background var(--duration-fast) var(--easing);
+}
+
+.file-header__title-button:hover,
+.file-header__title-button:focus-visible {
+  background: var(--field-dark-hover);
 }
 
 .file-header__title-edit {
@@ -1761,10 +1935,24 @@ button:disabled {
   min-width: 0;
 }
 
+.file-header__title-edit > .btn {
+  margin-block: calc(-1 * var(--space-2));
+}
+
 .file-header__title-input {
-  flex: 1;
+  box-sizing: border-box;
+  flex: 0 1 auto;
+  field-sizing: content;
   min-width: 0;
+  margin: calc(-1 * var(--title-edit-pad));
+  padding: var(--title-edit-pad);
+  background: var(--field-dark-hover);
   font-weight: var(--font-weight-bold);
+}
+
+.file-header__title-input:hover,
+.file-header__title-input:focus {
+  background: var(--field-dark-focus);
 }
 
 .file-header__image {
@@ -1916,22 +2104,8 @@ button:disabled {
   color: var(--text_primary);
 }
 
-.saved-songs__views {
-  display: flex;
-  margin-left: auto;
-}
-
-.saved-songs__views svg {
-  width: var(--space-3);
-  height: var(--space-3);
-}
-
-.saved-songs__views [aria-pressed="true"] {
-  color: var(--text_primary);
-}
-
-.saved-songs__folders.saved-songs__folders--list {
-  grid-template-columns: 1fr;
+.saved-songs__spacer {
+  pointer-events: none;
 }
 
 .folder-row,
@@ -1941,14 +2115,14 @@ button:disabled {
   gap: var(--space-2);
   padding: var(--space-1);
   border-radius: var(--radius);
-  background: var(--bg_input);
+  background: transparent;
   color: var(--text_primary);
   cursor: pointer;
 }
 
 .folder-row:hover,
 .folder-action-row:hover {
-  background: var(--btn_hover);
+  background: var(--surface-hover);
 }
 
 .folder-row__image {
@@ -1976,12 +2150,27 @@ button:disabled {
   justify-content: center;
 }
 
-.folder-row__name {
+.folder-row__number {
+  flex: none;
+  width: var(--space-3);
+  text-align: center;
+  color: var(--text_muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.folder-row__text {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   text-align: left;
 }
 
-.folder-row__count {
+.folder-row__name {
+  font-weight: var(--font-weight-bold);
+}
+
+.folder-row__subtitle {
   color: var(--text_muted);
 }
 
@@ -1992,41 +2181,6 @@ button:disabled {
 .folder-action-row svg {
   width: var(--space-3);
   height: var(--space-3);
-}
-
-.all-saves-tile {
-  aspect-ratio: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--thumb-radius);
-  background: var(--bg_input);
-  color: var(--text_muted);
-  cursor: pointer;
-}
-
-.all-saves-tile:hover {
-  background: var(--btn_hover);
-  color: var(--text_primary);
-}
-
-.all-saves-tile {
-  transition: transform var(--duration) var(--easing), background var(--duration) var(--easing);
-}
-
-.all-saves-tile:hover {
-  transform: scale(var(--tile-hover-scale));
-}
-
-.all-saves-tile {
-  flex-direction: column;
-  font-size: var(--font-size-title);
-  font-weight: var(--font-weight-bold);
-}
-
-.all-saves-tile svg {
-  width: var(--space-5);
-  height: var(--space-5);
 }
 
 .saved-songs__title {
@@ -2046,6 +2200,10 @@ button:disabled {
 }
 
 /* Search results: the "can't find it" message is centred in whatever space the results leave. */
+.folders-view__pages--scroll {
+  overflow-y: auto;
+}
+
 .folders-view__pages--search {
   display: flex;
   flex-direction: column;
@@ -2057,122 +2215,12 @@ button:disabled {
   text-align: center;
 }
 
-.pager {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-}
-
-.pager__status {
-  color: var(--text_muted);
-}
-
 .saved-songs__folders {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--folder-size), 1fr));
+  grid-template-columns: 1fr;
   grid-auto-rows: max-content;
   align-content: start;
   gap: var(--space-1);
-}
-
-.folder-tile {
-  --light-x: 50%;
-  --light-y: 50%;
-  --tilt-x: 0deg;
-  --tilt-y: 0deg;
-  position: relative;
-  transform: perspective(var(--tilt-perspective)) rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
-  transition:
-    transform var(--tile-return-duration) var(--easing),
-    --light-x var(--tile-return-duration) var(--easing),
-    --light-y var(--tile-return-duration) var(--easing);
-  aspect-ratio: 1;
-  overflow: hidden;
-  border-radius: var(--thumb-radius);
-  background: var(--bg_input);
-  color: var(--text_muted);
-  cursor: pointer;
-}
-
-.folder-tile:hover {
-  transition-duration: var(--duration);
-}
-
-.folder-tile__image,
-.folder-tile__placeholder,
-.folder-tile__gloss,
-.folder-tile__light {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.folder-tile__image {
-  object-fit: cover;
-}
-
-.folder-tile__placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.folder-tile__placeholder svg {
-  width: var(--space-5);
-  height: var(--space-5);
-}
-
-.folder-tile__gloss {
-  pointer-events: none;
-  background: linear-gradient(
-    var(--gloss-angle),
-    color-mix(in srgb, var(--text_primary) var(--gloss-strength), transparent) var(--gloss-split),
-    transparent var(--gloss-split)
-  );
-}
-
-.folder-tile__light {
-  --sheen-pos: calc((200% - var(--light-x) - var(--light-y)) / 2);
-  pointer-events: none;
-  background: linear-gradient(
-    var(--gloss-angle),
-    transparent calc(var(--sheen-pos) - var(--sheen-width)),
-    color-mix(in srgb, var(--text_primary) var(--light-strength), transparent) var(--sheen-pos),
-    transparent calc(var(--sheen-pos) + var(--sheen-width))
-  );
-}
-
-.folder-tile__name {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: var(--space-1);
-  text-align: left;
-  font-weight: var(--font-weight-bold);
-  font-size: var(--font-size);
-  color: var(--text_primary);
-  background: linear-gradient(transparent, color-mix(in srgb, var(--bg_primary) var(--scrim-strength), transparent));
-}
-
-.folder-tile__count {
-  position: absolute;
-  top: var(--space-1);
-  right: var(--space-1);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: var(--space-3);
-  aspect-ratio: 1;
-  box-sizing: border-box;
-  padding: 0;
-  font-size: var(--font-size);
-  color: var(--text_primary);
-  background: color-mix(in srgb, var(--bg_primary) var(--scrim-strength), transparent);
-  border-radius: var(--radius);
 }
 
 .loaded-parts {
@@ -2536,16 +2584,10 @@ button:disabled {
 
 /* --- Tempo card --- */
 
-.tempo-card .card__body {
-  justify-content: center;
-}
-
 .tempo-card__stat {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  color: var(--text_muted);
+  color: var(--text_primary);
 }
 
 .tempo-card__value {
@@ -2554,44 +2596,31 @@ button:disabled {
   line-height: normal;
 }
 
-/* --- Pedal AI card --- */
-
-.pedal-ai-card__pre {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-}
-
-.pedal-ai-card__post {
+.pedal-section {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
 }
 
-.pedal-ai-card__controls {
+.pedal-section__head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-
-.pedal-ai-card__side {
-  display: flex;
-  gap: var(--space-2);
-}
-
-.pedal-ai-card__stats {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  width: var(--pedal-square-size);
-  height: var(--pedal-square-size);
-  padding: var(--space-1);
+  align-items: center;
   gap: var(--space-1);
+}
+
+.pedal-thresholds__hint {
   color: var(--text_muted);
   font-size: var(--font-size);
 }
+
+.pedal-section__title {
+  font-weight: var(--font-weight-bold);
+  font-size: var(--font-size);
+  letter-spacing: var(--tracking-caps);
+  color: var(--text_primary);
+}
+
+/* --- Pedal AI thresholds --- */
 
 .pedal-ai-card__chart-frame {
   position: relative;
@@ -3747,6 +3776,7 @@ button:disabled {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
 }
@@ -3765,20 +3795,15 @@ button:disabled {
   padding: 0 var(--space-2);
 }
 
-.song-page__play-from {
-  /* Play Instead: handle, #, Title with all the remaining width. No date or buttons columns are reserved. */
-  --list-cols: 24px 44px minmax(0, 1fr);
-}
-
 /* On a narrow list the Last used column goes first, so the title keeps its room. */
 @container (max-width: 480px) {
-  .song-page__saves:not(.song-page__play-from) .save-track__head,
-  .song-page__saves:not(.song-page__play-from) .save-list-header {
+  .song-page__saves .save-track__head,
+  .song-page__saves .save-list-header {
     grid-template-columns: 24px 44px minmax(120px, 1fr) 120px;
   }
 
-  .song-page__saves:not(.song-page__play-from) .save-track__time,
-  .song-page__saves:not(.song-page__play-from) .save-list-header__cell--time {
+  .song-page__saves .save-track__time,
+  .song-page__saves .save-list-header__cell--time {
     display: none;
   }
 }
@@ -3816,17 +3841,6 @@ button:disabled {
   justify-content: center;
 }
 
-.song-page__play-from {
-  padding-bottom: 0;
-}
-
-.song-page__section-note {
-  margin: 0;
-  padding: 0 var(--space-1) var(--space-1);
-  font-size: calc(var(--font-size) - 1pt);
-  color: color-mix(in srgb, var(--text_primary) 70%, var(--bg_surface));
-}
-
 .song-page__refresh.btn {
   color: var(--text_primary);
 }
@@ -3860,58 +3874,6 @@ button:disabled {
   gap: var(--space-1);
 }
 
-.play-from-row {
-  display: grid;
-  grid-template-columns: var(--list-cols);
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 44px;
-  padding: 0 var(--space-1);
-}
-
-
-.play-from-row {
-  transition: opacity 150ms var(--easing);
-}
-
-/* Rows that will not play (everything below the top one while shuffle is off) are dimmed but stay usable. */
-.play-from-row--muted {
-  opacity: 0.45;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .play-from-row {
-    transition: none;
-  }
-}
-
-.play-from-row--dragging {
-  opacity: 0.5;
-}
-
-.play-from-row__handle.btn,
-.song-page__shuffle.btn {
-  color: var(--text_primary);
-}
-
-.play-from-row__handle.btn {
-  cursor: grab;
-  padding: 0;
-}
-
-.play-from-row__name {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.play-from-row__name > * {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .song-page__section-title {
   padding: var(--space-1) var(--space-1);
   font-size: calc(var(--font-size) + 4pt);
@@ -3943,11 +3905,12 @@ button:disabled {
 /* taller than the loaded-song band: the artwork tile on the left, the title and "N saves" at the top, the action row
    (round play button, then the horizontal-dots menu) at the bottom */
 .file-header--song {
-  --file-header-song-height: var(--space-20);
+  --file-header-song-height: var(--space-21);
   height: var(--file-header-song-height);
 }
 
 .file-header--song .file-header__main {
+  align-self: stretch;
   justify-content: space-between;
 }
 
@@ -4033,8 +3996,7 @@ button:disabled {
   text-align: right;
 }
 
-.save-track__number,
-.play-from-row__number {
+.save-track__number {
   color: var(--text_primary);
   font-variant-numeric: tabular-nums;
 }

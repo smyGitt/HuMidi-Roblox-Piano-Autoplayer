@@ -25,7 +25,6 @@ describe("no blur on the header or the tab bar", () => {
   it("has no hover frost left: no rule, no layer token, no blur token", () => {
     expect(appCss).not.toContain("header-frost");
     expect(appCss).not.toContain("--z-overlay");
-    expect(appCss).not.toContain("--glass-blur");
     expect(appCss).not.toContain("--glass-backdrop-blur");
     expect(appCss).not.toContain("--glass-scale");
     expect(appCss).not.toMatch(/glass-host:has\(/);

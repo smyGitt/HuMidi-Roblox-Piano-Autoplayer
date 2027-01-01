@@ -1,20 +1,31 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowsClockwiseIcon, ExportIcon, InfoIcon, MusicNoteIcon, PlayCircleIcon } from "@phosphor-icons/react";
+import {
+  ArrowsClockwiseIcon,
+  ExportIcon,
+  InfoIcon,
+  MusicNoteIcon,
+  PlayCircleIcon,
+  WaveformIcon,
+  WaveformSlashIcon,
+} from "@phosphor-icons/react";
 import { Button } from "../../components/Button";
 import { Label } from "../../components/Label";
+import { SongCredit } from "../../components/SongCredit";
 import { RenameSongDialog } from "../../dialogs/RenameSongDialog";
+import { AddToPlaylistDialog } from "../../dialogs/AddToPlaylistDialog";
 import { FolderInfoDialog } from "../../dialogs/FolderInfoDialog";
 import { SongOptionsMenu } from "./SongOptionsMenu";
 import { SaveTrackRow } from "./SaveTrackRow";
 import { SaveListHeader } from "./SaveListHeader";
 import { sortSaves } from "./sortSaves";
-import { PlayFromSection } from "./PlayFromSection";
-import { existingChecked, pickPlayFrom } from "./playFrom";
+import { PlayFromMenu } from "./PlayFromMenu";
+import { existingChecked } from "./playFrom";
 import { usePlayFrom } from "../../state/usePlayFrom";
 import { useSaveMarks } from "../../state/useSaveMarks";
 import { usePlaybackEngine } from "../../state/PlaybackEngineContext";
 import { useExportSheet } from "../../lib/useExportSheet";
 import { useAppSettings } from "../../state/AppSettingsContext";
+import { useVisualizerPanel } from "../../state/VisualizerPanelContext";
 import { displayMidiName } from "../../lib/midiName";
 import { TRACK_SELECTION_CANCELLED } from "../../lib/trackSelectionEvents";
 import type { SavedSong } from "./SavedSongsPanel";
@@ -56,11 +67,12 @@ export function SongPage({
 }: SongPageProps) {
   const [renaming, setRenaming] = useState(false);
   const [showingInfo, setShowingInfo] = useState(false);
+  const [addingToPlaylist, setAddingToPlaylist] = useState(false);
   const engine = usePlaybackEngine();
   const { hideMidiExtension } = useAppSettings();
+  const visualizerPanel = useVisualizerPanel();
   const marks = useSaveMarks();
   const playFrom = usePlayFrom();
-  const lastPlayed = useRef<string | null>(null);
   const { canExport, exportSheet } = useExportSheet();
 
   // The export works on the loaded song's notes. When this song is not the loaded one, Export first loads it
@@ -120,22 +132,17 @@ export function SongPage({
     onLoadMidi(group.songId);
   }
 
-  // Saves checked to play from instead of the MIDI, in the user's order. Deleted saves are ignored.
   const entry = group ? playFrom.get(group.songId) : null;
   const checkedPaths = group && entry ? existingChecked(entry, group.saves.map((s) => s.filepath)) : [];
-  const checkedSaves = group
-    ? checkedPaths.map((p) => group.saves.find((s) => s.filepath === p)).filter((s): s is SavedSong => !!s)
-    : [];
+  const chosenPath = checkedPaths[0] ?? null;
 
   function play() {
     if (!group) return;
-    const path = pickPlayFrom(checkedPaths, entry?.shuffle ?? false, lastPlayed.current);
-    if (path === null) {
+    if (chosenPath === null) {
       (onPlayMidi ?? onLoadMidi)(group.songId);
       return;
     }
-    lastPlayed.current = path;
-    onLoad(path);
+    onLoad(chosenPath);
   }
 
   if (!group) {
@@ -168,6 +175,7 @@ export function SongPage({
             <Label className="file-header__name" slide>
               {displayMidiName(group.songName, hideMidiExtension)}
             </Label>
+            <SongCredit origin={group.origin} />
           </div>
           <div className="file-header__buttons">
             <Button
@@ -181,6 +189,17 @@ export function SongPage({
               onClick={play}
             >
               <PlayCircleIcon weight="fill" />
+            </Button>
+            <Button
+              variant="icon"
+              subtle
+              size="md"
+              className={`song-page__visualizer${visualizerPanel.open ? " song-page__visualizer--open" : ""}`}
+              aria-pressed={visualizerPanel.open}
+              title={visualizerPanel.open ? "Hide visualizer" : "Show visualizer"}
+              onClick={visualizerPanel.toggle}
+            >
+              {visualizerPanel.open ? <WaveformSlashIcon /> : <WaveformIcon />}
             </Button>
             <Button variant="icon" subtle size="md" aria-label="More info" title="More info" onClick={() => setShowingInfo(true)}>
               <InfoIcon weight="fill" />
@@ -201,19 +220,18 @@ export function SongPage({
               onEditTitle={() => setRenaming(true)}
               onRemoveThumbnail={thumbnail ? () => onRemoveImage(group.songId) : undefined}
               onChangeMidi={group.source === "text_sheet" ? undefined : () => onReplaceMidi(group.songId)}
+              onAddToPlaylist={() => setAddingToPlaylist(true)}
             />
           </div>
+          <PlayFromMenu
+            choices={group.saves.map((save) => ({ path: save.filepath, name: save.saveName }))}
+            value={chosenPath}
+            onChange={(path) => playFrom.choose(group.songId, path)}
+          />
         </div>
       </div>
 
       <div className="song-page__content">
-      <PlayFromSection
-        saves={checkedSaves}
-        shuffle={entry?.shuffle ?? false}
-        onShuffleChange={(shuffle) => playFrom.setShuffle(group.songId, shuffle)}
-        onReorder={(paths) => playFrom.setOrder(group.songId, paths)}
-      />
-
       <div className="song-page__saves" role="table">
         <div className="song-page__section-head">
           <Label className="song-page__section-title">Saves</Label>
@@ -272,6 +290,9 @@ export function SongPage({
           lastUsed={group.saves[0]?.timeStr ?? null}
           onClose={() => setShowingInfo(false)}
         />
+      )}
+      {addingToPlaylist && (
+        <AddToPlaylistDialog songId={group.songId} songName={group.songName} onClose={() => setAddingToPlaylist(false)} />
       )}
       {renaming && (
         <RenameSongDialog

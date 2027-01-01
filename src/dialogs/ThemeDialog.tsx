@@ -279,7 +279,7 @@ export function ThemeDialog({ onClose }: ThemeDialogProps) {
             ))}
           </Select>
           <Button variant="icon" subtle title="New (duplicate current)" onClick={() => void handleNew()}>
-            <PlusSquareIcon weight="fill" />
+            <PlusSquareIcon weight="regular" />
           </Button>
           <Button
             variant="icon" subtle

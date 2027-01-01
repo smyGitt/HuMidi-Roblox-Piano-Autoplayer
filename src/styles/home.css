@@ -45,6 +45,11 @@
   list-style: none;
   overflow-x: auto;
   scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+
+.home__recent::-webkit-scrollbar {
+  display: none;
 }
 
 .home__recent-item {
@@ -108,4 +113,8 @@
   color: var(--text_muted);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.home__recent-wrap {
+  position: relative;
 }
