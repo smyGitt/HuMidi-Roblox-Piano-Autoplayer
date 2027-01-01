@@ -1,0 +1,54 @@
+
+.online-midi {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-height: 0;
+}
+
+.online-midi__hint {
+  margin: 0;
+  color: var(--text_primary);
+}
+
+.online-midi__error {
+  margin: 0;
+  color: var(--accent_stop);
+}
+
+.online-midi__added {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.online-midi__added-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.online-midi__added-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.song-credit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+  margin: 0;
+  color: var(--text_muted);
+}
+
+.song-credit__author {
+  color: var(--text_primary);
+}
+
+.song-credit__link {
+  color: var(--accent);
+}

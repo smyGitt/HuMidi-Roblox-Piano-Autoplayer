@@ -28,7 +28,8 @@ use crate::managers::hotkey_manager::{
     SAVE_HOTKEY_CONFIG_KEY,
 };
 use crate::managers::injected_echo::EchoTrackingDriver;
-use crate::managers::library::{new_guid, Library, SOURCE_MIDI, SOURCE_TEXT_SHEET};
+use crate::managers::library::{new_guid, Library, SongOrigin, SOURCE_MIDI, SOURCE_TEXT_SHEET};
+use crate::managers::{online_midi, online_midi_window};
 use crate::managers::keyboard_hook::{active_hook, rdev_hook_runs_on, HookSource, ACTIVE_DEVICES};
 use crate::state::{AppState, PlaybackCommand, PlaybackHandle, PlaybackSession};
 use tauri::{path::BaseDirectory, Emitter, Manager, State};
@@ -1043,6 +1044,7 @@ pub struct SongFolder {
     pub name: String,
     pub midi_path: Option<String>,
     pub source: String,
+    pub origin: Option<SongOrigin>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -1055,7 +1057,13 @@ pub fn list_song_folders_logic(library: &Library) -> Result<Vec<SongFolder>, Str
     Ok(library
         .list_songs()?
         .into_iter()
-        .map(|s| SongFolder { song_id: s.song_id, name: s.name, midi_path: s.midi_path, source: s.source })
+        .map(|s| SongFolder {
+            song_id: s.song_id,
+            name: s.name,
+            midi_path: s.midi_path,
+            source: s.source,
+            origin: s.origin,
+        })
         .collect())
 }
 
@@ -1068,7 +1076,28 @@ fn folder_for(library: &Library, song_id: &str) -> Result<SongFolder, String> {
         name: song.name,
         midi_path: library.song_midi_path(song_id)?,
         source: library.song_source(song_id)?.unwrap_or_else(|| SOURCE_MIDI.to_string()),
+        origin: library.song_origin(song_id)?,
     })
+}
+
+const MIDI_FOLDER_REQUIRED_MESSAGE: &str = "Choose a MIDI folder in Settings before downloading MIDI.";
+
+pub fn add_downloaded_midi_logic(library: &Library, midi: &Path, origin: &SongOrigin) -> Result<SongFolder, String> {
+    let folder = create_song_folder_logic(library)?;
+    let result = set_song_midi_logic(library, &folder.song_id, midi)
+        .and_then(|_| library.set_song_origin(&folder.song_id, origin))
+        .and_then(|_| folder_for(library, &folder.song_id));
+    if result.is_err() {
+        let _ = library.delete_song(&folder.song_id);
+    }
+    result
+}
+
+pub fn online_start_url_logic(midi_dir: &Path) -> Result<String, String> {
+    if !midi_dir.is_dir() {
+        return Err(MIDI_FOLDER_REQUIRED_MESSAGE.to_string());
+    }
+    Ok(online_midi::START_URL.to_string())
 }
 
 pub fn create_text_sheet_song_logic(
@@ -1293,6 +1322,29 @@ pub async fn check_for_updates_now<R: tauri::Runtime>(
 ) -> Result<crate::managers::update_manager::UpdateCheckOutcome, String> {
     let current_version = app.package_info().version.to_string();
     Ok(crate::managers::update_manager::check_for_updates(&current_version).await)
+}
+
+#[tauri::command]
+pub async fn install_app_update<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    version: String,
+) -> Result<(), String> {
+    crate::managers::update_manager::install_confirmed_update(&app, &version).await
+}
+
+#[tauri::command]
+pub async fn open_online_midi<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let midi_dir = state.config_manager.lock().map_err(|e| e.to_string())?.midi_dir.clone();
+    let url = online_start_url_logic(&midi_dir)?;
+    let script_path = app
+        .path()
+        .resolve(online_midi::USERSCRIPT_RESOURCE, BaseDirectory::Resource)
+        .map_err(|e| e.to_string())?;
+    let userscript = online_midi::load_userscript(&script_path, online_midi::USERSCRIPT_SHA256)?;
+    online_midi_window::open_search_window(&app, &url, &userscript)
 }
 
 pub fn shutdown_playback_now(state: &AppState) {

@@ -672,7 +672,8 @@ mod test_song_folders {
                 song_id: id.clone(),
                 name: "New folder".to_string(),
                 midi_path: None,
-                source: SOURCE_MIDI.to_string()
+                source: SOURCE_MIDI.to_string(),
+                origin: None,
             }]
         );
         assert_eq!(lib.song_midi_path(&id).unwrap(), None);
@@ -1374,5 +1375,103 @@ mod test_song_for_midi_location {
         lib.set_song_midi(&folder, &midi).unwrap();
         std::fs::remove_file(&midi).unwrap();
         assert_eq!(lib.song_for_midi_location(Path::new(&midi)).unwrap(), folder);
+    }
+}
+
+mod test_song_origins {
+    use super::*;
+
+    const SCORE_URL: &str = "https://musescore.com/user/123/scores/456";
+    const AUTHOR: &str = "Jane Composer";
+
+    fn hashed_song_with_path(lib: &Library, hash: &str, midi: &str) -> String {
+        let id = lib.song_for_hash(hash, "Etude.mid").unwrap();
+        lib.set_song_midi(&id, midi).unwrap();
+        id
+    }
+
+    fn old_database(path: &Path) {
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE songs (song_id TEXT PRIMARY KEY, content_hash TEXT UNIQUE, name TEXT NOT NULL, thumbnail_path TEXT, midi_path TEXT);
+             CREATE TABLE saves (save_id TEXT PRIMARY KEY, song_id TEXT NOT NULL REFERENCES songs(song_id) ON DELETE CASCADE, path TEXT NOT NULL UNIQUE, thumbnail_path TEXT);
+             INSERT INTO songs (song_id, name, midi_path) VALUES ('old', 'Old.mid', 'C:\\x\\Old.mid');",
+        )
+        .unwrap();
+    }
+
+    fn origin(author: Option<&str>) -> SongOrigin {
+        SongOrigin { url: SCORE_URL.to_string(), author: author.map(str::to_string) }
+    }
+
+    #[test]
+    fn test_a_song_has_no_origin_until_one_is_set() {
+        let lib = library();
+        let id = lib.create_empty_song("New folder").unwrap();
+        assert_eq!(lib.song_origin(&id).unwrap(), None);
+        assert_eq!(lib.list_songs().unwrap()[0].origin, None);
+    }
+
+    #[test]
+    fn test_an_origin_keeps_the_link_and_the_author() {
+        let lib = library();
+        let id = lib.create_empty_song("New folder").unwrap();
+        lib.set_song_origin(&id, &origin(Some(AUTHOR))).unwrap();
+        assert_eq!(lib.song_origin(&id).unwrap(), Some(origin(Some(AUTHOR))));
+        assert_eq!(lib.list_songs().unwrap()[0].origin, Some(origin(Some(AUTHOR))));
+    }
+
+    #[test]
+    fn test_an_origin_without_an_author_keeps_only_the_link() {
+        let lib = library();
+        let id = lib.create_empty_song("New folder").unwrap();
+        lib.set_song_origin(&id, &origin(None)).unwrap();
+        assert_eq!(lib.song_origin(&id).unwrap(), Some(origin(None)));
+    }
+
+    #[test]
+    fn test_setting_an_origin_again_replaces_it() {
+        let lib = library();
+        let id = lib.create_empty_song("New folder").unwrap();
+        lib.set_song_origin(&id, &origin(Some(AUTHOR))).unwrap();
+        lib.set_song_origin(&id, &origin(None)).unwrap();
+        assert_eq!(lib.song_origin(&id).unwrap(), Some(origin(None)));
+    }
+
+    #[test]
+    fn test_an_origin_for_an_unknown_song_is_an_error() {
+        let lib = library();
+        assert!(lib.set_song_origin("nope", &origin(None)).is_err());
+    }
+
+    #[test]
+    fn test_the_origin_of_an_unknown_song_is_none() {
+        let lib = library();
+        assert_eq!(lib.song_origin("nope").unwrap(), None);
+    }
+
+    #[test]
+    fn test_the_origin_survives_choosing_a_midi_and_a_merge_with_a_hashed_song() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "Etude.mid", b"bytes");
+        let lib = library();
+        let hashed = hashed_song_with_path(&lib, "h1", &midi);
+        lib.upsert_save(&new_guid(), &hashed, "C:\\saves\\old.json").unwrap();
+        let folder = lib.create_empty_song("New folder").unwrap();
+        lib.set_song_origin(&folder, &origin(Some(AUTHOR))).unwrap();
+        lib.set_song_midi(&folder, &midi).unwrap();
+        assert_eq!(lib.song_origin(&folder).unwrap(), Some(origin(Some(AUTHOR))));
+    }
+
+    #[test]
+    fn test_a_database_from_before_the_origin_columns_is_upgraded_and_keeps_its_songs() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        old_database(&path);
+        let lib = Library::open(&path).unwrap();
+        assert_eq!(lib.song_origin("old").unwrap(), None);
+        lib.set_song_origin("old", &origin(Some(AUTHOR))).unwrap();
+        drop(lib);
+        assert_eq!(Library::open(&path).unwrap().song_origin("old").unwrap(), Some(origin(Some(AUTHOR))));
     }
 }

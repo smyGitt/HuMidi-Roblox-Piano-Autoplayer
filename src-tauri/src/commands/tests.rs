@@ -5436,3 +5436,102 @@ mod test_compile_notes_from_sheet_long_dash_run {
         assert!(timeline.measure_boundaries.len() < MAX_MEASURE_BOUNDARIES);
     }
 }
+
+mod test_online_midi_songs {
+    use super::*;
+    use crate::managers::library::{Library, SongOrigin};
+
+    const SCORE_URL: &str = "https://musescore.com/user/123/scores/456";
+
+    fn origin(author: Option<&str>) -> SongOrigin {
+        SongOrigin { url: SCORE_URL.to_string(), author: author.map(str::to_string) }
+    }
+
+    fn midi(dir: &Path, name: &str) -> std::path::PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, b"MThd").unwrap();
+        path
+    }
+
+    #[test]
+    fn test_a_downloaded_midi_becomes_a_song_with_its_file_its_name_and_its_origin() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open_in_memory().unwrap();
+        let path = midi(dir.path(), "Canon in D.mid");
+        let folder = add_downloaded_midi_logic(&library, &path, &origin(Some("Jane"))).unwrap();
+        assert_eq!(folder.midi_path.as_deref(), Some(path.to_string_lossy().as_ref()));
+        assert_eq!(folder.name, "Canon in D");
+        assert_eq!(folder.source, "midi");
+        assert_eq!(folder.origin, Some(origin(Some("Jane"))));
+        assert_eq!(list_song_folders_logic(&library).unwrap(), vec![folder]);
+    }
+
+    #[test]
+    fn test_a_downloaded_midi_without_an_author_keeps_the_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open_in_memory().unwrap();
+        let folder = add_downloaded_midi_logic(&library, &midi(dir.path(), "A.mid"), &origin(None)).unwrap();
+        assert_eq!(folder.origin, Some(origin(None)));
+    }
+
+    #[test]
+    fn test_two_downloads_make_two_songs() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open_in_memory().unwrap();
+        add_downloaded_midi_logic(&library, &midi(dir.path(), "A.mid"), &origin(None)).unwrap();
+        add_downloaded_midi_logic(&library, &midi(dir.path(), "B.mid"), &origin(None)).unwrap();
+        assert_eq!(list_song_folders_logic(&library).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn test_a_file_that_is_not_a_midi_is_refused_and_leaves_no_song_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open_in_memory().unwrap();
+        let error = add_downloaded_midi_logic(&library, &midi(dir.path(), "a.txt"), &origin(None)).unwrap_err();
+        assert_eq!(error, "That file is not a MIDI file.");
+        assert!(list_song_folders_logic(&library).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_a_missing_file_is_refused_and_leaves_no_song_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open_in_memory().unwrap();
+        assert!(add_downloaded_midi_logic(&library, &dir.path().join("gone.mid"), &origin(None)).is_err());
+        assert!(list_song_folders_logic(&library).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_songs_without_an_origin_list_none() {
+        let library = Library::open_in_memory().unwrap();
+        create_song_folder_logic(&library).unwrap();
+        assert_eq!(list_song_folders_logic(&library).unwrap()[0].origin, None);
+    }
+
+    #[test]
+    fn test_the_origin_of_a_folder_is_sent_to_the_page_as_link_and_author() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open_in_memory().unwrap();
+        let folder = add_downloaded_midi_logic(&library, &midi(dir.path(), "A.mid"), &origin(Some("Jane"))).unwrap();
+        let json = serde_json::to_value(&folder).unwrap();
+        assert_eq!(json["origin"], serde_json::json!({ "url": SCORE_URL, "author": "Jane" }));
+    }
+
+    #[test]
+    fn test_opening_musescore_needs_a_midi_folder_that_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            online_start_url_logic(&dir.path().join("gone")).unwrap_err(),
+            "Choose a MIDI folder in Settings before downloading MIDI."
+        );
+        assert_eq!(
+            online_start_url_logic(Path::new("")).unwrap_err(),
+            "Choose a MIDI folder in Settings before downloading MIDI."
+        );
+    }
+
+    #[test]
+    fn test_opening_musescore_starts_on_the_search_page_with_no_search_term() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(online_start_url_logic(dir.path()).unwrap(), "https://musescore.com/sheetmusic");
+    }
+}

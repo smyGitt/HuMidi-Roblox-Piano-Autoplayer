@@ -54,6 +54,13 @@ pub struct SongEntry {
     pub name: String,
     pub midi_path: Option<String>,
     pub source: String,
+    pub origin: Option<SongOrigin>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SongOrigin {
+    pub url: String,
+    pub author: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -147,6 +154,10 @@ fn save_from_row(row: &rusqlite::Row) -> rusqlite::Result<SaveRow> {
     })
 }
 
+fn origin_from_columns(url: Option<String>, author: Option<String>) -> Option<SongOrigin> {
+    url.map(|url| SongOrigin { url, author })
+}
+
 fn add_songs_column_if_missing(conn: &Connection, column: &str, definition: &str) -> Result<(), String> {
     let present: bool = conn
         .query_row(
@@ -175,6 +186,8 @@ impl Library {
         add_songs_column_if_missing(&conn, "source", "TEXT NOT NULL DEFAULT 'midi'")?;
         add_songs_column_if_missing(&conn, "sheet_text", "TEXT")?;
         add_songs_column_if_missing(&conn, "sheet_bpm", "REAL")?;
+        add_songs_column_if_missing(&conn, "origin_url", "TEXT")?;
+        add_songs_column_if_missing(&conn, "origin_author", "TEXT")?;
         let library = Library { conn };
         library.merge_folder_duplicates()?;
         Ok(library)
@@ -345,6 +358,33 @@ impl Library {
         self.merge_folder_duplicates()
     }
 
+    pub fn set_song_origin(&self, song_id: &str, origin: &SongOrigin) -> Result<(), String> {
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE songs SET origin_url = ?2, origin_author = ?3 WHERE song_id = ?1",
+                params![song_id, origin.url, origin.author],
+            )
+            .map_err(sql_error)?;
+        if changed == 0 {
+            return Err(format!("No song with id {song_id}."));
+        }
+        Ok(())
+    }
+
+    pub fn song_origin(&self, song_id: &str) -> Result<Option<SongOrigin>, String> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT origin_url, origin_author FROM songs WHERE song_id = ?1",
+                [song_id],
+                |r| Ok(origin_from_columns(r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(sql_error)?
+            .flatten())
+    }
+
     pub fn delete_song(&self, song_id: &str) -> Result<Option<String>, String> {
         let song = self.song(song_id)?.ok_or_else(|| format!("No song with id {song_id}."))?;
         let has_saves: bool = self
@@ -423,14 +463,20 @@ impl Library {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT song_id, name, midi_path, source FROM songs
+                "SELECT song_id, name, midi_path, source, origin_url, origin_author FROM songs
                  WHERE content_hash IS NULL OR EXISTS(SELECT 1 FROM saves WHERE saves.song_id = songs.song_id)
                  ORDER BY name, song_id",
             )
             .map_err(sql_error)?;
         let rows = stmt
             .query_map([], |r| {
-                Ok(SongEntry { song_id: r.get(0)?, name: r.get(1)?, midi_path: r.get(2)?, source: r.get(3)? })
+                Ok(SongEntry {
+                    song_id: r.get(0)?,
+                    name: r.get(1)?,
+                    midi_path: r.get(2)?,
+                    source: r.get(3)?,
+                    origin: origin_from_columns(r.get(4)?, r.get(5)?),
+                })
             })
             .map_err(sql_error)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(sql_error)

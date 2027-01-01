@@ -68,6 +68,8 @@ pub fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> 
         commands::start_save_binding,
         commands::forward_key,
         commands::check_for_updates_now,
+        commands::install_app_update,
+        commands::open_online_midi,
     ]
 }
 
@@ -78,6 +80,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::default())
         .on_page_load(|webview, payload| core::window_nudge::nudge_after_load(webview, payload.event()))
         .setup(|app| {

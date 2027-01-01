@@ -7,5 +7,7 @@ pub mod keyboard_device_reader;
 pub mod keyboard_hook;
 pub mod library;
 pub mod linux_hotkey_keys;
+pub mod online_midi;
+pub mod online_midi_window;
 pub mod theme_manager;
 pub mod update_manager;
