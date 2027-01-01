@@ -1,4 +1,4 @@
-export type DrawerId = "parts" | "playback" | "humanize";
+export type DrawerId = "parts" | "playback" | "pedal" | "humanize";
 
 export type DrawerStack = readonly DrawerId[];
 

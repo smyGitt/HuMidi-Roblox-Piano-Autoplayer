@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { checkAccessibilityPermission, openAccessibilitySettings, requestAccessibilityPermission, checkSaveName, createTextSheetSong, getSongSheet, forwardKey, getSongThumbnail, setSongThumbnail, setSongThumbnailFromPngDataUrl, setSongThumbnailFromPngDataUrlForMidi, fromBackendConfig, loadSaveForEdit, readImageDataUrl, renameSong, savePlayback, startPlayback, toBackendConfig, writeTextFile, type SaveEditPlan } from "./tauri";
+import { checkAccessibilityPermission, installAppUpdate, openAccessibilitySettings, requestAccessibilityPermission, checkSaveName, createTextSheetSong, getSongSheet, forwardKey, getSongThumbnail, setSongThumbnail, setSongThumbnailFromPngDataUrl, setSongThumbnailFromPngDataUrlForMidi, fromBackendConfig, loadSaveForEdit, readImageDataUrl, renameSong, savePlayback, startPlayback, toBackendConfig, writeTextFile, type SaveEditPlan } from "./tauri";
 import { DEFAULT_CONFIG, type PlaybackConfig } from "../pages/playback/types";
 
 const coreMocks = vi.hoisted(() => ({
@@ -362,5 +362,18 @@ describe("accessibility permission commands", () => {
   it("openAccessibilitySettings passes a backend failure on", async () => {
     coreMocks.invoke.mockRejectedValueOnce("open exited with status 1");
     await expect(openAccessibilitySettings()).rejects.toBe("open exited with status 1");
+  });
+});
+
+describe("installAppUpdate", () => {
+  it("sends the confirmed version to the install_app_update command", async () => {
+    await installAppUpdate("v2.2.0");
+    expect(coreMocks.invoke).toHaveBeenCalledTimes(1);
+    expect(coreMocks.invoke).toHaveBeenCalledWith("install_app_update", { version: "v2.2.0" });
+  });
+
+  it("passes a refusal through", async () => {
+    coreMocks.invoke.mockRejectedValueOnce("The update on the server is not the one you confirmed.");
+    await expect(installAppUpdate("v2.2.0")).rejects.toBe("The update on the server is not the one you confirmed.");
   });
 });

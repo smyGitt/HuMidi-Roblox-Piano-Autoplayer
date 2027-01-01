@@ -378,11 +378,17 @@ export async function setSongThumbnailFromPngDataUrlForMidi(midiPath: string, da
 
 export type SongSource = "midi" | "text_sheet";
 
+export interface SongOrigin {
+  url: string;
+  author: string | null;
+}
+
 export interface SongFolder {
   song_id: string;
   name: string;
   midi_path: string | null;
   source: SongSource;
+  origin?: SongOrigin | null;
 }
 
 export interface SongSheet {
@@ -530,6 +536,10 @@ export async function checkForUpdatesNow(): Promise<UpdateCheckOutcome> {
   return invoke("check_for_updates_now");
 }
 
+export async function openOnlineMidi(): Promise<void> {
+  return invoke("open_online_midi");
+}
+
 export async function getAppVersion(): Promise<string> {
   return getVersion();
 }
@@ -549,6 +559,8 @@ export type PlayerEventMap = {
   hotkey_toggle_requested: null;
   hotkey_save_requested: null;
   "update-available": { tag: string; url: string; currentVersion: string };
+  "online-midi-added": SongFolder;
+  "online-midi-failed": string;
 };
 
 export function onEvent<K extends keyof PlayerEventMap>(
@@ -556,4 +568,8 @@ export function onEvent<K extends keyof PlayerEventMap>(
   handler: (payload: PlayerEventMap[K]) => void,
 ): Promise<UnlistenFn> {
   return listen<PlayerEventMap[K]>(name, (e) => handler(e.payload));
+}
+
+export async function installAppUpdate(version: string): Promise<void> {
+  return invoke("install_app_update", { version });
 }

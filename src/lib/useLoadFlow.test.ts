@@ -68,7 +68,7 @@ describe("useLoadFlow", () => {
     });
   });
 
-  it("walks Parts, Playback, Humanize with Next and back again with Back", () => {
+  it("walks Parts, Playback, Pedal, Humanize with Next and back again with Back", () => {
     const { hook } = setup();
     act(() => hook.result.current.flow.expect());
     act(() => void hook.result.current.flow.startIfExpected(TRACKS));
@@ -76,8 +76,13 @@ describe("useLoadFlow", () => {
     expect(hook.result.current.flow.flow?.step).toBe("playback");
     expect(hook.result.current.stack).toEqual(["parts", "playback"]);
     act(() => hook.result.current.flow.next());
+    expect(hook.result.current.flow.flow?.step).toBe("pedal");
+    expect(hook.result.current.stack).toEqual(["parts", "playback", "pedal"]);
+    act(() => hook.result.current.flow.next());
     expect(hook.result.current.flow.flow?.step).toBe("humanize");
-    expect(hook.result.current.stack).toEqual(["parts", "playback", "humanize"]);
+    expect(hook.result.current.stack).toEqual(["parts", "playback", "pedal", "humanize"]);
+    act(() => hook.result.current.flow.back());
+    expect(hook.result.current.flow.flow?.step).toBe("pedal");
     act(() => hook.result.current.flow.back());
     expect(hook.result.current.flow.flow?.step).toBe("playback");
     act(() => hook.result.current.flow.back());
@@ -95,6 +100,8 @@ describe("useLoadFlow", () => {
     act(() => hook.result.current.flow.goTo("parts"));
     expect(hook.result.current.flow.flow?.step).toBe("parts");
     expect(hook.result.current.stack).toEqual(["parts"]);
+    act(() => hook.result.current.flow.goTo("pedal"));
+    expect(hook.result.current.flow.flow?.step).toBe("parts");
     act(() => hook.result.current.flow.goTo("humanize"));
     expect(hook.result.current.flow.flow?.step).toBe("parts");
   });
@@ -115,6 +122,7 @@ describe("useLoadFlow", () => {
     act(() => void hook.result.current.flow.startIfExpected(TRACKS));
     act(() => hook.result.current.flow.setRow(0, { role: "Right Hand" }));
     act(() => hook.result.current.flow.setRow(1, { included: false }));
+    act(() => hook.result.current.flow.next());
     act(() => hook.result.current.flow.next());
     act(() => hook.result.current.flow.next());
     expect(onFinish).not.toHaveBeenCalled();
@@ -146,5 +154,78 @@ describe("useLoadFlow", () => {
     });
     expect(onCancel).not.toHaveBeenCalled();
     expect(hook.result.current.stack).toEqual([]);
+  });
+});
+
+describe("useLoadFlow parts confirmed", () => {
+  function setupWithPartsHook() {
+    const onFinish = vi.fn();
+    const onCancel = vi.fn();
+    const onPartsConfirmed = vi.fn();
+    const hook = renderHook(() => {
+      const [stack, setStack] = useState<DrawerStack>([]);
+      const flow = useLoadFlow({ setStack, onFinish, onCancel, onPartsConfirmed });
+      return { stack, flow };
+    });
+    act(() => hook.result.current.flow.expect());
+    act(() => void hook.result.current.flow.startIfExpected(TRACKS));
+    return { hook, onFinish, onPartsConfirmed };
+  }
+
+  it("reports the chosen parts when Next is pressed on Parts, before moving on", () => {
+    const { hook, onPartsConfirmed } = setupWithPartsHook();
+    act(() => hook.result.current.flow.setRow(0, { role: "Left Hand" }));
+    act(() => hook.result.current.flow.setRow(1, { included: false }));
+    act(() => hook.result.current.flow.next());
+    expect(onPartsConfirmed).toHaveBeenCalledTimes(1);
+    expect(onPartsConfirmed).toHaveBeenCalledWith([{ index: 0, role: "Left Hand" }]);
+    expect(hook.result.current.flow.flow?.step).toBe("playback");
+  });
+
+  it("does not report parts on the later steps or on Back", () => {
+    const { hook, onPartsConfirmed } = setupWithPartsHook();
+    act(() => hook.result.current.flow.next());
+    act(() => hook.result.current.flow.next());
+    act(() => hook.result.current.flow.back());
+    act(() => hook.result.current.flow.next());
+    act(() => hook.result.current.flow.next());
+    expect(onPartsConfirmed).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports the parts again when Parts is left a second time after going back", () => {
+    const { hook, onPartsConfirmed } = setupWithPartsHook();
+    act(() => hook.result.current.flow.next());
+    act(() => hook.result.current.flow.goTo("parts"));
+    act(() => hook.result.current.flow.setRow(1, { included: false }));
+    act(() => hook.result.current.flow.next());
+    expect(onPartsConfirmed).toHaveBeenCalledTimes(2);
+    expect(onPartsConfirmed).toHaveBeenLastCalledWith([{ index: 0, role: "Auto-Detect" }]);
+  });
+
+  it("does not report parts when the flow is cancelled on Parts", () => {
+    const { hook, onPartsConfirmed } = setupWithPartsHook();
+    act(() => hook.result.current.flow.cancel());
+    expect(onPartsConfirmed).not.toHaveBeenCalled();
+  });
+
+  it("still finishes with the parts chosen on the way", () => {
+    const { hook, onFinish, onPartsConfirmed } = setupWithPartsHook();
+    for (let i = 0; i < 4; i += 1) act(() => hook.result.current.flow.next());
+    expect(onPartsConfirmed).toHaveBeenCalledTimes(1);
+    expect(onFinish).toHaveBeenCalledWith([
+      { index: 0, role: "Auto-Detect" },
+      { index: 1, role: "Auto-Detect" },
+    ]);
+  });
+});
+
+describe("useLoadFlow finish label", () => {
+  it("has no custom label until one is set, and can clear it again", () => {
+    const { hook } = setup();
+    expect(hook.result.current.flow.finishLabel).toBeNull();
+    act(() => hook.result.current.flow.setFinishLabel("Generate saves"));
+    expect(hook.result.current.flow.finishLabel).toBe("Generate saves");
+    act(() => hook.result.current.flow.setFinishLabel(null));
+    expect(hook.result.current.flow.finishLabel).toBeNull();
   });
 });

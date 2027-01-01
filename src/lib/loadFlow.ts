@@ -1,8 +1,8 @@
 import type { DrawerStack } from "./drawerStack";
 
-export type FlowStep = "parts" | "playback" | "humanize";
+export type FlowStep = "parts" | "playback" | "pedal" | "humanize";
 
-export const FLOW_STEPS: readonly FlowStep[] = ["parts", "playback", "humanize"];
+export const FLOW_STEPS: readonly FlowStep[] = ["parts", "playback", "pedal", "humanize"];
 
 export function nextStep(step: FlowStep): FlowStep | null {
   return FLOW_STEPS[FLOW_STEPS.indexOf(step) + 1] ?? null;

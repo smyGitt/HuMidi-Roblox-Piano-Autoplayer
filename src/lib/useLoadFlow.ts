@@ -20,6 +20,8 @@ export interface LoadFlowState {
 export interface LoadFlowApi {
   flow: LoadFlowState | null;
   pending: boolean;
+  finishLabel: string | null;
+  setFinishLabel: (label: string | null) => void;
   expect: () => void;
   dismiss: () => void;
   startIfExpected: (tracks: TrackRow[]) => boolean;
@@ -34,12 +36,14 @@ interface UseLoadFlowOptions {
   setStack: (update: (stack: DrawerStack) => DrawerStack) => void;
   onFinish: (selection: { index: number; role: HandRole }[]) => void;
   onCancel: () => void;
+  onPartsConfirmed?: (selection: { index: number; role: HandRole }[]) => void;
 }
 
-export function useLoadFlow({ setStack, onFinish, onCancel }: UseLoadFlowOptions): LoadFlowApi {
+export function useLoadFlow({ setStack, onFinish, onCancel, onPartsConfirmed }: UseLoadFlowOptions): LoadFlowApi {
   const [flow, setFlow] = useState<LoadFlowState | null>(null);
   const expectedRef = useRef(false);
   const [pending, setPending] = useState(false);
+  const [finishLabel, setFinishLabel] = useState<string | null>(null);
 
   function show(step: FlowStep) {
     setStack(() => flowStack(step));
@@ -87,6 +91,7 @@ export function useLoadFlow({ setStack, onFinish, onCancel }: UseLoadFlowOptions
       onFinish(selection);
       return;
     }
+    if (flow.step === "parts") onPartsConfirmed?.(selectionFromRows(flow.tracks, flow.rows));
     moveTo(nextStep(flow.step));
   }
 
@@ -104,5 +109,5 @@ export function useLoadFlow({ setStack, onFinish, onCancel }: UseLoadFlowOptions
     setFlow((current) => (current ? { ...current, rows: patchPartRow(current.rows, index, patch) } : current));
   }
 
-  return { flow, pending, expect, dismiss, startIfExpected, next, back, goTo, cancel, setRow };
+  return { flow, pending, finishLabel, setFinishLabel, expect, dismiss, startIfExpected, next, back, goTo, cancel, setRow };
 }

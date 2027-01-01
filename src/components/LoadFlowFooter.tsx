@@ -10,9 +10,10 @@ interface LoadFlowFooterProps {
   step: FlowStep;
   onCancel: () => void;
   onNext: () => void;
+  finishLabel?: string | null;
 }
 
-export function LoadFlowFooter({ step, onCancel, onNext }: LoadFlowFooterProps) {
+export function LoadFlowFooter({ step, onCancel, onNext, finishLabel }: LoadFlowFooterProps) {
   return (
     <>
       <Button className="drawer__cancel" onClick={onCancel}>
@@ -20,7 +21,7 @@ export function LoadFlowFooter({ step, onCancel, onNext }: LoadFlowFooterProps) 
       </Button>
       <Button variant="accent" onClick={onNext}>
         {isLastStep(step) ? (
-          FINISH_LABEL
+          (finishLabel ?? FINISH_LABEL)
         ) : (
           <>
             {NEXT_LABEL}
