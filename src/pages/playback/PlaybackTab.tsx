@@ -1,4 +1,4 @@
-import { MusicNotesIcon, PersonSimpleIcon, PianoKeysIcon } from "@phosphor-icons/react";
+import { CaretLeftIcon, FloppyDiskIcon, FootprintsIcon, MusicNotesIcon, PersonSimpleIcon, PianoKeysIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePersistedState } from "../../state/usePersistedState";
 import { Drawer } from "../../components/Drawer";
@@ -20,11 +20,15 @@ import { previousStep } from "../../lib/loadFlow";
 import { PerformanceCard } from "./PerformanceCard";
 import { OptionsCard } from "./OptionsCard";
 import { TempoCard } from "./TempoCard";
-import { PedalAiCard } from "./PedalAiCard";
+import { PedalThresholds } from "./PedalThresholds";
+import { PedalOptions } from "./PedalOptions";
+import { PedalGrid } from "./PedalGrid";
+import { PEDAL_AI_STYLE } from "./pedalTiles";
 import { HumanizeMasterRow } from "./HumanizeMasterRow";
 import { HumRow } from "./HumRow";
 import { InfoTip } from "../../components/InfoTip";
 import { ApplyToast } from "./ApplyToast";
+import { StalePedalNotice } from "./StalePedalNotice";
 import { Card } from "../../components/Card";
 import { LoadSaveDialog, type SaveEntry } from "../../dialogs/LoadSaveDialog";
 import { ThumbnailCropDialog } from "../../dialogs/ThumbnailCropDialog";
@@ -53,13 +57,14 @@ import {
 import { Checkbox } from "../../components/Field";
 import { formatSaveTime } from "../../lib/formatSaveTime";
 import { NO_PEDAL_STYLE } from "./types";
+import { Button } from "../../components/Button";
 import { ResetButton } from "../../components/ResetButton";
 import {
   HANDS_AND_IMPERFECTION_DEFAULTS,
   TIMING_AND_FEEL_DEFAULTS,
 } from "./humanizeDefaults";
-import { HumanizePresetsCard } from "./HumanizePresetsCard";
-import { onCountSummary } from "./sectionSummaries";
+import { HumanizeGrid } from "./HumanizeGrid";
+import { HumanizeSavedPresets } from "./HumanizeSavedPresets";
 import { HumanizePresetDialog } from "../../dialogs/HumanizePresetDialog";
 import {
   HUMANIZE_PRESETS,
@@ -94,10 +99,12 @@ export function PlaybackTab({
   selection,
   searchQuery,
   onFolderOpened,
+  drawersOnly = false,
 }: {
   selection?: { songId: string } | null;
   searchQuery?: string;
   onFolderOpened?: (songId: string) => void;
+  drawersOnly?: boolean;
 }) {
   const localDrawers = useState<DrawerStack>([]);
   const sharedDrawers = useDrawerState();
@@ -124,11 +131,12 @@ export function PlaybackTab({
       onClose: loadFlow.cancel,
       onRaise: () => loadFlow.goTo(id),
       onBack: flow.step === id && previousStep(flow.step) !== null ? loadFlow.back : undefined,
-      actions: flow.step === id ? <LoadFlowFooter step={flow.step} onCancel={loadFlow.cancel} onNext={loadFlow.next} /> : undefined,
+      actions: flow.step === id ? <LoadFlowFooter step={flow.step} finishLabel={loadFlow.finishLabel} onCancel={loadFlow.cancel} onNext={loadFlow.next} /> : undefined,
     };
   }
   const { config, updateConfig } = usePlaybackConfig();
   const engine = usePlaybackEngine();
+  const stalePedalWarning = flow !== null && engine.pedalStale;
   const { appendLog } = useLog();
 
   const [saves, setSaves] = useState<SaveSummary[]>([]);
@@ -147,6 +155,8 @@ export function PlaybackTab({
       parse: parseUserPresets,
     },
   );
+  const [humanizeCustomOpen, setHumanizeCustomOpen] = useState(false);
+  const [humanizeSavedOpen, setHumanizeSavedOpen] = useState(false);
   const [presetDialogOpen, setPresetDialogOpen] = useState(false);
   const activePreset = detectPreset(config, userPresets);
 
@@ -158,11 +168,6 @@ export function PlaybackTab({
     }
     const own = userPresets.find((preset) => preset.name === name);
     if (own) updateConfig(own.settings);
-  }
-
-  function createPreset(name: string) {
-    setUserPresets(addUserPreset(userPresets, name, config));
-    setPresetDialogOpen(false);
   }
 
   function openLoadDialog(selectedFilepath: string | null) {
@@ -325,7 +330,7 @@ export function PlaybackTab({
   }
 
   function handlePlayMidi(songId: string) {
-    loadFlow?.expect();
+    if (folders.find((f) => f.song_id === songId)?.source !== "text_sheet") loadFlow?.expect();
     handleLoadMidi(songId);
   }
 
@@ -450,11 +455,12 @@ export function PlaybackTab({
 
   return (
     <div className="playback-tab">
-      {songPage ?? (
-        <TabPage tabs={INFO_TABS} active={0} onChange={ignoreTabChange} hideTabs>
-          <div className="playback-tab__file-page">{songsPanel}</div>
-        </TabPage>
-      )}
+      {!drawersOnly &&
+        (songPage ?? (
+          <TabPage tabs={INFO_TABS} active={0} onChange={ignoreTabChange} hideTabs>
+            <div className="playback-tab__file-page">{songsPanel}</div>
+          </TabPage>
+        ))}
       <LayerPortal layer={sharedDrawers?.layer}>
       {(drawers.length > 0 || loadFlow?.pending) && (
         <div
@@ -479,81 +485,68 @@ export function PlaybackTab({
       </Drawer>
       <Drawer id="playback" label="Playback" icon={<MusicNotesIcon weight="fill" />} heading {...drawerControls("playback")}>
           <div className="playback-tab__playback-page">
-            {" "}
+            <StalePedalNotice visible={stalePedalWarning} />{" "}
             <TempoCard
               tempo={config.tempo}
               originalBpm={engine.originalBpm}
+              sheetBpm={engine.sheetBpm}
               onTempoChange={(v) => updateConfig({ tempo: v })}
             />{" "}
-            <PerformanceCard
+            <PerformanceCard config={config} onChange={updateConfig} />{" "}
+            <OptionsCard config={config} onChange={updateConfig} />{" "}
+          </div>
+      </Drawer>
+      <Drawer id="pedal" label="Pedal" icon={<FootprintsIcon weight="fill" />} heading {...drawerControls("pedal")}>
+          <div className="playback-tab__pedal-page">
+            <StalePedalNotice visible={stalePedalWarning} />
+            <PedalGrid style={config.pedal_style} onSelect={(pedal_style) => updateConfig({ pedal_style })} />
+            <PedalOptions
               config={config}
               onChange={updateConfig}
-              onReset={() =>
-                updateConfig({
-                  transpose: 0,
-                  pedal_style: "ai",
-                  pedal_before_humanize: true,
-                })
-              }
               midiPedalAvailable={false}
-            />{" "}
-            <OptionsCard
-              defaultOpen={false}
-              config={config}
-              onChange={updateConfig}
-              onReset={() =>
-                updateConfig({
-                  use_88_key_layout: false,
-                  countdown: true,
-                  release_pedal_on_start: false,
-                  debug_mode: false,
-                })
-              }
-            />{" "}
-            <PedalAiCard
-              defaultOpen={false}
-              hasThresholds={
-                engine.hasCompiledPedal && engine.aiCurves !== null
-              }
-              confidence={engine.pedalConfidence}
-              generateEnabled={
-                engine.hasCompiledNotes && config.pedal_style !== NO_PEDAL_STYLE
-              }
-              curves={{
-                on: config.pedal_curve_on,
-                off: config.pedal_curve_off,
-              }}
-              stats={engine.aiStats}
-              onGenerate={engine.generatePedal}
-              onCurvesChange={(curves) =>
-                updateConfig({
-                  pedal_curve_on: curves.on,
-                  pedal_curve_off: curves.off,
-                })
-              }
-              onReset={() => {
-                const curves = engine.defaultAiCurves;
-                if (curves)
+              disabled={config.pedal_style === NO_PEDAL_STYLE}
+            />
+            {config.pedal_style === PEDAL_AI_STYLE && (
+              <PedalThresholds
+                hasThresholds={
+                  engine.hasCompiledPedal && engine.aiCurves !== null
+                }
+                confidence={engine.pedalConfidence}
+                generateEnabled={engine.hasCompiledNotes}
+                curves={{
+                  on: config.pedal_curve_on,
+                  off: config.pedal_curve_off,
+                }}
+                stats={engine.aiStats}
+                onGenerate={engine.generatePedal}
+                onCurvesChange={(curves) =>
                   updateConfig({
                     pedal_curve_on: curves.on,
                     pedal_curve_off: curves.off,
-                  });
-              }}
-            />{" "}
+                  })
+                }
+              />
+            )}
           </div>
       </Drawer>
       <Drawer id="humanize" label="Humanize" icon={<PersonSimpleIcon weight="fill" />} heading {...drawerControls("humanize")}>
+        {stalePedalWarning && (
           <div className="playback-tab__humanize-page">
-            {" "}
-            <HumanizePresetsCard
-              active={activePreset}
-              userPresets={userPresets}
-              onSelect={selectPreset}
-              onCreate={() => setPresetDialogOpen(true)}
-              onRemove={(name) =>
-                setUserPresets(removeUserPreset(userPresets, name))
-              }
-            />{" "}
+            <StalePedalNotice visible />
+          </div>
+        )}
+        {humanizeCustomOpen ? (
+          <div className="playback-tab__humanize-page">
+            <div className="humanize-saved__top">
+              <Button className="humanize-back" onClick={() => setHumanizeCustomOpen(false)}>
+                <CaretLeftIcon weight="regular" />
+                Back to presets
+              </Button>
+              <Button className="humanize-back" onClick={() => setPresetDialogOpen(true)}>
+                <FloppyDiskIcon weight="fill" />
+                Save as preset
+              </Button>
+            </div>
             <HumanizeMasterRow
               humanizeAll={humanizeAll}
               simulateHands={config.simulate_hands}
@@ -570,13 +563,6 @@ export function PlaybackTab({
             />{" "}
             <Card
               title="TIMING & FEEL"
-              accordion={{
-                summary: onCountSummary([
-                  config.vary_timing,
-                  config.vary_articulation,
-                  config.enable_tempo_sway,
-                ]),
-              }}
               titleButtons={
                 <ResetButton
                   onReset={() => updateConfig(TIMING_AND_FEEL_DEFAULTS)}
@@ -638,13 +624,6 @@ export function PlaybackTab({
             </Card>{" "}
             <Card
               title="HANDS & IMPERFECTION"
-              accordion={{
-                summary: onCountSummary([
-                  config.enable_drift_correction,
-                  config.enable_mistakes,
-                ]),
-                defaultOpen: false,
-              }}
               titleButtons={
                 <ResetButton
                   onReset={() => updateConfig(HANDS_AND_IMPERFECTION_DEFAULTS)}
@@ -680,28 +659,47 @@ export function PlaybackTab({
               />{" "}
             </Card>{" "}
           </div>
+        ) : humanizeSavedOpen ? (
+          <HumanizeSavedPresets
+            active={activePreset}
+            userPresets={userPresets}
+            onSelect={selectPreset}
+            onRemove={(name) => setUserPresets((current) => removeUserPreset(current, name))}
+            onCreate={() => setHumanizeCustomOpen(true)}
+            onBack={() => setHumanizeSavedOpen(false)}
+          />
+        ) : (
+          <HumanizeGrid
+            active={activePreset}
+            onSelect={selectPreset}
+            onCustom={() => setHumanizeSavedOpen(true)}
+          />
+        )}
       </Drawer>
 
       <ApplyToast
-        visible={engine.configDirty}
+        visible={engine.configDirty && !flow}
         onApply={() => void engine.applyConfigChanges()}
         onDiscard={engine.discardConfigChanges}
       />
       </LayerPortal>
+
+      {presetDialogOpen && (
+        <HumanizePresetDialog
+          userPresets={userPresets}
+          onCancel={() => setPresetDialogOpen(false)}
+          onSave={(name) => {
+            setUserPresets((current) => addUserPreset(current, name, config));
+            setPresetDialogOpen(false);
+          }}
+        />
+      )}
 
       {cropping && (
         <ThumbnailCropDialog
           source={cropping.source}
           onConfirm={(dataUrl) => void handleCropConfirm(dataUrl)}
           onCancel={() => setCropping(null)}
-        />
-      )}
-
-      {presetDialogOpen && (
-        <HumanizePresetDialog
-          userPresets={userPresets}
-          onCancel={() => setPresetDialogOpen(false)}
-          onSave={createPreset}
         />
       )}
 

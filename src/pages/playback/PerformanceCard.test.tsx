@@ -3,39 +3,33 @@ import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG } from "./types";
 import { PerformanceCard } from "./PerformanceCard";
 
-const NOTE = "PedalAI or Adaptive is recommended, or pick None or no pedal event generation";
-
-function renderCard() {
-  return render(
-    <PerformanceCard config={DEFAULT_CONFIG} onChange={vi.fn()} onReset={vi.fn()} midiPedalAvailable={false} />,
-  );
+function renderCard(overrides: Partial<typeof DEFAULT_CONFIG> = {}) {
+  const onChange = vi.fn();
+  render(<PerformanceCard config={{ ...DEFAULT_CONFIG, ...overrides }} onChange={onChange} />);
+  return { onChange };
 }
 
-describe("PerformanceCard pedal style note", () => {
-  it("is hidden behind an info icon in the Pedal Style row", () => {
-    renderCard();
-    expect(screen.queryByText(NOTE)).toBeNull();
-    const row = screen.getByText("Pedal Style").closest(".control-row") as HTMLElement;
-    expect(row.querySelector(".info-tip")).not.toBeNull();
-    expect(document.querySelector(".performance-card__pedal-note")).toBeNull();
+describe("PerformanceCard", () => {
+  it("shows the transpose and changes only the transpose", () => {
+    const { onChange } = renderCard({ transpose: 3 });
+    const input = screen.getByText("Transpose").closest(".control-row")!.querySelector("input") as HTMLInputElement;
+    expect(input.value).toBe("3");
+    fireEvent.change(input, { target: { value: "5" } });
+    expect(onChange).toHaveBeenCalledWith({ transpose: 5 });
   });
 
-  it("shows the recommendation when the info icon is hovered", () => {
+  it("no longer holds any pedal setting", () => {
     renderCard();
-    const tip = document.querySelector(".info-tip") as HTMLElement;
-    fireEvent.mouseEnter(tip);
-    expect(screen.getByRole("tooltip").textContent).toBe(NOTE);
+    expect(screen.queryByText("Pedal Style")).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Generate Pedal Events Before Humanizing" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Use MIDI Pedal" })).toBeNull();
   });
 
-  it("shows the recommendation when the info icon is clicked", () => {
+  it("is a flat section with no reset button, accordion or card", () => {
     renderCard();
-    fireEvent.click(screen.getByRole("button", { name: "More information" }));
-    expect(screen.getByText(NOTE)).toBeTruthy();
-  });
-
-  it("no longer shows the old wording", () => {
-    renderCard();
-    fireEvent.click(screen.getByRole("button", { name: "More information" }));
-    expect(screen.queryByText(/Prefer PedalAI/)).toBeNull();
+    expect(screen.queryByTitle("Reset")).toBeNull();
+    expect(document.querySelector(".card")).toBeNull();
+    expect(document.querySelector("button[aria-expanded]")).toBeNull();
+    expect(document.querySelector(".pedal-section__title")?.textContent).toBe("PERFORMANCE");
   });
 });

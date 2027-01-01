@@ -1,4 +1,3 @@
-/** What a song plays from instead of its plain MIDI: the checked saves, in the user's own order. */
 export interface PlayFrom {
   saves: string[];
   shuffle: boolean;
@@ -20,13 +19,14 @@ export function parsePlayFromMap(raw: unknown): PlayFromMap | undefined {
   return result;
 }
 
-/** Checks a save (appended at the bottom) or unchecks it. */
-export function toggleChecked(entry: PlayFrom, path: string): PlayFrom {
-  const saves = entry.saves.includes(path) ? entry.saves.filter((p) => p !== path) : [...entry.saves, path];
-  return { ...entry, saves };
+export function chooseOnly(entry: PlayFrom, path: string | null): PlayFrom {
+  return { ...entry, saves: path === null ? [] : [path] };
 }
 
-/** Moves the item at `from` to position `to`, leaving the rest in order. */
+export function toggleChecked(entry: PlayFrom, path: string): PlayFrom {
+  return chooseOnly(entry, entry.saves[0] === path ? null : path);
+}
+
 export function moveItem<T>(list: T[], from: number, to: number): T[] {
   if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return list;
   const next = [...list];
@@ -35,21 +35,7 @@ export function moveItem<T>(list: T[], from: number, to: number): T[] {
   return next;
 }
 
-/** The checked saves that still exist, in the user's order (ids of deleted saves are ignored). */
 export function existingChecked(entry: PlayFrom, existingPaths: string[]): string[] {
   const existing = new Set(existingPaths);
   return entry.saves.filter((p) => existing.has(p));
-}
-
-/** Which save to load: the top one, or a random one that is not the same as last time when shuffling. */
-export function pickPlayFrom(
-  paths: string[],
-  shuffle: boolean,
-  last: string | null,
-  random: () => number = Math.random,
-): string | null {
-  if (paths.length === 0) return null;
-  if (!shuffle || paths.length === 1) return paths[0];
-  const candidates = paths.filter((p) => p !== last);
-  return candidates[Math.floor(random() * candidates.length)] ?? paths[0];
 }
