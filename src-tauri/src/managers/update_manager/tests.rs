@@ -187,3 +187,39 @@ mod test_auto_check_enabled {
         assert!(!auto_check_enabled(&json!({"auto_check_updates": false})));
     }
 }
+
+mod test_confirmed_version_matches {
+    use super::*;
+
+    #[test]
+    fn test_the_same_version_with_and_without_the_v_matches() {
+        assert!(confirmed_version_matches("v2.2.0", "2.2.0"));
+        assert!(confirmed_version_matches("2.2.0", "v2.2.0"));
+        assert!(confirmed_version_matches("v2.2.0", "v2.2.0"));
+    }
+
+    #[test]
+    fn test_a_different_version_is_refused() {
+        assert!(!confirmed_version_matches("v2.2.0", "2.3.0"));
+        assert!(!confirmed_version_matches("v2.2.0", "2.1.9"));
+    }
+
+    #[test]
+    fn test_a_prefix_of_the_version_is_refused() {
+        assert!(!confirmed_version_matches("v2.2", "2.2.1"));
+        assert!(!confirmed_version_matches("v2.2.1", "2.2"));
+    }
+
+    #[test]
+    fn test_an_empty_or_unparseable_confirmed_version_is_refused() {
+        assert!(!confirmed_version_matches("", ""));
+        assert!(!confirmed_version_matches("garbage", "garbage"));
+        assert!(!confirmed_version_matches("", "2.2.0"));
+    }
+
+    #[test]
+    fn test_an_unparseable_offered_version_is_refused() {
+        assert!(!confirmed_version_matches("v2.2.0", "garbage"));
+        assert!(!confirmed_version_matches("v2.2.0", ""));
+    }
+}

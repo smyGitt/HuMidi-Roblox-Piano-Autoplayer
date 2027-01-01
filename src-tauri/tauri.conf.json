@@ -28,12 +28,21 @@
   "plugins": {
     "opener": {
       "requireLiteralLeadingDot": false
+    },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJFOTNFQzlENTVEMUQ1MDAKUldRQTFkRlZuZXlUdnJRRi8wam82YlFjc3hEbHo5Y21QNnZHV2xGWkUyNCtmM09NYkVEVFF0WHYK",
+      "endpoints": [
+        "https://github.com/smyGitt/HuMidi-Roblox-Piano-Autoplayer/releases/latest/download/latest.json"
+      ]
     }
   },
   "bundle": {
     "active": true,
     "targets": ["nsis", "app", "dmg", "appimage", "deb", "rpm"],
-    "resources": ["resources/pedal_bilstm.safetensors"],
+    "resources": {
+      "resources/pedal_bilstm.safetensors": "resources/pedal_bilstm.safetensors",
+      "../third_party/dl-librescore/": "third_party/dl-librescore/"
+    },
     "macOS": {
       "signingIdentity": "-"
     },

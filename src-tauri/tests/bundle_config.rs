@@ -203,3 +203,143 @@ fn nothing_the_linux_packages_install_still_names_the_program_with_tauri_in_it()
     let main: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
     assert!(!main["bundle"].to_string().contains("humidi-tauri"));
 }
+
+const THIRD_PARTY_SOURCE_DIR: &str = "../third_party/dl-librescore/";
+const THIRD_PARTY_BUNDLED_DIR: &str = "third_party/dl-librescore/";
+const MODEL_RESOURCE: &str = "resources/pedal_bilstm.safetensors";
+
+#[test]
+fn the_bundle_keeps_the_pedal_model_and_ships_the_third_party_folder_apart_from_the_app_code() {
+    let resources = bundle()["resources"].clone();
+    assert_eq!(resources[MODEL_RESOURCE], MODEL_RESOURCE);
+    assert_eq!(resources[THIRD_PARTY_SOURCE_DIR], THIRD_PARTY_BUNDLED_DIR);
+}
+
+#[test]
+fn the_userscript_is_looked_up_where_the_bundle_puts_it() {
+    assert_eq!(
+        humidi_tauri_lib::managers::online_midi::USERSCRIPT_RESOURCE,
+        format!("{THIRD_PARTY_BUNDLED_DIR}dl-librescore.user.js")
+    );
+}
+
+#[test]
+fn the_third_party_folder_holds_the_unmodified_script_and_its_mit_license() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(THIRD_PARTY_SOURCE_DIR);
+    let script = std::fs::read_to_string(root.join("dl-librescore.user.js")).unwrap();
+    assert!(script.starts_with("// ==UserScript=="));
+    assert!(script.contains("// @namespace    https://github.com/LibreScore/dl-librescore"));
+    assert!(script.contains("// @license      MIT"));
+    let license = std::fs::read_to_string(root.join("LICENSE")).unwrap();
+    assert!(license.starts_with("MIT License"));
+    assert!(license.contains("Copyright (c) 2024 LibreScore"));
+}
+
+#[test]
+fn the_script_is_not_copied_into_the_app_source_or_the_frontend() {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    assert!(!manifest.join("src").join("dl-librescore.user.js").exists());
+    assert!(!manifest.join("resources").join("dl-librescore.user.js").exists());
+    assert!(!manifest.join("../src").join("dl-librescore.user.js").exists());
+    assert!(!manifest.join("../public").join("dl-librescore.user.js").exists());
+}
+
+const UPDATER_PUBLIC_KEY_LABEL: &str = "minisign public key";
+const UPDATER_ENDPOINT: &str =
+    "https://github.com/smyGitt/HuMidi-Roblox-Piano-Autoplayer/releases/latest/download/latest.json";
+const RELEASE_WORKFLOW: &str = include_str!("../../.github/workflows/release.yml");
+const SIGNING_KEY_SECRET: &str = "TAURI_SIGNING_PRIVATE_KEY";
+const SIGNING_PASSWORD_SECRET: &str = "TAURI_SIGNING_PRIVATE_KEY_PASSWORD";
+
+fn updater_plugin_config() -> serde_json::Value {
+    let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    config["plugins"]["updater"].clone()
+}
+
+#[test]
+fn the_updater_trusts_one_minisign_public_key() {
+    use base64::Engine;
+    let pubkey = updater_plugin_config()["pubkey"].as_str().unwrap().to_string();
+    let decoded = base64::engine::general_purpose::STANDARD.decode(pubkey).unwrap();
+    let text = String::from_utf8(decoded).unwrap();
+    assert!(text.contains(UPDATER_PUBLIC_KEY_LABEL), "{text}");
+    assert!(!text.contains("secret key"), "{text}");
+}
+
+#[test]
+fn the_updater_reads_latest_json_from_the_latest_github_release_over_https_only() {
+    let endpoints = updater_plugin_config()["endpoints"].clone();
+    assert_eq!(endpoints, serde_json::json!([UPDATER_ENDPOINT]));
+}
+
+#[test]
+fn the_base_bundle_config_does_not_demand_a_signing_key() {
+    assert!(bundle()["createUpdaterArtifacts"].is_null());
+}
+
+#[test]
+fn the_updater_config_file_turns_the_signed_artifacts_on() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri.updater.conf.json");
+    let config: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(config, serde_json::json!({ "bundle": { "createUpdaterArtifacts": true } }));
+}
+
+#[test]
+fn tauri_does_not_merge_the_updater_config_file_into_ordinary_builds() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    for target in [
+        tauri_utils::platform::Target::Windows,
+        tauri_utils::platform::Target::MacOS,
+        tauri_utils::platform::Target::Linux,
+    ] {
+        let (merged, _) = tauri_utils::config::parse::read_from(target, root).unwrap();
+        assert!(merged["bundle"]["createUpdaterArtifacts"].is_null());
+    }
+}
+
+#[test]
+fn the_default_capability_grants_no_updater_permission() {
+    let capability = include_str!("../capabilities/default.json");
+    assert!(!capability.contains("updater"), "{capability}");
+    assert!(!capability.contains("process"), "{capability}");
+}
+
+#[test]
+fn only_the_release_workflow_gets_the_signing_secrets_and_only_once_each() {
+    assert_eq!(RELEASE_WORKFLOW.matches(&format!("secrets.{SIGNING_KEY_SECRET} ")).count(), 1);
+    assert_eq!(RELEASE_WORKFLOW.matches(&format!("secrets.{SIGNING_PASSWORD_SECRET} ")).count(), 1);
+    for workflow in [
+        include_str!("../../.github/workflows/build.yml"),
+        include_str!("../../.github/workflows/ci.yml"),
+        include_str!("../../.github/workflows/pages.yml"),
+    ] {
+        assert!(!workflow.contains(SIGNING_KEY_SECRET));
+    }
+}
+
+#[test]
+fn the_release_build_passes_the_updater_config_and_the_secrets_to_the_tauri_step() {
+    let step_start = RELEASE_WORKFLOW.find("uses: tauri-apps/tauri-action@").unwrap();
+    let step_end = RELEASE_WORKFLOW[step_start..].find("- name:").unwrap() + step_start;
+    let step = &RELEASE_WORKFLOW[step_start..step_end];
+    assert!(step.contains(&format!("secrets.{SIGNING_KEY_SECRET} ")), "{step}");
+    assert!(step.contains(&format!("secrets.{SIGNING_PASSWORD_SECRET} ")), "{step}");
+    assert!(step.contains("--config src-tauri/tauri.updater.conf.json"), "{step}");
+}
+
+#[test]
+fn the_secrets_are_never_printed_and_the_build_job_stays_in_the_release_environment() {
+    assert!(!RELEASE_WORKFLOW.contains("echo ${{ secrets."));
+    assert!(!RELEASE_WORKFLOW.contains("echo \"${{ secrets."));
+    let build_job = &RELEASE_WORKFLOW[RELEASE_WORKFLOW.find("\n  build:").unwrap()..];
+    assert!(build_job[..build_job.find("runs-on").unwrap()].contains("environment: release"));
+}
+
+#[test]
+fn every_action_in_the_release_workflow_is_pinned_to_a_commit() {
+    for line in RELEASE_WORKFLOW.lines().filter(|l| l.contains("uses:") && !l.contains("uses: ./")) {
+        let reference = line.split('@').nth(1).unwrap().trim();
+        let sha = reference.split_whitespace().next().unwrap();
+        assert!(sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit()), "{line}");
+    }
+}
