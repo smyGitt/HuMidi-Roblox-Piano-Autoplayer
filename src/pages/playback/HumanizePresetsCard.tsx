@@ -45,7 +45,7 @@ export function HumanizePresetsCard({ active, userPresets, onSelect, onCreate, o
           {CUSTOM_PRESET}
         </Button>
         <Button variant="icon" subtle aria-label="New preset" title="New preset" onClick={onCreate}>
-          <PlusIcon weight="fill" />
+          <PlusIcon weight="regular" />
         </Button>
       </div>
     </Card>
