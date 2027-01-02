@@ -404,6 +404,7 @@ fn save_playback_does_not_block_the_invoker_while_its_state_is_locked() {
             "song.mid".to_string(),
             "my_save".to_string(),
             false,
+            None,
         )),
     );
     let saved_path = result.unwrap();
@@ -432,6 +433,7 @@ fn save_playback_registers_the_save_and_its_song_in_the_library() {
             "song.mid".to_string(),
             name.to_string(),
             false,
+            None,
         ))
         .unwrap()
     };
@@ -466,6 +468,7 @@ fn save_playback_refuses_to_save_before_the_pedal_is_compiled() {
         "song.mid".to_string(),
         "early".to_string(),
         false,
+        None,
     ));
     assert_eq!(result.unwrap_err(), "Pedal must be compiled before saving.");
 }
