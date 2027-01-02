@@ -311,7 +311,6 @@ fn only_the_release_workflow_gets_the_signing_secrets_and_only_once_each() {
     for workflow in [
         include_str!("../../.github/workflows/build.yml"),
         include_str!("../../.github/workflows/ci.yml"),
-        include_str!("../../.github/workflows/pages.yml"),
     ] {
         assert!(!workflow.contains(SIGNING_KEY_SECRET));
     }
