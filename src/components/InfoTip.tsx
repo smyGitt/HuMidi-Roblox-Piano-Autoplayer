@@ -34,9 +34,10 @@ export function InfoTip({ text }: { text: string }) {
       onMouseLeave={() => setHovered(false)}
     >
       <Button
-        variant="icon"
+        variant="bare"
         subtle
         size="sm"
+        active={open}
         aria-label="More information"
         aria-expanded={open}
         onClick={() => setPinned((value) => !value)}

@@ -1,0 +1,46 @@
+.modal-overlay {
+  animation: overlay-in var(--duration) var(--easing) backwards;
+}
+
+.modal {
+  box-shadow: var(--shadow-menu);
+  animation: pop-in var(--duration-page) var(--easing-spring) backwards;
+}
+
+.modal__title {
+  font-size: calc(var(--font-size) + 2pt);
+}
+
+.modal__footer {
+  background: var(--modal-footer-bg);
+}
+
+.sidebar__menu,
+.song-menu {
+  animation: pop-down var(--duration) var(--easing) backwards;
+  transform-origin: top left;
+}
+
+.apply-toast--visible {
+  box-shadow: var(--shadow-toast);
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--enter-distance));
+  }
+}
+
+@keyframes pop-down {
+  from {
+    opacity: 0;
+    transform: translateY(var(--pop-distance)) scale(var(--pop-scale));
+  }
+}

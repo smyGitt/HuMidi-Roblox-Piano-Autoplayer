@@ -1,1 +1,2 @@
 src-tauri/packaging/linux/* text eol=lf
+third_party/dl-librescore/dl-librescore.user.js -text

@@ -13,9 +13,12 @@ interface AppSettings {
   pedalPromptThreshold: number;
   autoCheckUpdates: boolean;
   showStatusText: boolean;
+  hideMidiExtension: boolean;
   switchToVisualizerOnPlay: boolean;
   maxVisibleSaves: number;
   linuxKeyboardHotkeys: boolean;
+  allowOverwriteSaves: boolean;
+  useGlobalSettings: boolean;
 }
 
 interface AppSettingsContextValue extends AppSettings {
@@ -28,9 +31,12 @@ interface AppSettingsContextValue extends AppSettings {
   setPedalPromptThreshold: (v: number) => void;
   setAutoCheckUpdates: (v: boolean) => void;
   setShowStatusText: (v: boolean) => void;
+  setHideMidiExtension: (v: boolean) => void;
   setSwitchToVisualizerOnPlay: (v: boolean) => void;
   setMaxVisibleSaves: (v: number) => void;
   setLinuxKeyboardHotkeys: (v: boolean) => void;
+  setAllowOverwriteSaves: (v: boolean) => void;
+  setUseGlobalSettings: (v: boolean) => void;
   showUpdatePrompt: boolean;
   resolveUpdatePrompt: (v: boolean) => void;
   updateAvailable: { tag: string; url: string; currentVersion: string } | null;
@@ -61,9 +67,12 @@ const DEFAULTS: AppSettings = {
   pedalPromptThreshold: 8,
   autoCheckUpdates: false,
   showStatusText: false,
+  hideMidiExtension: true,
   switchToVisualizerOnPlay: true,
   maxVisibleSaves: DEFAULT_MAX_VISIBLE_SAVES,
   linuxKeyboardHotkeys: true,
+  allowOverwriteSaves: false,
+  useGlobalSettings: false,
 };
 
 const AppSettingsContext = createContext<AppSettingsContextValue | null>(null);
@@ -81,9 +90,12 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
   const [pedalPromptThreshold, setPedalPromptThresholdState] = useState(DEFAULTS.pedalPromptThreshold);
   const [autoCheckUpdates, setAutoCheckUpdatesState] = useState(DEFAULTS.autoCheckUpdates);
   const [showStatusText, setShowStatusTextState] = useState(DEFAULTS.showStatusText);
+  const [hideMidiExtension, setHideMidiExtensionState] = useState(DEFAULTS.hideMidiExtension);
   const [switchToVisualizerOnPlay, setSwitchToVisualizerOnPlayState] = useState(DEFAULTS.switchToVisualizerOnPlay);
   const [maxVisibleSaves, setMaxVisibleSavesState] = useState(DEFAULTS.maxVisibleSaves);
   const [linuxKeyboardHotkeys, setLinuxKeyboardHotkeysState] = useState(DEFAULTS.linuxKeyboardHotkeys);
+  const [allowOverwriteSaves, setAllowOverwriteSavesState] = useState(DEFAULTS.allowOverwriteSaves);
+  const [useGlobalSettings, setUseGlobalSettingsState] = useState(DEFAULTS.useGlobalSettings);
   const [showUpdatePrompt, setShowUpdatePrompt] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState<{ tag: string; url: string; currentVersion: string } | null>(
     null,
@@ -117,11 +129,14 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
           setPedalPromptThresholdState(cfg.pedal_prompt_threshold);
         }
         if (typeof cfg.show_status_text === "boolean") setShowStatusTextState(cfg.show_status_text);
+        if (typeof cfg.hide_midi_extension === "boolean") setHideMidiExtensionState(cfg.hide_midi_extension);
         if (typeof cfg.switch_to_visualizer_on_play === "boolean") {
           setSwitchToVisualizerOnPlayState(cfg.switch_to_visualizer_on_play);
         }
         if (typeof cfg.max_visible_saves === "number") setMaxVisibleSavesState(clampVisibleSaves(cfg.max_visible_saves));
         if (typeof cfg.linux_keyboard_hotkeys === "boolean") setLinuxKeyboardHotkeysState(cfg.linux_keyboard_hotkeys);
+        if (typeof cfg.allow_overwrite_saves === "boolean") setAllowOverwriteSavesState(cfg.allow_overwrite_saves);
+        if (typeof cfg.use_global_settings === "boolean") setUseGlobalSettingsState(cfg.use_global_settings);
         if (typeof cfg.auto_check_updates === "boolean") {
           setAutoCheckUpdatesState(cfg.auto_check_updates);
         } else {
@@ -178,6 +193,11 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     if (isTauri()) void saveAppConfig({ show_status_text: v });
   }
 
+  function setHideMidiExtension(v: boolean) {
+    setHideMidiExtensionState(v);
+    if (isTauri()) void saveAppConfig({ hide_midi_extension: v });
+  }
+
   function setSwitchToVisualizerOnPlay(v: boolean) {
     setSwitchToVisualizerOnPlayState(v);
     if (isTauri()) void saveAppConfig({ switch_to_visualizer_on_play: v });
@@ -192,6 +212,16 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
   function setLinuxKeyboardHotkeys(v: boolean) {
     setLinuxKeyboardHotkeysState(v);
     if (isTauri()) void saveAppConfig({ linux_keyboard_hotkeys: v });
+  }
+
+  function setAllowOverwriteSaves(v: boolean) {
+    setAllowOverwriteSavesState(v);
+    if (isTauri()) void saveAppConfig({ allow_overwrite_saves: v });
+  }
+
+  function setUseGlobalSettings(v: boolean) {
+    setUseGlobalSettingsState(v);
+    if (isTauri()) void saveAppConfig({ use_global_settings: v });
   }
 
   function resolveUpdatePrompt(v: boolean) {
@@ -214,9 +244,12 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
       pedalPromptThreshold,
       autoCheckUpdates,
       showStatusText,
+      hideMidiExtension,
       switchToVisualizerOnPlay,
       maxVisibleSaves,
       linuxKeyboardHotkeys,
+      allowOverwriteSaves,
+      useGlobalSettings,
       setAlwaysOnTop,
       setOpacity,
       setShowTimeline,
@@ -226,9 +259,12 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
       setPedalPromptThreshold,
       setAutoCheckUpdates,
       setShowStatusText,
+      setHideMidiExtension,
       setSwitchToVisualizerOnPlay,
       setMaxVisibleSaves,
       setLinuxKeyboardHotkeys,
+      setAllowOverwriteSaves,
+      setUseGlobalSettings,
       showUpdatePrompt,
       resolveUpdatePrompt,
       updateAvailable,
@@ -247,6 +283,8 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
       switchToVisualizerOnPlay,
       maxVisibleSaves,
       linuxKeyboardHotkeys,
+      allowOverwriteSaves,
+      useGlobalSettings,
       showUpdatePrompt,
       updateAvailable,
     ],

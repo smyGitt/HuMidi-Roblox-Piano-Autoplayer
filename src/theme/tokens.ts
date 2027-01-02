@@ -1,4 +1,5 @@
 import hatsuneMikuImage from "./images/hatsune-miku.webp?inline";
+import { accentContrast } from "./contrast";
 import kasaneTetoImage from "./images/kasane-teto.webp?inline";
 
 export interface ThemeTokens {
@@ -57,12 +58,12 @@ export const THEMES: Theme[] = [
   {
     name: "Midnight",
     tokens: {
-      bg_primary: "#0d1117",
-      bg_surface: "#161b22",
-      bg_input: "#1c2230",
+      bg_primary: "#131316",
+      bg_surface: "#1c1c21",
+      bg_input: "#26262c",
       text_primary: "#e6edf3",
-      text_muted: "#8b949e",
-      border: "#30363d",
+      text_muted: "#6a6b70",
+      border: "#2f3037",
       accent: "#58a6ff",
       accent_play: "#3fb950",
       accent_stop: "#f85149",
@@ -71,11 +72,11 @@ export const THEMES: Theme[] = [
       knob_color: "#dadbdc",
       viz_note_left: "#58a6ff",
       viz_note_right: "#3fb950",
-      viz_note_other: "#8b949e",
+      viz_note_other: "#6a6b70",
       viz_progress_line: "#f85149",
-      viz_measure_line: "#30363d",
+      viz_measure_line: "#2f3037",
       viz_key_white: "#dadbdc",
-      viz_key_black: "#161b22",
+      viz_key_black: "#1c1c21",
       viz_key_pressed: "#3fb950",
     },
   },
@@ -238,7 +239,9 @@ export function applyThemeToRoot(theme: Theme, root: HTMLElement = document.docu
   for (const [key, value] of Object.entries(theme.tokens)) {
     root.style.setProperty(`--${key}`, value);
   }
-  root.style.setProperty("--btn_hover", `color-mix(in srgb, var(--accent) 16%, var(--bg_surface))`);
+  // Hover highlights are neutral (the surface nudged toward the text colour), never an accent tint.
+  root.style.setProperty("--btn_hover", `color-mix(in srgb, var(--text_primary) 10%, var(--bg_surface))`);
+  root.style.setProperty("--accent_contrast", accentContrast(theme.tokens.accent, theme.tokens.text_primary, theme.tokens.bg_primary));
   root.style.setProperty("--accent_tint", `color-mix(in srgb, var(--accent) 12%, transparent)`);
-  root.style.setProperty("--save_card_hover", `color-mix(in srgb, var(--accent) 10%, var(--bg_surface))`);
+  root.style.setProperty("--save_card_hover", `color-mix(in srgb, var(--text_primary) 8%, var(--bg_surface))`);
 }

@@ -17,6 +17,7 @@ use humidi_tauri_lib::managers::config_manager::ConfigManager;
 use humidi_tauri_lib::managers::hotkey_manager::HotkeyManager;
 use humidi_tauri_lib::managers::hook_seen::HookSeen;
 use humidi_tauri_lib::managers::injected_echo::InjectedEchoes;
+use humidi_tauri_lib::managers::library::Library;
 use humidi_tauri_lib::managers::theme_manager::ThemeManager;
 use humidi_tauri_lib::state::{AppState, PlaybackSession};
 use tauri::test::{mock_app, MockRuntime};
@@ -58,6 +59,7 @@ fn hermetic_state(dir: &Path) -> AppState {
         app_config: Mutex::new(serde_json::json!({})),
         theme_manager: Mutex::new(ThemeManager::new()),
         uinput_sink: Mutex::new(None),
+        library: Mutex::new(Library::open_in_memory().unwrap()),
     }
 }
 
@@ -401,11 +403,51 @@ fn save_playback_does_not_block_the_invoker_while_its_state_is_locked() {
             vec![(0, "Right Hand".to_string())],
             "song.mid".to_string(),
             "my_save".to_string(),
+            false,
+            None,
         )),
     );
     let saved_path = result.unwrap();
     assert!(saved_path.ends_with("my_save.json"));
     assert!(Path::new(&saved_path).exists());
+}
+
+#[test]
+fn save_playback_registers_the_save_and_its_song_in_the_library() {
+    let harness = MockHarness::new();
+    let midi = write_temp_midi_single_note();
+    let config = temp_midi_config(&midi);
+    tauri::async_runtime::block_on(parse_midi_structure(harness.handle(), config.midi_file.clone())).unwrap();
+    tauri::async_runtime::block_on(compile_notes(
+        harness.handle(),
+        config.clone(),
+        vec![(0, "Right Hand".to_string())],
+    ))
+    .unwrap();
+    tauri::async_runtime::block_on(compile_pedal(harness.handle(), config.clone())).unwrap();
+    let save = |name: &str| {
+        tauri::async_runtime::block_on(save_playback(
+            harness.handle(),
+            config.clone(),
+            vec![(0, "Right Hand".to_string())],
+            "song.mid".to_string(),
+            name.to_string(),
+            false,
+            None,
+        ))
+        .unwrap()
+    };
+    let first = save("first");
+    let second = save("second");
+    harness.with_state(|s| {
+        let library = s.library.lock().unwrap();
+        let a = library.save_id_for_path(&first).unwrap().expect("first is registered");
+        let b = library.save_id_for_path(&second).unwrap().expect("second is registered");
+        assert_ne!(a, b);
+        let song = library.save(&a).unwrap().unwrap().song_id;
+        assert_eq!(library.save(&b).unwrap().unwrap().song_id, song);
+        assert_eq!(library.saves_for_song(&song).unwrap().len(), 2);
+    });
 }
 
 #[test]
@@ -425,6 +467,8 @@ fn save_playback_refuses_to_save_before_the_pedal_is_compiled() {
         vec![(0, "Right Hand".to_string())],
         "song.mid".to_string(),
         "early".to_string(),
+        false,
+        None,
     ));
     assert_eq!(result.unwrap_err(), "Pedal must be compiled before saving.");
 }

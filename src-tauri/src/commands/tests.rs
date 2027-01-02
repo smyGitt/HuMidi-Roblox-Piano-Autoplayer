@@ -1228,6 +1228,7 @@ mod test_save_playback_logic {
             save_dir.path(),
             "song.mid",
             "song_20260101_000000",
+            false,
         )
         .unwrap();
 
@@ -1252,6 +1253,7 @@ mod test_save_playback_logic {
             save_dir.path(),
             "song.mid",
             "  My Song  ",
+            false,
         )
         .unwrap();
 
@@ -1279,6 +1281,7 @@ mod test_save_playback_logic {
             save_dir.path(),
             "song.mid",
             "taken",
+            false,
         );
 
         assert_eq!(result.unwrap_err(), "A save named \"taken\" already exists.");
@@ -1289,9 +1292,117 @@ mod test_save_playback_logic {
     }
 
     #[test]
+    fn test_overwrites_an_existing_save_when_allowed() {
+        let path = write_temp_midi_single_note();
+        let mut config = PlaybackConfig::default();
+        config.midi_file = path.to_string_lossy().to_string();
+        let save_dir = tempfile::tempdir().unwrap();
+        std::fs::write(save_dir.path().join("taken.json"), "old contents").unwrap();
+        let tracks = vec![track_fixture()];
+
+        let session = compiled_session(&config, &[(0, "Right Hand".to_string())]);
+        let result = save_playback_logic(
+            &config,
+            &session,
+            &tracks,
+            &[(0, "Right Hand".to_string())],
+            save_dir.path(),
+            "song.mid",
+            "taken",
+            true,
+        )
+        .unwrap();
+
+        assert!(result.ends_with("taken.json"));
+        let written = std::fs::read_to_string(save_dir.path().join("taken.json")).unwrap();
+        assert_ne!(written, "old contents");
+        let parsed: Value = serde_json::from_str(&written).unwrap();
+        assert!(parsed.get("compiled_events").is_some());
+        let leftovers: Vec<_> = std::fs::read_dir(save_dir.path()).unwrap().collect();
+        assert_eq!(leftovers.len(), 1);
+    }
+
+    #[test]
+    fn test_allowing_overwrite_still_saves_a_new_name() {
+        let path = write_temp_midi_single_note();
+        let mut config = PlaybackConfig::default();
+        config.midi_file = path.to_string_lossy().to_string();
+        let save_dir = tempfile::tempdir().unwrap();
+        let tracks = vec![track_fixture()];
+
+        let session = compiled_session(&config, &[(0, "Right Hand".to_string())]);
+        let result = save_playback_logic(
+            &config,
+            &session,
+            &tracks,
+            &[(0, "Right Hand".to_string())],
+            save_dir.path(),
+            "song.mid",
+            "fresh",
+            true,
+        )
+        .unwrap();
+
+        assert!(std::path::Path::new(&result).exists());
+    }
+
+    #[test]
+    fn test_a_refused_overwrite_leaves_the_old_save_untouched_even_when_the_session_is_not_ready() {
+        let save_dir = tempfile::tempdir().unwrap();
+        std::fs::write(save_dir.path().join("taken.json"), "keep me").unwrap();
+        let result = save_playback_logic(
+            &PlaybackConfig::default(),
+            &PlaybackSession::default(),
+            &[],
+            &[],
+            save_dir.path(),
+            "song.mid",
+            "taken",
+            false,
+        );
+        assert_eq!(result.unwrap_err(), "A save named \"taken\" already exists.");
+        assert_eq!(std::fs::read_to_string(save_dir.path().join("taken.json")).unwrap(), "keep me");
+    }
+
+    #[test]
+    fn test_an_allowed_overwrite_that_fails_to_compile_leaves_the_old_save_untouched() {
+        let save_dir = tempfile::tempdir().unwrap();
+        std::fs::write(save_dir.path().join("taken.json"), "keep me").unwrap();
+        let result = save_playback_logic(
+            &PlaybackConfig::default(),
+            &PlaybackSession::default(),
+            &[],
+            &[],
+            save_dir.path(),
+            "song.mid",
+            "taken",
+            true,
+        );
+        assert_eq!(result.unwrap_err(), "Pedal must be compiled before saving.");
+        assert_eq!(std::fs::read_to_string(save_dir.path().join("taken.json")).unwrap(), "keep me");
+    }
+
+    #[test]
+    fn test_save_output_path_accepts_an_existing_name_only_when_overwriting() {
+        let save_dir = tempfile::tempdir().unwrap();
+        std::fs::write(save_dir.path().join("taken.json"), "x").unwrap();
+        assert!(save_output_path(save_dir.path(), "taken", false).is_err());
+        let (name, path) = save_output_path(save_dir.path(), "taken", true).unwrap();
+        assert_eq!(name, "taken");
+        assert_eq!(path, save_dir.path().join("taken.json"));
+    }
+
+    #[test]
+    fn test_save_output_path_still_validates_the_name_when_overwriting() {
+        let save_dir = tempfile::tempdir().unwrap();
+        assert!(save_output_path(save_dir.path(), "a/b", true).is_err());
+        assert!(save_output_path(save_dir.path(), "   ", true).is_err());
+    }
+
+    #[test]
     fn test_save_output_path_returns_the_cleaned_name() {
         let save_dir = tempfile::tempdir().unwrap();
-        let (name, path) = save_output_path(save_dir.path(), "  My Song.json ").unwrap();
+        let (name, path) = save_output_path(save_dir.path(), "  My Song.json ", false).unwrap();
         assert_eq!(name, "My Song");
         assert_eq!(path, save_dir.path().join("My Song.json"));
     }
@@ -1312,6 +1423,7 @@ mod test_save_playback_logic {
                 save_dir.path(),
                 "song.mid",
                 bad,
+                false,
             );
             assert!(result.is_err(), "{bad:?} should be rejected");
             assert!(!result.unwrap_err().contains("compiled"), "{bad:?} reached the compile check");
@@ -1335,6 +1447,7 @@ mod test_save_playback_logic {
             save_dir.path(),
             "song.mid",
             "song_20260101_000000",
+            false,
         )
         .unwrap();
 
@@ -1345,6 +1458,41 @@ mod test_save_playback_logic {
         assert!(!data["compiled_events"].as_array().unwrap().is_empty());
         let first_event = &data["compiled_events"][0];
         assert!(first_event.get("velocity").is_some());
+    }
+
+    fn save_id_of(save_dir: &Path, name: &str) -> String {
+        let path = save_dir.join(format!("{name}.json"));
+        let data: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        data["metadata"]["save_id"].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn test_every_save_gets_its_own_guid_even_for_the_same_song() {
+        let path = write_temp_midi_single_note();
+        let mut config = PlaybackConfig::default();
+        config.midi_file = path.to_string_lossy().to_string();
+        let save_dir = tempfile::tempdir().unwrap();
+        let tracks = vec![track_fixture()];
+        let session = compiled_session(&config, &[(0, "Right Hand".to_string())]);
+
+        for name in ["first", "second"] {
+            save_playback_logic(
+                &config,
+                &session,
+                &tracks,
+                &[(0, "Right Hand".to_string())],
+                save_dir.path(),
+                "song.mid",
+                name,
+                false,
+            )
+            .unwrap();
+        }
+
+        let first = save_id_of(save_dir.path(), "first");
+        let second = save_id_of(save_dir.path(), "second");
+        assert!(crate::managers::library::is_guid_text(&first));
+        assert_ne!(first, second);
     }
 
     #[test]
@@ -1364,6 +1512,7 @@ mod test_save_playback_logic {
             save_dir.path(),
             "song.mid",
             "song_20260101_000000",
+            false,
         )
         .unwrap();
         let data: Value =
@@ -1394,6 +1543,7 @@ mod test_save_playback_logic {
             save_dir.path(),
             "song.mid",
             "song_20260101_000000",
+            false,
         )
         .unwrap();
         let data: Value =
@@ -1417,6 +1567,7 @@ mod test_save_playback_logic {
             save_dir.path(),
             "song.mid",
             "song_20260101_000000",
+            false,
         );
         assert!(result.unwrap_err().contains("zero events"));
     }
@@ -1434,6 +1585,7 @@ mod test_save_playback_logic {
             save_dir.path(),
             "song.mid",
             "song_20260101_000000",
+            false,
         );
         assert_eq!(result.unwrap_err(), "Pedal must be compiled before saving.");
         assert!(std::fs::read_dir(save_dir.path()).unwrap().next().is_none());
@@ -1460,6 +1612,7 @@ mod test_save_playback_logic {
             save_dir.path(),
             "song.mid",
             "exact",
+            false,
         )
         .unwrap();
 
@@ -1621,6 +1774,7 @@ mod test_save_edit_plan_logic {
             dir.path(),
             "song.mid",
             "song",
+            false,
         )
         .unwrap();
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
@@ -1691,7 +1845,7 @@ mod test_save_edit_plan_logic {
         compile_notes_logic(&config, &selected, &mut session).unwrap();
         compile_pedal_logic(&config, None, &mut session).unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let path = save_playback_logic(&config, &session, &tracks, &selected, dir.path(), "song.mid", "song")
+        let path = save_playback_logic(&config, &session, &tracks, &selected, dir.path(), "song.mid", "song", false)
             .unwrap();
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
@@ -1935,6 +2089,62 @@ mod test_save_edit_plan_logic {
 
         assert_eq!(plan.settings.transpose, PlaybackConfig::default().transpose);
         assert_eq!(plan.settings.pedal_style, PlaybackConfig::default().pedal_style);
+    }
+}
+
+mod test_read_save_info_logic {
+    use super::*;
+
+    fn save_json() -> Value {
+        serde_json::json!({
+            "metadata": {
+                "source_midi_filename": "Etude.mid",
+                "last_accessed": "old-value",
+                "playback_settings": { "tempo": 1.25, "transpose": 2 },
+                "track_details": [{ "index": 0, "name": "Piano", "note_count": 10, "role": "Right Hand" }],
+            },
+            "compiled_events": [{"time": 0.0, "priority": 0, "action": "press", "key_char": "a"}],
+        })
+    }
+
+    #[test]
+    fn test_returns_only_the_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("save.json");
+        std::fs::write(&path, save_json().to_string()).unwrap();
+
+        let info = read_save_info_logic(&path).unwrap();
+        assert_eq!(info["source_midi_filename"], "Etude.mid");
+        assert_eq!(info["playback_settings"]["transpose"], 2);
+        assert_eq!(info["track_details"][0]["name"], "Piano");
+        assert!(info.get("compiled_events").is_none());
+    }
+
+    #[test]
+    fn test_reading_does_not_change_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("save.json");
+        std::fs::write(&path, save_json().to_string()).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+
+        read_save_info_logic(&path).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), modified);
+    }
+
+    #[test]
+    fn test_refuses_files_that_are_not_saves() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = dir.path().join("notes.txt");
+        std::fs::write(&text, "x").unwrap();
+        assert!(read_save_info_logic(&text).is_err());
+        let no_metadata = dir.path().join("empty.json");
+        std::fs::write(&no_metadata, "{}").unwrap();
+        assert!(read_save_info_logic(&no_metadata).is_err());
+        assert!(read_save_info_logic(&dir.path().join("missing.json")).is_err());
     }
 }
 
@@ -3791,6 +4001,7 @@ fn hermetic_state(dir: &Path) -> AppState {
         app_config: Mutex::new(serde_json::json!({})),
         theme_manager: Mutex::new(ThemeManager::new()),
         uinput_sink: Mutex::new(None),
+        library: Mutex::new(crate::managers::library::Library::open_in_memory().unwrap()),
     }
 }
 
@@ -4207,5 +4418,1120 @@ mod test_read_image_data_url_logic {
         let dir = tempfile::tempdir().unwrap();
         let error = read_image_data_url_logic(&dir.path().join("missing.png")).unwrap_err();
         assert!(!error.is_empty());
+    }
+}
+
+mod test_library_indexing {
+    use super::*;
+    use crate::managers::library::{is_guid_text, new_guid, Library};
+
+    fn lib() -> Library {
+        Library::open_in_memory().unwrap()
+    }
+
+    fn write_midi(dir: &Path, name: &str, bytes: &[u8]) -> String {
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path.to_string_lossy().to_string()
+    }
+
+    fn write_save(dir: &Path, name: &str, midi: &str, last_accessed: &str) -> std::path::PathBuf {
+        let data = serde_json::json!({
+            "metadata": {
+                "save_id": new_guid(),
+                "creation_timestamp": last_accessed,
+                "last_accessed": last_accessed,
+                "source_midi_filename": "song.mid",
+                "track_details": [],
+                "compiled_pedal_count": 0,
+                "playback_settings": { "midi_file": midi },
+            },
+            "compiled_events": [{"time": 0.0, "priority": 0, "action": "press", "key_char": "a"}],
+        });
+        let path = dir.join(format!("{name}.json"));
+        std::fs::write(&path, data.to_string()).unwrap();
+        path
+    }
+
+    #[test]
+    fn test_listing_without_a_library_leaves_the_ids_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"one");
+        write_save(dir.path(), "a", &midi, "2026-01-01T00:00:00+00:00");
+        let saves = list_saves_logic(dir.path());
+        assert_eq!(saves[0].save_id, "");
+        assert_eq!(saves[0].song_id, "");
+    }
+
+    #[test]
+    fn test_listing_with_a_library_fills_in_a_guid_save_id_and_song_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"one");
+        write_save(dir.path(), "a", &midi, "2026-01-01T00:00:00+00:00");
+        let library = lib();
+        let saves = list_saves_indexed(dir.path(), &library);
+        assert_eq!(saves.len(), 1);
+        assert!(is_guid_text(&saves[0].save_id));
+        assert!(is_guid_text(&saves[0].song_id));
+        let row = library.save(&saves[0].save_id).unwrap().unwrap();
+        assert_eq!(row.song_id, saves[0].song_id);
+    }
+
+    #[test]
+    fn test_saves_of_the_same_midi_share_the_song_id_and_keep_their_own_save_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"one");
+        write_save(dir.path(), "first", &midi, "2026-01-01T00:00:00+00:00");
+        write_save(dir.path(), "second", &midi, "2026-01-02T00:00:00+00:00");
+        let saves = list_saves_indexed(dir.path(), &lib());
+        assert_eq!(saves.len(), 2);
+        assert_eq!(saves[0].song_id, saves[1].song_id);
+        assert_ne!(saves[0].save_id, saves[1].save_id);
+    }
+
+    #[test]
+    fn test_listing_twice_keeps_the_same_ids_and_the_same_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"one");
+        write_save(dir.path(), "old", &midi, "2026-01-01T00:00:00+00:00");
+        write_save(dir.path(), "new", &midi, "2026-02-01T00:00:00+00:00");
+        let library = lib();
+        let first = list_saves_indexed(dir.path(), &library);
+        let second = list_saves_indexed(dir.path(), &library);
+        let ids = |v: &[SaveSummary]| v.iter().map(|s| (s.filename.clone(), s.save_id.clone())).collect::<Vec<_>>();
+        assert_eq!(ids(&first), ids(&second));
+        assert_eq!(first[0].filename, "new.json");
+    }
+
+    #[test]
+    fn test_a_save_file_deleted_outside_the_app_leaves_the_table_on_the_next_listing() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"one");
+        let path = write_save(dir.path(), "a", &midi, "2026-01-01T00:00:00+00:00");
+        let library = lib();
+        let id = list_saves_indexed(dir.path(), &library)[0].save_id.clone();
+        std::fs::remove_file(&path).unwrap();
+        assert!(list_saves_indexed(dir.path(), &library).is_empty());
+        assert!(library.save(&id).unwrap().is_none());
+    }
+
+    #[test]
+    fn test_a_file_that_is_not_a_valid_save_is_never_added_to_the_table() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("junk.json"), "{}").unwrap();
+        let library = lib();
+        assert!(list_saves_indexed(dir.path(), &library).is_empty());
+        assert!(library.save_id_for_path(&dir.path().join("junk.json").to_string_lossy()).unwrap().is_none());
+    }
+
+    #[test]
+    fn test_rename_keeps_the_save_id_and_moves_the_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"one");
+        let path = write_save(dir.path(), "before", &midi, "2026-01-01T00:00:00+00:00");
+        let library = lib();
+        let id = list_saves_indexed(dir.path(), &library)[0].save_id.clone();
+        let new_path = rename_save_indexed(&library, &path, "after").unwrap();
+        assert!(new_path.ends_with("after.json"));
+        assert_eq!(library.save(&id).unwrap().unwrap().path, new_path);
+        assert_eq!(list_saves_indexed(dir.path(), &library)[0].save_id, id);
+    }
+
+    #[test]
+    fn test_a_failed_rename_leaves_the_table_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"one");
+        let path = write_save(dir.path(), "before", &midi, "2026-01-01T00:00:00+00:00");
+        let library = lib();
+        let id = list_saves_indexed(dir.path(), &library)[0].save_id.clone();
+        assert!(rename_save_indexed(&library, &path, "bad/name").is_err());
+        assert_eq!(library.save(&id).unwrap().unwrap().path, path.to_string_lossy());
+    }
+
+    #[test]
+    fn test_rename_still_succeeds_when_the_save_was_never_indexed() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"one");
+        let path = write_save(dir.path(), "before", &midi, "2026-01-01T00:00:00+00:00");
+        let new_path = rename_save_indexed(&lib(), &path, "after").unwrap();
+        assert!(Path::new(&new_path).exists());
+    }
+
+    #[test]
+    fn test_delete_removes_the_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"one");
+        let path = write_save(dir.path(), "a", &midi, "2026-01-01T00:00:00+00:00");
+        let library = lib();
+        let id = list_saves_indexed(dir.path(), &library)[0].save_id.clone();
+        delete_save_indexed(&library, &path).unwrap();
+        assert!(!path.exists());
+        assert!(library.save(&id).unwrap().is_none());
+    }
+
+    #[test]
+    fn test_a_failed_delete_keeps_the_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"one");
+        let path = write_save(dir.path(), "a", &midi, "2026-01-01T00:00:00+00:00");
+        let library = lib();
+        let id = list_saves_indexed(dir.path(), &library)[0].save_id.clone();
+        assert!(delete_save_indexed(&library, &dir.path().join("none.json")).is_err());
+        assert!(library.save(&id).unwrap().is_some());
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn test_a_real_sequence_of_list_rename_overwrite_and_delete() {
+        let dir = tempfile::tempdir().unwrap();
+        let midi = write_midi(dir.path(), "a.mid", b"one");
+        let path = write_save(dir.path(), "take", &midi, "2026-01-01T00:00:00+00:00");
+        let library = lib();
+        let song = list_saves_indexed(dir.path(), &library)[0].song_id.clone();
+        let renamed = rename_save_indexed(&library, &path, "take two").unwrap();
+        write_save(dir.path(), "take", &midi, "2026-03-01T00:00:00+00:00");
+        let listed = list_saves_indexed(dir.path(), &library);
+        assert_eq!(listed.len(), 2);
+        assert!(listed.iter().all(|s| s.song_id == song));
+        assert_eq!(library.saves_for_song(&song).unwrap().len(), 2);
+        delete_save_indexed(&library, Path::new(&renamed)).unwrap();
+        let after = list_saves_indexed(dir.path(), &library);
+        assert_eq!(after.len(), 1);
+        assert_eq!(library.saves_for_song(&song).unwrap().len(), 1);
+    }
+}
+
+mod test_song_thumbnail {
+    use super::*;
+    use crate::managers::library::Library;
+
+    const PNG_DATA_URL_PREFIX: &str = "data:image/png;base64,";
+
+    struct Fixture {
+        dir: tempfile::TempDir,
+        library: Library,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            Fixture {
+                dir: tempfile::tempdir().unwrap(),
+                library: Library::open_in_memory().unwrap(),
+            }
+        }
+
+        fn file(&self, name: &str, bytes: &[u8]) -> std::path::PathBuf {
+            let path = self.dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        }
+
+        fn thumbnails(&self) -> std::path::PathBuf {
+            self.dir.path().join("thumbnails")
+        }
+
+        fn set(&self, midi: &Path, image: Option<&Path>) -> Result<Option<String>, String> {
+            set_song_thumbnail_logic(&self.library, &self.thumbnails(), midi, image)
+        }
+    }
+
+    #[test]
+    fn test_a_song_with_no_thumbnail_returns_none() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), None);
+    }
+
+    #[test]
+    fn test_a_missing_midi_file_is_an_error() {
+        let f = Fixture::new();
+        assert!(song_thumbnail_logic(&f.library, &f.dir.path().join("none.mid")).is_err());
+        let image = f.file("i.png", b"img");
+        assert!(f.set(&f.dir.path().join("none.mid"), Some(&image)).is_err());
+    }
+
+    #[test]
+    fn test_setting_an_image_returns_it_as_a_data_url_and_it_is_read_back() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let image = f.file("cover.png", b"pngbytes");
+        let set = f.set(&midi, Some(&image)).unwrap().unwrap();
+        assert!(set.starts_with(PNG_DATA_URL_PREFIX));
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), Some(set));
+    }
+
+    #[test]
+    fn test_the_image_is_copied_so_deleting_the_original_keeps_the_thumbnail() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let image = f.file("cover.png", b"pngbytes");
+        let set = f.set(&midi, Some(&image)).unwrap();
+        std::fs::remove_file(&image).unwrap();
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), set);
+        assert_eq!(std::fs::read_dir(f.thumbnails()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn test_the_thumbnail_belongs_to_the_song_not_the_midi_file_name() {
+        let f = Fixture::new();
+        let first = f.file("a.mid", b"same midi");
+        let second = f.file("renamed copy.mid", b"same midi");
+        let other = f.file("other.mid", b"another midi");
+        let image = f.file("cover.png", b"pngbytes");
+        let set = f.set(&first, Some(&image)).unwrap();
+        assert_eq!(song_thumbnail_logic(&f.library, &second).unwrap(), set);
+        assert_eq!(song_thumbnail_logic(&f.library, &other).unwrap(), None);
+    }
+
+    #[test]
+    fn test_a_song_folders_thumbnail_shows_for_its_midi_when_the_midi_is_loaded() {
+        let f = Fixture::new();
+        let midi = f.file("folder.mid", b"folder midi");
+        let folder = f.library.create_empty_song("My folder").unwrap();
+        set_song_midi_logic(&f.library, &folder, &midi).unwrap();
+        let image = f.file("cover.png", b"pngbytes");
+        let set = set_song_thumbnail_for_song_logic(&f.library, &f.thumbnails(), &folder, Some(&image)).unwrap();
+        assert!(set.is_some());
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), set);
+    }
+
+    #[test]
+    fn test_choosing_an_image_for_a_folders_midi_changes_the_folders_thumbnail() {
+        let f = Fixture::new();
+        let midi = f.file("folder.mid", b"folder midi");
+        let folder = f.library.create_empty_song("My folder").unwrap();
+        set_song_midi_logic(&f.library, &folder, &midi).unwrap();
+        let image = f.file("cover.png", b"pngbytes");
+        let set = f.set(&midi, Some(&image)).unwrap().unwrap();
+        let by_id = song_thumbnails_by_id_logic(&f.library, &[folder.clone()]);
+        assert_eq!(by_id.get(&folder), Some(&set));
+        assert_eq!(f.library.list_songs().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_thumbnails_by_song_id_return_only_songs_that_have_one() {
+        let f = Fixture::new();
+        let with = f.file("a.mid", b"first midi");
+        let without = f.file("b.mid", b"second midi");
+        let image = f.file("cover.png", b"pngbytes");
+        let set = f.set(&with, Some(&image)).unwrap().unwrap();
+        let with_id = f.library.song_for_midi_file(&with).unwrap();
+        let without_id = f.library.song_for_midi_file(&without).unwrap();
+        let ids = vec![with_id.clone(), without_id, "unknown-id".to_string()];
+        let found = song_thumbnails_by_id_logic(&f.library, &ids);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found.get(&with_id), Some(&set));
+    }
+
+    #[test]
+    fn test_thumbnails_by_song_id_skip_a_thumbnail_file_that_is_gone() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        f.set(&midi, Some(&f.file("cover.png", b"pngbytes"))).unwrap();
+        let id = f.library.song_for_midi_file(&midi).unwrap();
+        std::fs::remove_dir_all(f.thumbnails()).unwrap();
+        assert!(song_thumbnails_by_id_logic(&f.library, &[id]).is_empty());
+    }
+
+    #[test]
+    fn test_a_thumbnail_can_be_set_and_cleared_by_song_id() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let id = f.library.song_for_midi_file(&midi).unwrap();
+        let set = set_song_thumbnail_for_song_logic(&f.library, &f.thumbnails(), &id, Some(&f.file("c.png", b"png")))
+            .unwrap()
+            .unwrap();
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), Some(set));
+        assert_eq!(set_song_thumbnail_for_song_logic(&f.library, &f.thumbnails(), &id, None).unwrap(), None);
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), None);
+        assert_eq!(std::fs::read_dir(f.thumbnails()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn test_setting_a_thumbnail_for_an_unknown_song_id_is_an_error() {
+        let f = Fixture::new();
+        let image = f.file("c.png", b"png");
+        assert!(set_song_thumbnail_for_song_logic(&f.library, &f.thumbnails(), "no-such-song", Some(&image)).is_err());
+    }
+
+    fn cropped_data_url(bytes: &[u8]) -> String {
+        use base64::Engine;
+        format!("{PNG_DATA_URL_PREFIX}{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+    }
+
+    #[test]
+    fn test_a_cropped_png_data_url_becomes_the_thumbnail_of_the_song() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let id = f.library.song_for_midi_file(&midi).unwrap();
+        let url = cropped_data_url(b"croppedpng");
+        let set = set_song_thumbnail_from_png_data_url_logic(&f.library, &f.thumbnails(), &id, &url).unwrap();
+        assert_eq!(set, Some(url.clone()));
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), Some(url));
+        assert_eq!(std::fs::read(f.thumbnails().join(format!("{id}.png"))).unwrap(), b"croppedpng");
+    }
+
+    #[test]
+    fn test_a_cropped_png_replaces_an_older_image_of_another_type_and_leaves_one_file() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let id = f.library.song_for_midi_file(&midi).unwrap();
+        set_song_thumbnail_for_song_logic(&f.library, &f.thumbnails(), &id, Some(&f.file("one.jpg", b"jpg"))).unwrap();
+        let url = cropped_data_url(b"croppedpng");
+        set_song_thumbnail_from_png_data_url_logic(&f.library, &f.thumbnails(), &id, &url).unwrap();
+        assert_eq!(std::fs::read_dir(f.thumbnails()).unwrap().count(), 1);
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), Some(url));
+    }
+
+    #[test]
+    fn test_cropping_twice_overwrites_the_first_crop_and_leaves_one_file() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let id = f.library.song_for_midi_file(&midi).unwrap();
+        set_song_thumbnail_from_png_data_url_logic(&f.library, &f.thumbnails(), &id, &cropped_data_url(b"first")).unwrap();
+        let second = cropped_data_url(b"second");
+        set_song_thumbnail_from_png_data_url_logic(&f.library, &f.thumbnails(), &id, &second).unwrap();
+        assert_eq!(std::fs::read_dir(f.thumbnails()).unwrap().count(), 1);
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), Some(second));
+    }
+
+    #[test]
+    fn test_a_crop_that_is_not_a_png_data_url_is_refused_and_changes_nothing() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let id = f.library.song_for_midi_file(&midi).unwrap();
+        for bad in ["data:image/jpeg;base64,AAAA", "not a data url", "", "data:image/png;base64,***"] {
+            assert!(set_song_thumbnail_from_png_data_url_logic(&f.library, &f.thumbnails(), &id, bad).is_err());
+        }
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), None);
+        assert!(!f.thumbnails().exists() || std::fs::read_dir(f.thumbnails()).unwrap().count() == 0);
+    }
+
+    #[test]
+    fn test_a_crop_over_the_size_limit_is_refused() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let id = f.library.song_for_midi_file(&midi).unwrap();
+        let url = cropped_data_url(&vec![0u8; MAX_IMAGE_BYTES + 1]);
+        assert!(set_song_thumbnail_from_png_data_url_logic(&f.library, &f.thumbnails(), &id, &url).is_err());
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), None);
+    }
+
+    #[test]
+    fn test_a_crop_for_an_unknown_song_id_is_an_error_and_leaves_no_file() {
+        let f = Fixture::new();
+        let url = cropped_data_url(b"croppedpng");
+        assert!(set_song_thumbnail_from_png_data_url_logic(&f.library, &f.thumbnails(), "no-such-song", &url).is_err());
+        assert!(!f.thumbnails().exists() || std::fs::read_dir(f.thumbnails()).unwrap().count() == 0);
+    }
+
+    #[test]
+    fn test_a_cropped_png_can_be_set_by_midi_path() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let url = cropped_data_url(b"croppedpng");
+        let set = set_song_thumbnail_from_png_data_url_for_midi_logic(&f.library, &f.thumbnails(), &midi, &url).unwrap();
+        assert_eq!(set, Some(url.clone()));
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), Some(url));
+    }
+
+    #[test]
+    fn test_a_bad_crop_by_midi_path_is_refused() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        assert!(set_song_thumbnail_from_png_data_url_for_midi_logic(&f.library, &f.thumbnails(), &midi, "nope").is_err());
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), None);
+    }
+
+    #[test]
+    fn test_a_crop_by_midi_path_for_a_missing_file_is_an_error() {
+        let f = Fixture::new();
+        let url = cropped_data_url(b"croppedpng");
+        let gone = f.thumbnails().join("missing.mid");
+        assert!(set_song_thumbnail_from_png_data_url_for_midi_logic(&f.library, &f.thumbnails(), &gone, &url).is_err());
+    }
+
+    #[test]
+    fn test_thumbnails_by_song_id_with_no_ids_is_empty() {
+        let f = Fixture::new();
+        assert!(song_thumbnails_by_id_logic(&f.library, &[]).is_empty());
+    }
+
+    #[test]
+    fn test_replacing_with_another_image_type_leaves_one_file() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        f.set(&midi, Some(&f.file("one.png", b"png"))).unwrap();
+        let second = f.set(&midi, Some(&f.file("two.JPG", b"jpg"))).unwrap().unwrap();
+        assert!(second.starts_with("data:image/jpeg;base64,"));
+        assert_eq!(std::fs::read_dir(f.thumbnails()).unwrap().count(), 1);
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), Some(second));
+    }
+
+    #[test]
+    fn test_replacing_with_the_same_type_overwrites_it() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        f.set(&midi, Some(&f.file("one.png", b"first"))).unwrap();
+        let second = f.set(&midi, Some(&f.file("two.png", b"second"))).unwrap();
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), second);
+        assert_eq!(std::fs::read_dir(f.thumbnails()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn test_clearing_removes_the_thumbnail_and_its_file() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        f.set(&midi, Some(&f.file("cover.png", b"png"))).unwrap();
+        assert_eq!(f.set(&midi, None).unwrap(), None);
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), None);
+        assert_eq!(std::fs::read_dir(f.thumbnails()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn test_clearing_a_song_that_never_had_one_is_fine() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        assert_eq!(f.set(&midi, None).unwrap(), None);
+    }
+
+    #[test]
+    fn test_a_file_that_is_not_an_image_is_refused_and_the_old_thumbnail_stays() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let good = f.set(&midi, Some(&f.file("cover.png", b"png"))).unwrap();
+        assert!(f.set(&midi, Some(&f.file("notes.txt", b"text"))).is_err());
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), good);
+    }
+
+    #[test]
+    fn test_an_image_that_is_too_large_is_refused() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let big = f.file("big.png", &vec![0u8; MAX_IMAGE_BYTES + 1]);
+        assert!(f.set(&midi, Some(&big)).is_err());
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), None);
+    }
+
+    #[test]
+    fn test_a_missing_image_is_refused() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        assert!(f.set(&midi, Some(&f.dir.path().join("none.png"))).is_err());
+    }
+
+    #[test]
+    fn test_a_thumbnail_file_deleted_behind_the_apps_back_reads_as_none() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        f.set(&midi, Some(&f.file("cover.png", b"png"))).unwrap();
+        for entry in std::fs::read_dir(f.thumbnails()).unwrap() {
+            std::fs::remove_file(entry.unwrap().path()).unwrap();
+        }
+        assert_eq!(song_thumbnail_logic(&f.library, &midi).unwrap(), None);
+    }
+
+    #[test]
+    fn test_a_real_sequence_of_set_replace_listing_and_clear_keeps_saves_on_the_same_song() {
+        let f = Fixture::new();
+        let midi = f.file("a.mid", b"midi");
+        let saves = f.dir.path().join("saves");
+        std::fs::create_dir_all(&saves).unwrap();
+        let data = serde_json::json!({
+            "metadata": {
+                "save_id": crate::managers::library::new_guid(),
+                "creation_timestamp": "2026-01-01T00:00:00+00:00",
+                "last_accessed": "2026-01-01T00:00:00+00:00",
+                "source_midi_filename": "a.mid",
+                "track_details": [],
+                "compiled_pedal_count": 0,
+                "playback_settings": { "midi_file": midi.to_string_lossy() },
+            },
+            "compiled_events": [{"time": 0.0, "priority": 0, "action": "press", "key_char": "a"}],
+        });
+        std::fs::write(saves.join("s.json"), data.to_string()).unwrap();
+        let listed = list_saves_indexed(&saves, &f.library);
+        f.set(&midi, Some(&f.file("one.png", b"1"))).unwrap();
+        f.set(&midi, Some(&f.file("two.gif", b"2"))).unwrap();
+        let relisted = list_saves_indexed(&saves, &f.library);
+        assert_eq!(listed[0].song_id, relisted[0].song_id);
+        let song = f.library.song(&relisted[0].song_id).unwrap().unwrap();
+        assert!(song.thumbnail_path.unwrap().ends_with(".gif"));
+        f.set(&midi, None).unwrap();
+        assert!(f.library.song(&relisted[0].song_id).unwrap().unwrap().thumbnail_path.is_none());
+    }
+}
+
+mod test_song_folders {
+    use super::*;
+    use crate::managers::library::Library;
+
+    struct Fixture {
+        dir: tempfile::TempDir,
+        library: Library,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            Fixture { dir: tempfile::tempdir().unwrap(), library: Library::open_in_memory().unwrap() }
+        }
+
+        fn file(&self, name: &str, bytes: &[u8]) -> std::path::PathBuf {
+            let path = self.dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        }
+    }
+
+    #[test]
+    fn test_deleting_a_folder_removes_it_from_the_listing() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        delete_song_folder_logic(&f.library, &folder.song_id).unwrap();
+        assert!(list_song_folders_logic(&f.library).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_deleting_a_folder_removes_its_thumbnail_file() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        let picture = f.file("pic.png", b"png");
+        f.library.set_song_thumbnail(&folder.song_id, Some(&picture.to_string_lossy())).unwrap();
+        delete_song_folder_logic(&f.library, &folder.song_id).unwrap();
+        assert!(!picture.exists());
+    }
+
+    #[test]
+    fn test_deleting_a_folder_with_a_missing_thumbnail_file_still_works() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        f.library.set_song_thumbnail(&folder.song_id, Some("does-not-exist.png")).unwrap();
+        delete_song_folder_logic(&f.library, &folder.song_id).unwrap();
+        assert!(list_song_folders_logic(&f.library).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_a_folder_with_saves_cannot_be_deleted() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        f.library.upsert_save(&crate::managers::library::new_guid(), &folder.song_id, "saves/a.json").unwrap();
+        assert_eq!(delete_song_folder_logic(&f.library, &folder.song_id).unwrap_err(), "That folder still has saves.");
+        assert_eq!(list_song_folders_logic(&f.library).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_deleting_an_unknown_folder_says_it_is_not_in_the_library() {
+        let f = Fixture::new();
+        assert_eq!(delete_song_folder_logic(&f.library, "nope").unwrap_err(), "That song is not in the library.");
+    }
+
+    #[test]
+    fn test_renaming_a_folder_returns_it_with_the_trimmed_name() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        let renamed = rename_song_logic(&f.library, &folder.song_id, "  Nocturne  ").unwrap();
+        assert_eq!(renamed.name, "Nocturne");
+        assert_eq!(renamed.song_id, folder.song_id);
+        assert_eq!(list_song_folders_logic(&f.library).unwrap()[0].name, "Nocturne");
+    }
+
+    #[test]
+    fn test_renaming_a_folder_keeps_its_midi_path() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        let midi = f.file("Etude.mid", b"x");
+        set_song_midi_logic(&f.library, &folder.song_id, &midi).unwrap();
+        let renamed = rename_song_logic(&f.library, &folder.song_id, "Mine").unwrap();
+        assert_eq!(renamed.midi_path, Some(midi.to_string_lossy().to_string()));
+    }
+
+    #[test]
+    fn test_a_blank_folder_name_is_refused_and_the_old_name_stays() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        assert_eq!(rename_song_logic(&f.library, &folder.song_id, "").unwrap_err(), "The name cannot be empty.");
+        assert_eq!(rename_song_logic(&f.library, &folder.song_id, "   ").unwrap_err(), "The name cannot be empty.");
+        assert_eq!(list_song_folders_logic(&f.library).unwrap()[0].name, "New folder");
+    }
+
+    #[test]
+    fn test_renaming_a_folder_to_a_used_name_is_refused() {
+        let f = Fixture::new();
+        let a = create_song_folder_logic(&f.library).unwrap();
+        let b = create_song_folder_logic(&f.library).unwrap();
+        rename_song_logic(&f.library, &a.song_id, "Taken").unwrap();
+        assert_eq!(rename_song_logic(&f.library, &b.song_id, "Taken").unwrap_err(), "That name is already used.");
+    }
+
+    #[test]
+    fn test_renaming_an_unknown_folder_says_it_is_not_in_the_library() {
+        let f = Fixture::new();
+        assert_eq!(rename_song_logic(&f.library, "nope", "x").unwrap_err(), "That song is not in the library.");
+    }
+
+    #[test]
+    fn test_creating_a_folder_returns_a_new_song_with_no_midi() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        assert_eq!(folder.name, "New folder");
+        assert_eq!(folder.midi_path, None);
+        assert!(f.library.song(&folder.song_id).unwrap().is_some());
+    }
+
+    #[test]
+    fn test_listing_returns_every_song_with_its_midi_path() {
+        let f = Fixture::new();
+        let a = create_song_folder_logic(&f.library).unwrap();
+        let b = create_song_folder_logic(&f.library).unwrap();
+        let midi = f.file("Etude.mid", b"x");
+        set_song_midi_logic(&f.library, &b.song_id, &midi).unwrap();
+        let listed = list_song_folders_logic(&f.library).unwrap();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed.iter().find(|s| s.song_id == a.song_id).unwrap().midi_path, None);
+        assert_eq!(
+            listed.iter().find(|s| s.song_id == b.song_id).unwrap().midi_path,
+            Some(midi.to_string_lossy().to_string())
+        );
+    }
+
+    #[test]
+    fn test_setting_a_midi_returns_the_updated_folder() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        let midi = f.file("Etude.midi", b"x");
+        let updated = set_song_midi_logic(&f.library, &folder.song_id, &midi).unwrap();
+        assert_eq!(updated.song_id, folder.song_id);
+        assert_eq!(updated.name, "Etude");
+        assert_eq!(updated.midi_path, Some(midi.to_string_lossy().to_string()));
+    }
+
+    #[test]
+    fn test_the_midi_extension_is_accepted_in_any_case() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        assert!(set_song_midi_logic(&f.library, &folder.song_id, &f.file("A.MID", b"x")).is_ok());
+    }
+
+    #[test]
+    fn test_a_file_that_is_not_midi_is_rejected_and_nothing_changes() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        let error = set_song_midi_logic(&f.library, &folder.song_id, &f.file("a.txt", b"x")).unwrap_err();
+        assert_eq!(error, "That file is not a MIDI file.");
+        assert_eq!(f.library.song_midi_path(&folder.song_id).unwrap(), None);
+    }
+
+    #[test]
+    fn test_a_missing_midi_file_is_rejected() {
+        let f = Fixture::new();
+        let folder = create_song_folder_logic(&f.library).unwrap();
+        let error = set_song_midi_logic(&f.library, &folder.song_id, &f.dir.path().join("gone.mid")).unwrap_err();
+        assert_eq!(error, "That MIDI file does not exist.");
+    }
+
+    #[test]
+    fn test_an_unknown_song_is_rejected() {
+        let f = Fixture::new();
+        let error = set_song_midi_logic(&f.library, "no-such-song", &f.file("a.mid", b"x")).unwrap_err();
+        assert_eq!(error, "That song is not in the library.");
+    }
+}
+
+mod test_saving_into_folders {
+    use super::*;
+    use crate::managers::library::Library;
+    use crate::state::PlaybackSession;
+
+    const RIGHT_HAND: &str = "Right Hand";
+    const MIDI_NAME: &str = "Etude.mid";
+
+    struct Fixture {
+        _midi_dir: tempfile::TempDir,
+        save_dir: tempfile::TempDir,
+        library: Library,
+        midi: std::path::PathBuf,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let midi_dir = tempfile::tempdir().unwrap();
+            let midi = midi_dir.path().join(MIDI_NAME);
+            std::fs::copy(write_temp_midi_single_note(), &midi).unwrap();
+            Fixture {
+                _midi_dir: midi_dir,
+                save_dir: tempfile::tempdir().unwrap(),
+                library: Library::open_in_memory().unwrap(),
+                midi,
+            }
+        }
+
+        fn folder_for_the_midi(&self) -> String {
+            let folder = create_song_folder_logic(&self.library).unwrap();
+            set_song_midi_logic(&self.library, &folder.song_id, &self.midi).unwrap();
+            folder.song_id
+        }
+
+        fn save(&self, name: &str, overwrite: bool) -> String {
+            let mut config = PlaybackConfig::default();
+            config.midi_file = self.midi.to_string_lossy().to_string();
+            let selected = [(0, RIGHT_HAND.to_string())];
+            let mut session = PlaybackSession::default();
+            compile_notes_logic(&config, &selected, &mut session).unwrap();
+            compile_pedal_logic(&config, None, &mut session).unwrap();
+            let saved = save_playback_logic(
+                &config,
+                &session,
+                &[track_fixture()],
+                &selected,
+                self.save_dir.path(),
+                MIDI_NAME,
+                name,
+                overwrite,
+            )
+            .unwrap();
+            self.library.index_file(Path::new(&saved)).unwrap();
+            saved
+        }
+
+        fn folder_count(&self) -> usize {
+            list_song_folders_logic(&self.library).unwrap().len()
+        }
+    }
+
+    #[test]
+    fn test_a_real_save_of_the_folders_midi_lands_in_that_folder() {
+        let f = Fixture::new();
+        let folder = f.folder_for_the_midi();
+        f.save("first", false);
+        assert_eq!(f.library.saves_for_song(&folder).unwrap().len(), 1);
+        assert_eq!(f.folder_count(), 1);
+    }
+
+    #[test]
+    fn test_a_second_real_save_under_another_name_lands_in_the_same_folder() {
+        let f = Fixture::new();
+        let folder = f.folder_for_the_midi();
+        f.save("first", false);
+        f.save("second", false);
+        assert_eq!(f.library.saves_for_song(&folder).unwrap().len(), 2);
+        assert_eq!(f.folder_count(), 1);
+    }
+
+    #[test]
+    fn test_overwriting_a_real_save_keeps_one_row_in_the_folder() {
+        let f = Fixture::new();
+        let folder = f.folder_for_the_midi();
+        f.save("first", false);
+        f.save("first", true);
+        assert_eq!(f.library.saves_for_song(&folder).unwrap().len(), 1);
+        assert_eq!(f.folder_count(), 1);
+    }
+
+    #[test]
+    fn test_a_real_save_made_before_the_folder_existed_moves_into_it_when_the_midi_is_added() {
+        let f = Fixture::new();
+        f.save("early", false);
+        assert_eq!(f.folder_count(), 1);
+        let folder = f.folder_for_the_midi();
+        assert_eq!(f.library.saves_for_song(&folder).unwrap().len(), 1);
+        assert_eq!(f.folder_count(), 1);
+    }
+
+    #[test]
+    fn test_a_real_save_after_the_folder_was_renamed_still_lands_in_it() {
+        let f = Fixture::new();
+        let folder = f.folder_for_the_midi();
+        rename_song_logic(&f.library, &folder, "My etude").unwrap();
+        f.save("first", false);
+        assert_eq!(f.library.saves_for_song(&folder).unwrap().len(), 1);
+        assert_eq!(f.folder_count(), 1);
+    }
+
+    #[test]
+    fn test_a_folder_that_got_its_save_cannot_be_deleted() {
+        let f = Fixture::new();
+        let folder = f.folder_for_the_midi();
+        f.save("first", false);
+        assert_eq!(delete_song_folder_logic(&f.library, &folder).unwrap_err(), "That folder still has saves.");
+        assert_eq!(f.library.saves_for_song(&folder).unwrap().len(), 1);
+    }
+}
+
+mod test_text_sheet_songs {
+    use super::*;
+    use crate::managers::library::Library;
+    use crate::state::PlaybackSession;
+
+    const SHEET: &str = "[tu] w e";
+    const SHEET_BPM: f64 = 120.0;
+    const RIGHT_HAND: &str = "Right Hand";
+
+    fn library() -> Library {
+        Library::open_in_memory().unwrap()
+    }
+
+    fn compiled_session(config: &PlaybackConfig) -> PlaybackSession {
+        let selected = [(0, RIGHT_HAND.to_string())];
+        let mut session = PlaybackSession::default();
+        compile_notes_logic(config, &selected, &mut session).unwrap();
+        compile_pedal_logic(config, None, &mut session).unwrap();
+        session
+    }
+
+    fn save_sheet_session(song_id: Option<&str>) -> (tempfile::TempDir, String) {
+        let midi = write_temp_midi_single_note();
+        let mut config = PlaybackConfig::default();
+        config.midi_file = midi.to_string_lossy().to_string();
+        let session = compiled_session(&config);
+        config.midi_file = String::new();
+        let save_dir = tempfile::tempdir().unwrap();
+        let path = save_playback_for_song_logic(
+            &config,
+            &session,
+            &[],
+            &[],
+            save_dir.path(),
+            "Translated sheet",
+            "sheet save",
+            false,
+            song_id,
+        )
+        .unwrap();
+        (save_dir, path)
+    }
+
+    #[test]
+    fn test_creating_a_text_sheet_song_returns_a_folder_with_the_text_sheet_source() {
+        let lib = library();
+        let folder = create_text_sheet_song_logic(&lib, "Nocturne", SHEET, SHEET_BPM).unwrap();
+        assert_eq!(folder.name, "Nocturne");
+        assert_eq!(folder.source, SOURCE_TEXT_SHEET);
+        assert_eq!(folder.midi_path, None);
+    }
+
+    #[test]
+    fn test_the_name_is_trimmed_and_a_blank_name_becomes_the_default() {
+        let lib = library();
+        assert_eq!(create_text_sheet_song_logic(&lib, "  Etude  ", SHEET, SHEET_BPM).unwrap().name, "Etude");
+        assert_eq!(create_text_sheet_song_logic(&lib, "   ", SHEET, SHEET_BPM).unwrap().name, "Text sheet");
+    }
+
+    #[test]
+    fn test_an_empty_or_blank_sheet_is_rejected_and_nothing_is_created() {
+        let lib = library();
+        assert_eq!(create_text_sheet_song_logic(&lib, "A", "", SHEET_BPM).unwrap_err(), "The sheet is empty.");
+        assert_eq!(create_text_sheet_song_logic(&lib, "A", " \n\t", SHEET_BPM).unwrap_err(), "The sheet is empty.");
+        assert!(list_song_folders_logic(&lib).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_a_bpm_that_is_not_positive_and_finite_is_rejected() {
+        let lib = library();
+        for bpm in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(
+                create_text_sheet_song_logic(&lib, "A", SHEET, bpm).unwrap_err(),
+                "The BPM must be a positive number."
+            );
+        }
+        assert!(list_song_folders_logic(&lib).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_the_stored_sheet_reads_back_with_its_bpm() {
+        let lib = library();
+        let folder = create_text_sheet_song_logic(&lib, "A", SHEET, SHEET_BPM).unwrap();
+        assert_eq!(
+            get_song_sheet_logic(&lib, &folder.song_id).unwrap(),
+            SongSheetData { text: SHEET.to_string(), bpm: SHEET_BPM }
+        );
+    }
+
+    #[test]
+    fn test_reading_the_sheet_of_an_unknown_song_or_a_midi_folder_is_an_error() {
+        let lib = library();
+        assert_eq!(get_song_sheet_logic(&lib, "nope").unwrap_err(), "That song is not in the library.");
+        let folder = create_song_folder_logic(&lib).unwrap();
+        assert_eq!(get_song_sheet_logic(&lib, &folder.song_id).unwrap_err(), "That song has no stored sheet.");
+    }
+
+    #[test]
+    fn test_listing_reports_each_folders_source() {
+        let lib = library();
+        let midi = create_song_folder_logic(&lib).unwrap();
+        let sheet = create_text_sheet_song_logic(&lib, "Sheet", SHEET, SHEET_BPM).unwrap();
+        let listed = list_song_folders_logic(&lib).unwrap();
+        let source_of = |id: &str| listed.iter().find(|f| f.song_id == id).unwrap().source.clone();
+        assert_eq!(source_of(&midi.song_id), SOURCE_MIDI);
+        assert_eq!(source_of(&sheet.song_id), SOURCE_TEXT_SHEET);
+    }
+
+    #[test]
+    fn test_a_folder_serializes_its_source_next_to_the_existing_keys() {
+        let lib = library();
+        let folder = create_song_folder_logic(&lib).unwrap();
+        let value = serde_json::to_value(&folder).unwrap();
+        assert_eq!(value["source"], "midi");
+        assert!(value["midi_path"].is_null());
+        assert_eq!(value["name"], "New folder");
+    }
+
+    #[test]
+    fn test_renaming_keeps_the_source() {
+        let lib = library();
+        let folder = create_text_sheet_song_logic(&lib, "A", SHEET, SHEET_BPM).unwrap();
+        let renamed = rename_song_logic(&lib, &folder.song_id, "B").unwrap();
+        assert_eq!(renamed.source, SOURCE_TEXT_SHEET);
+    }
+
+    #[test]
+    fn test_a_text_sheet_song_cannot_be_given_a_midi_file() {
+        let lib = library();
+        let folder = create_text_sheet_song_logic(&lib, "A", SHEET, SHEET_BPM).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let midi = dir.path().join("a.mid");
+        std::fs::write(&midi, b"x").unwrap();
+        assert_eq!(
+            set_song_midi_logic(&lib, &folder.song_id, &midi).unwrap_err(),
+            "A text sheet song cannot have a MIDI file."
+        );
+        assert_eq!(list_song_folders_logic(&lib).unwrap()[0].midi_path, None);
+    }
+
+    #[test]
+    fn test_a_save_made_for_a_text_sheet_song_records_its_id_and_lands_in_that_song() {
+        let lib = library();
+        let folder = create_text_sheet_song_logic(&lib, "Sheet", SHEET, SHEET_BPM).unwrap();
+        let (_dir, path) = save_sheet_session(Some(&folder.song_id));
+        let data: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(data["metadata"]["text_sheet_song_id"], folder.song_id.as_str());
+        let ids = lib.index_file(std::path::Path::new(&path)).unwrap();
+        assert_eq!(ids.song_id, folder.song_id);
+        assert_eq!(lib.saves_for_song(&folder.song_id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_a_save_made_without_a_text_sheet_song_has_no_such_key() {
+        let (_dir, path) = save_sheet_session(None);
+        let data: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(data["metadata"].get("text_sheet_song_id").is_none());
+    }
+}
+
+mod test_compile_notes_from_sheet_long_dash_run {
+    use super::*;
+    use crate::state::PlaybackSession;
+
+    const LONG_DASH_RUN: usize = 1_000_000;
+    const MAX_MEASURE_BOUNDARIES: usize = 1000;
+
+    #[test]
+    fn test_long_dash_run_does_not_crash_or_exhaust_memory() {
+        let mapper = KeyMapper::new(false);
+        let ch = mapper.get_key_for_pitch(60).unwrap();
+        let sheet = format!("{ch}{}", "-".repeat(LONG_DASH_RUN));
+        let mut session = PlaybackSession::default();
+        let config = PlaybackConfig::default();
+        let result = compile_notes_from_sheet_logic(&config, &sheet, 120.0, &mut session);
+        let timeline = result.unwrap();
+        assert!(timeline.measure_boundaries.len() < MAX_MEASURE_BOUNDARIES);
+    }
+}
+
+mod test_online_midi_songs {
+    use super::*;
+    use crate::managers::library::{Library, SongOrigin};
+
+    const SCORE_URL: &str = "https://musescore.com/user/123/scores/456";
+
+    fn origin(author: Option<&str>) -> SongOrigin {
+        SongOrigin { url: SCORE_URL.to_string(), author: author.map(str::to_string) }
+    }
+
+    fn midi(dir: &Path, name: &str) -> std::path::PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, b"MThd").unwrap();
+        path
+    }
+
+    #[test]
+    fn test_a_downloaded_midi_becomes_a_song_with_its_file_its_name_and_its_origin() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open_in_memory().unwrap();
+        let path = midi(dir.path(), "Canon in D.mid");
+        let folder = add_downloaded_midi_logic(&library, &path, &origin(Some("Jane"))).unwrap();
+        assert_eq!(folder.midi_path.as_deref(), Some(path.to_string_lossy().as_ref()));
+        assert_eq!(folder.name, "Canon in D");
+        assert_eq!(folder.source, "midi");
+        assert_eq!(folder.origin, Some(origin(Some("Jane"))));
+        assert_eq!(list_song_folders_logic(&library).unwrap(), vec![folder]);
+    }
+
+    #[test]
+    fn test_a_downloaded_midi_without_an_author_keeps_the_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open_in_memory().unwrap();
+        let folder = add_downloaded_midi_logic(&library, &midi(dir.path(), "A.mid"), &origin(None)).unwrap();
+        assert_eq!(folder.origin, Some(origin(None)));
+    }
+
+    #[test]
+    fn test_two_downloads_make_two_songs() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open_in_memory().unwrap();
+        add_downloaded_midi_logic(&library, &midi(dir.path(), "A.mid"), &origin(None)).unwrap();
+        add_downloaded_midi_logic(&library, &midi(dir.path(), "B.mid"), &origin(None)).unwrap();
+        assert_eq!(list_song_folders_logic(&library).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn test_a_file_that_is_not_a_midi_is_refused_and_leaves_no_song_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open_in_memory().unwrap();
+        let error = add_downloaded_midi_logic(&library, &midi(dir.path(), "a.txt"), &origin(None)).unwrap_err();
+        assert_eq!(error, "That file is not a MIDI file.");
+        assert!(list_song_folders_logic(&library).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_a_missing_file_is_refused_and_leaves_no_song_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open_in_memory().unwrap();
+        assert!(add_downloaded_midi_logic(&library, &dir.path().join("gone.mid"), &origin(None)).is_err());
+        assert!(list_song_folders_logic(&library).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_songs_without_an_origin_list_none() {
+        let library = Library::open_in_memory().unwrap();
+        create_song_folder_logic(&library).unwrap();
+        assert_eq!(list_song_folders_logic(&library).unwrap()[0].origin, None);
+    }
+
+    #[test]
+    fn test_the_origin_of_a_folder_is_sent_to_the_page_as_link_and_author() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open_in_memory().unwrap();
+        let folder = add_downloaded_midi_logic(&library, &midi(dir.path(), "A.mid"), &origin(Some("Jane"))).unwrap();
+        let json = serde_json::to_value(&folder).unwrap();
+        assert_eq!(json["origin"], serde_json::json!({ "url": SCORE_URL, "author": "Jane" }));
+    }
+
+    #[test]
+    fn test_opening_musescore_needs_a_midi_folder_that_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            online_start_url_logic(&dir.path().join("gone")).unwrap_err(),
+            "Choose a MIDI folder in Settings before downloading MIDI."
+        );
+        assert_eq!(
+            online_start_url_logic(Path::new("")).unwrap_err(),
+            "Choose a MIDI folder in Settings before downloading MIDI."
+        );
+    }
+
+    #[test]
+    fn test_opening_musescore_starts_on_the_search_page_with_no_search_term() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(online_start_url_logic(dir.path()).unwrap(), "https://musescore.com/sheetmusic");
     }
 }

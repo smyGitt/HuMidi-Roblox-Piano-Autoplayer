@@ -275,6 +275,67 @@ mod test_drift {
     }
 
     #[test]
+    fn test_a_step_at_the_limit_cannot_push_further_out() {
+        assert_eq!(step_drift(DRIFT_LIMIT, 0.001), DRIFT_LIMIT);
+        assert_eq!(step_drift(-DRIFT_LIMIT, -0.001), -DRIFT_LIMIT);
+    }
+
+    #[test]
+    fn test_a_step_across_the_limit_stops_at_the_limit() {
+        assert_eq!(step_drift(DRIFT_LIMIT - 0.001, 0.005), DRIFT_LIMIT);
+        assert_eq!(step_drift(-DRIFT_LIMIT + 0.001, -0.005), -DRIFT_LIMIT);
+    }
+
+    #[test]
+    fn test_a_step_back_toward_zero_is_always_allowed() {
+        assert!((step_drift(DRIFT_LIMIT, -0.001) - (DRIFT_LIMIT - 0.001)).abs() < 1e-12);
+        assert!((step_drift(-DRIFT_LIMIT, 0.001) - (-DRIFT_LIMIT + 0.001)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn test_a_drift_already_past_the_limit_never_grows_but_can_shrink() {
+        assert_eq!(step_drift(0.5, 0.001), 0.5);
+        assert!((step_drift(0.5, -0.1) - 0.4).abs() < 1e-12);
+    }
+
+    #[test]
+    fn test_a_long_run_without_resync_stays_within_the_limit() {
+        let cfg = PlaybackConfig {
+            enable_drift_correction: true,
+            drift_decay_factor: 1.0,
+            ..base_config()
+        };
+        let mut h = Humanizer::new(cfg);
+        let mut notes = notes_n(5000, "left", 0.5, 0.5);
+        let orig: Vec<f64> = notes.iter().map(|n| n.start_time).collect();
+        h.apply_to_hand(&mut notes, "left", &HashSet::new());
+        assert!(h.left_hand_drift.abs() <= DRIFT_LIMIT + 1e-12);
+        for (n, start) in notes.iter().zip(orig) {
+            assert!((n.start_time - start).abs() <= DRIFT_LIMIT + 1e-12);
+        }
+    }
+
+    #[test]
+    fn test_one_drift_step_has_the_documented_spread() {
+        let cfg = PlaybackConfig {
+            enable_drift_correction: true,
+            drift_decay_factor: 1.0,
+            ..base_config()
+        };
+        let runs = 4000;
+        let mut sum_squares = 0.0;
+        for _ in 0..runs {
+            let mut h = Humanizer::new(cfg.clone());
+            let mut notes = notes_n(1, "left", 0.5, 0.5);
+            h.apply_to_hand(&mut notes, "left", &HashSet::new());
+            sum_squares += h.left_hand_drift * h.left_hand_drift;
+        }
+        let rms = (sum_squares / runs as f64).sqrt();
+        assert!((rms - DRIFT_NOISE_SIGMA).abs() < DRIFT_NOISE_SIGMA * 0.2, "rms {rms}");
+        assert_eq!(DRIFT_NOISE_SIGMA, 0.002);
+    }
+
+    #[test]
     fn test_resync_key_rounds_to_two_decimals() {
         assert_eq!(round_resync_key(1.004), 100);
         assert_eq!(round_resync_key(1.006), 101);

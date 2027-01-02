@@ -140,6 +140,8 @@ export interface SaveSummary {
   pedal_style: string;
   use_88_key_layout: boolean;
   humanization: string[];
+  save_id: string;
+  song_id: string;
 }
 
 export type TempoEvent = [number, number];
@@ -225,6 +227,20 @@ export function blockedInputMessage(error: unknown): string | null {
   const text = String(error);
   const start = text.indexOf(BLOCKED_INPUT_PREFIX);
   return start === -1 ? null : text.slice(start);
+}
+
+export type AccessibilityStatus = "granted" | "denied";
+
+export async function checkAccessibilityPermission(): Promise<AccessibilityStatus> {
+  return invoke("check_accessibility_permission");
+}
+
+export async function requestAccessibilityPermission(): Promise<AccessibilityStatus> {
+  return invoke("request_accessibility_permission");
+}
+
+export async function openAccessibilitySettings(): Promise<void> {
+  return invoke("open_accessibility_settings");
 }
 
 export async function startPlayback(config: PlaybackConfig, midiFile: string, startTime: number): Promise<void> {
@@ -336,6 +352,74 @@ export async function writeTextFile(path: string, contents: string): Promise<voi
   return invoke("write_text_file", { path, contents });
 }
 
+export async function getSongThumbnail(midiPath: string): Promise<string | null> {
+  return invoke("get_song_thumbnail", { midiPath });
+}
+
+export async function getSongThumbnails(songIds: string[]): Promise<Record<string, string>> {
+  return invoke("get_song_thumbnails", { songIds });
+}
+
+export async function setSongThumbnail(midiPath: string, imagePath: string | null): Promise<string | null> {
+  return invoke("set_song_thumbnail", { midiPath, imagePath });
+}
+
+export async function setSongThumbnailById(songId: string, imagePath: string | null): Promise<string | null> {
+  return invoke("set_song_thumbnail_by_id", { songId, imagePath });
+}
+
+export async function setSongThumbnailFromPngDataUrl(songId: string, dataUrl: string): Promise<string | null> {
+  return invoke("set_song_thumbnail_from_png_data_url", { songId, dataUrl });
+}
+
+export async function setSongThumbnailFromPngDataUrlForMidi(midiPath: string, dataUrl: string): Promise<string | null> {
+  return invoke("set_song_thumbnail_from_png_data_url_for_midi", { midiPath, dataUrl });
+}
+
+export type SongSource = "midi" | "text_sheet";
+
+export interface SongOrigin {
+  url: string;
+  author: string | null;
+}
+
+export interface SongFolder {
+  song_id: string;
+  name: string;
+  midi_path: string | null;
+  source: SongSource;
+  origin?: SongOrigin | null;
+}
+
+export interface SongSheet {
+  text: string;
+  bpm: number;
+}
+
+export async function listSongFolders(): Promise<SongFolder[]> {
+  return invoke("list_song_folders");
+}
+
+export async function createSongFolder(): Promise<SongFolder> {
+  return invoke("create_song_folder");
+}
+
+export async function createTextSheetSong(name: string, sheetText: string, bpm: number): Promise<SongFolder> {
+  return invoke("create_text_sheet_song", { name, sheetText, bpm });
+}
+
+export async function getSongSheet(songId: string): Promise<SongSheet> {
+  return invoke("get_song_sheet", { songId });
+}
+
+export async function setSongMidi(songId: string, midiPath: string): Promise<SongFolder> {
+  return invoke("set_song_midi", { songId, midiPath });
+}
+
+export async function renameSong(songId: string, name: string): Promise<SongFolder> {
+  return invoke("rename_song", { songId, name });
+}
+
 export async function readImageDataUrl(path: string): Promise<string> {
   return invoke("read_image_data_url", { path });
 }
@@ -350,21 +434,30 @@ export async function savePlayback(
   selectedTracksInfo: SelectedTrackInfo[],
   originalFilename: string,
   saveName: string,
+  overwrite: boolean,
+  textSheetSongId: string | null = null,
 ): Promise<string> {
   return invoke("save_playback", {
     config: toBackendConfig(config, midiFile),
     selectedTracksInfo,
     originalFilename,
     saveName,
+    overwrite,
+    ...(textSheetSongId ? { textSheetSongId } : {}),
   });
 }
 
-export async function checkSaveName(name: string): Promise<string> {
-  return invoke("check_save_name", { name });
+export async function checkSaveName(name: string, overwrite: boolean): Promise<string> {
+  return invoke("check_save_name", { name, overwrite });
 }
 
 export async function loadSaveFile(filepath: string): Promise<unknown> {
   return invoke("load_save_file", { filepath });
+}
+
+/** A save's stored `metadata` as raw JSON. Read-only: it never touches the file or its last-used time. */
+export async function readSaveInfo(filepath: string): Promise<Record<string, unknown>> {
+  return invoke("read_save_info", { filepath });
 }
 
 export interface EditTrack {
@@ -443,6 +536,10 @@ export async function checkForUpdatesNow(): Promise<UpdateCheckOutcome> {
   return invoke("check_for_updates_now");
 }
 
+export async function openOnlineMidi(): Promise<void> {
+  return invoke("open_online_midi");
+}
+
 export async function getAppVersion(): Promise<string> {
   return getVersion();
 }
@@ -462,6 +559,8 @@ export type PlayerEventMap = {
   hotkey_toggle_requested: null;
   hotkey_save_requested: null;
   "update-available": { tag: string; url: string; currentVersion: string };
+  "online-midi-added": SongFolder;
+  "online-midi-failed": string;
 };
 
 export function onEvent<K extends keyof PlayerEventMap>(
@@ -469,4 +568,8 @@ export function onEvent<K extends keyof PlayerEventMap>(
   handler: (payload: PlayerEventMap[K]) => void,
 ): Promise<UnlistenFn> {
   return listen<PlayerEventMap[K]>(name, (e) => handler(e.payload));
+}
+
+export async function installAppUpdate(version: string): Promise<void> {
+  return invoke("install_app_update", { version });
 }

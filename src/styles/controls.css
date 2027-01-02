@@ -1,0 +1,85 @@
+.btn {
+  transition:
+    background var(--duration) var(--easing),
+    color var(--duration) var(--easing),
+    box-shadow var(--duration) var(--easing),
+    transform var(--duration-fast) var(--easing);
+}
+
+.btn:active:not(:disabled):not(.btn--tab):not(.btn--item):not(.btn--nav):not(.scroll-caret) {
+  transform: scale(var(--press-scale));
+}
+
+.btn--default:hover:not(:disabled) {
+  box-shadow: var(--shadow-lift);
+}
+
+.btn--accent:hover:not(:disabled) {
+  box-shadow: var(--glow-accent-soft);
+}
+
+.field {
+  transition:
+    background var(--duration) var(--easing),
+    box-shadow var(--duration) var(--easing);
+}
+
+.field:hover:not(:disabled):not(:focus) {
+  background: var(--field-hover);
+}
+
+.field:focus {
+  background: var(--field-focus);
+  box-shadow: var(--shadow-focus);
+}
+
+.toggle-switch__track {
+  box-shadow: var(--shadow-track-inset);
+}
+
+.toggle-switch__track--on {
+  box-shadow: var(--glow-accent-soft);
+}
+
+.toggle-switch__knob {
+  transition: left var(--duration) var(--easing-spring);
+}
+
+.toggle-switch:hover:not(.toggle-switch--disabled) .toggle-switch__track:not(.toggle-switch__track--on) {
+  background: var(--toggle-hover-bg);
+}
+
+.range:not(.transport-bar__scrubber)::-webkit-slider-thumb {
+  box-shadow: var(--shadow-thumb);
+  transition:
+    transform var(--duration) var(--easing-spring),
+    box-shadow var(--duration) var(--easing);
+}
+
+.range:not(.transport-bar__scrubber):not(:disabled):hover::-webkit-slider-thumb {
+  transform: scale(var(--range-thumb-hover-scale));
+}
+
+.range:not(.transport-bar__scrubber):not(:disabled):active::-webkit-slider-thumb {
+  box-shadow: var(--glow-drag);
+}
+
+.range:focus-visible {
+  box-shadow: none;
+}
+
+.range:focus-visible::-webkit-slider-thumb {
+  box-shadow: var(--shadow-focus);
+}
+
+.transport-bar__scrubber::-webkit-slider-thumb {
+  box-shadow: var(--shadow-thumb);
+}
+
+.checkbox {
+  transition: transform var(--duration-fast) var(--easing);
+}
+
+.checkbox:active {
+  transform: scale(var(--press-scale));
+}

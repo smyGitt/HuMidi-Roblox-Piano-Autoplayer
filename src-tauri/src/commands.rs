@@ -10,6 +10,7 @@ use crate::core::atomic_write::write_json_atomic;
 use crate::core::compiler::{compile_note_events_with_played, compile_pedal_events, merge_compiled};
 use crate::core::config::PlaybackConfig;
 use crate::core::input_scan::scan_events;
+use crate::core::accessibility::{current_status, open_settings_now, prompt_status, AccessibilityStatus};
 use crate::core::keyboard_driver::{EnigoDriver, KeyboardDriver, Platform};
 use crate::core::midi::{KeyMapper, MidiParser, TempoMap};
 use crate::core::models::{KeyEvent, MidiTrack, Note};
@@ -27,6 +28,8 @@ use crate::managers::hotkey_manager::{
     SAVE_HOTKEY_CONFIG_KEY,
 };
 use crate::managers::injected_echo::EchoTrackingDriver;
+use crate::managers::library::{new_guid, Library, SongOrigin, SOURCE_MIDI, SOURCE_TEXT_SHEET};
+use crate::managers::{online_midi, online_midi_window};
 use crate::managers::keyboard_hook::{active_hook, rdev_hook_runs_on, HookSource, ACTIVE_DEVICES};
 use crate::state::{AppState, PlaybackCommand, PlaybackHandle, PlaybackSession};
 use tauri::{path::BaseDirectory, Emitter, Manager, State};
@@ -718,6 +721,21 @@ pub async fn start_playback<R: tauri::Runtime>(
 }
 
 #[tauri::command]
+pub fn check_accessibility_permission() -> AccessibilityStatus {
+    current_status()
+}
+
+#[tauri::command]
+pub fn request_accessibility_permission() -> AccessibilityStatus {
+    prompt_status()
+}
+
+#[tauri::command]
+pub fn open_accessibility_settings() -> Result<(), String> {
+    open_settings_now()
+}
+
+#[tauri::command]
 pub fn toggle_pause(state: State<AppState>) -> Result<(), String> {
     let guard = state.playback_handle.lock().map_err(|e| e.to_string())?;
     if let Some(handle) = guard.as_ref() {
@@ -901,6 +919,390 @@ pub fn read_image_data_url_logic(path: &Path) -> Result<String, String> {
     Ok(format!("data:{mime};base64,{encoded}"))
 }
 
+const THUMBNAILS_DIR_NAME: &str = "thumbnails";
+
+pub fn song_thumbnail_logic(library: &Library, midi: &Path) -> Result<Option<String>, String> {
+    let song_id = library.song_for_midi_location(midi)?;
+    let stored = library.song(&song_id)?.and_then(|s| s.thumbnail_path);
+    Ok(stored.and_then(|p| read_image_data_url_logic(Path::new(&p)).ok()))
+}
+
+pub fn song_thumbnails_by_id_logic(
+    library: &Library,
+    song_ids: &[String],
+) -> std::collections::HashMap<String, String> {
+    song_ids
+        .iter()
+        .filter_map(|id| {
+            let stored = library.song(id).ok().flatten()?.thumbnail_path?;
+            let url = read_image_data_url_logic(Path::new(&stored)).ok()?;
+            Some((id.clone(), url))
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn get_song_thumbnails(
+    state: State<AppState>,
+    song_ids: Vec<String>,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    Ok(song_thumbnails_by_id_logic(&library, &song_ids))
+}
+
+pub fn set_song_thumbnail_logic(
+    library: &Library,
+    thumbnails_dir: &Path,
+    midi: &Path,
+    image: Option<&Path>,
+) -> Result<Option<String>, String> {
+    let song_id = library.song_for_midi_location(midi)?;
+    set_song_thumbnail_for_song_logic(library, thumbnails_dir, &song_id, image)
+}
+
+pub fn set_song_thumbnail_for_song_logic(
+    library: &Library,
+    thumbnails_dir: &Path,
+    song_id: &str,
+    image: Option<&Path>,
+) -> Result<Option<String>, String> {
+    let song = library
+        .song(song_id)?
+        .ok_or_else(|| "That song is not in the library.".to_string())?;
+    let previous = song.thumbnail_path;
+    let Some(image) = image else {
+        library.set_song_thumbnail(song_id, None)?;
+        if let Some(old) = previous {
+            let _ = std::fs::remove_file(old);
+        }
+        return Ok(None);
+    };
+    let data_url = read_image_data_url_logic(image)?;
+    let extension = image
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    std::fs::create_dir_all(thumbnails_dir).map_err(|e| e.to_string())?;
+    let dest = thumbnails_dir.join(format!("{song_id}.{extension}"));
+    std::fs::copy(image, &dest).map_err(|e| e.to_string())?;
+    let dest_text = dest.to_string_lossy().to_string();
+    library.set_song_thumbnail(song_id, Some(&dest_text))?;
+    if let Some(old) = previous.filter(|p| *p != dest_text) {
+        let _ = std::fs::remove_file(old);
+    }
+    Ok(Some(data_url))
+}
+
+const PNG_DATA_URL_PREFIX: &str = "data:image/png;base64,";
+const PENDING_THUMBNAIL_SUFFIX: &str = "pending.png";
+
+pub fn set_song_thumbnail_from_png_data_url_logic(
+    library: &Library,
+    thumbnails_dir: &Path,
+    song_id: &str,
+    data_url: &str,
+) -> Result<Option<String>, String> {
+    use base64::Engine;
+    let encoded = data_url
+        .strip_prefix(PNG_DATA_URL_PREFIX)
+        .ok_or_else(|| "That picture is not a PNG.".to_string())?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|_| "That picture could not be read.".to_string())?;
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err("That image is too large.".to_string());
+    }
+    library
+        .song(song_id)?
+        .ok_or_else(|| "That song is not in the library.".to_string())?;
+    std::fs::create_dir_all(thumbnails_dir).map_err(|e| e.to_string())?;
+    let pending = thumbnails_dir.join(format!("{song_id}.{PENDING_THUMBNAIL_SUFFIX}"));
+    std::fs::write(&pending, bytes).map_err(|e| e.to_string())?;
+    let result = set_song_thumbnail_for_song_logic(library, thumbnails_dir, song_id, Some(&pending));
+    let _ = std::fs::remove_file(&pending);
+    result
+}
+
+pub fn set_song_thumbnail_from_png_data_url_for_midi_logic(
+    library: &Library,
+    thumbnails_dir: &Path,
+    midi: &Path,
+    data_url: &str,
+) -> Result<Option<String>, String> {
+    let song_id = library.song_for_midi_location(midi)?;
+    set_song_thumbnail_from_png_data_url_logic(library, thumbnails_dir, &song_id, data_url)
+}
+
+const NEW_FOLDER_NAME: &str = "New folder";
+const MIDI_EXTENSIONS: [&str; 2] = ["mid", "midi"];
+const DEFAULT_SHEET_SONG_NAME: &str = "Text sheet";
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SongFolder {
+    pub song_id: String,
+    pub name: String,
+    pub midi_path: Option<String>,
+    pub source: String,
+    pub origin: Option<SongOrigin>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SongSheetData {
+    pub text: String,
+    pub bpm: f64,
+}
+
+pub fn list_song_folders_logic(library: &Library) -> Result<Vec<SongFolder>, String> {
+    Ok(library
+        .list_songs()?
+        .into_iter()
+        .map(|s| SongFolder {
+            song_id: s.song_id,
+            name: s.name,
+            midi_path: s.midi_path,
+            source: s.source,
+            origin: s.origin,
+        })
+        .collect())
+}
+
+fn folder_for(library: &Library, song_id: &str) -> Result<SongFolder, String> {
+    let song = library
+        .song(song_id)?
+        .ok_or_else(|| "That song is not in the library.".to_string())?;
+    Ok(SongFolder {
+        song_id: song.song_id,
+        name: song.name,
+        midi_path: library.song_midi_path(song_id)?,
+        source: library.song_source(song_id)?.unwrap_or_else(|| SOURCE_MIDI.to_string()),
+        origin: library.song_origin(song_id)?,
+    })
+}
+
+const MIDI_FOLDER_REQUIRED_MESSAGE: &str = "Choose a MIDI folder in Settings before downloading MIDI.";
+
+pub fn add_downloaded_midi_logic(library: &Library, midi: &Path, origin: &SongOrigin) -> Result<SongFolder, String> {
+    let folder = create_song_folder_logic(library)?;
+    let result = set_song_midi_logic(library, &folder.song_id, midi)
+        .and_then(|_| library.set_song_origin(&folder.song_id, origin))
+        .and_then(|_| folder_for(library, &folder.song_id));
+    if result.is_err() {
+        let _ = library.delete_song(&folder.song_id);
+    }
+    result
+}
+
+pub fn online_start_url_logic(midi_dir: &Path) -> Result<String, String> {
+    if !midi_dir.is_dir() {
+        return Err(MIDI_FOLDER_REQUIRED_MESSAGE.to_string());
+    }
+    Ok(online_midi::START_URL.to_string())
+}
+
+pub fn create_text_sheet_song_logic(
+    library: &Library,
+    name: &str,
+    sheet_text: &str,
+    bpm: f64,
+) -> Result<SongFolder, String> {
+    if sheet_text.trim().is_empty() {
+        return Err("The sheet is empty.".to_string());
+    }
+    if !bpm.is_finite() || bpm <= 0.0 {
+        return Err("The BPM must be a positive number.".to_string());
+    }
+    let trimmed = name.trim();
+    let base = if trimmed.is_empty() { DEFAULT_SHEET_SONG_NAME } else { trimmed };
+    let song_id = library.create_text_sheet_song(base, sheet_text, bpm)?;
+    folder_for(library, &song_id)
+}
+
+pub fn get_song_sheet_logic(library: &Library, song_id: &str) -> Result<SongSheetData, String> {
+    library
+        .song(song_id)?
+        .ok_or_else(|| "That song is not in the library.".to_string())?;
+    library
+        .song_sheet(song_id)?
+        .map(|sheet| SongSheetData { text: sheet.text, bpm: sheet.bpm })
+        .ok_or_else(|| "That song has no stored sheet.".to_string())
+}
+
+pub fn create_song_folder_logic(library: &Library) -> Result<SongFolder, String> {
+    let song_id = library.create_empty_song(NEW_FOLDER_NAME)?;
+    folder_for(library, &song_id)
+}
+
+pub fn set_song_midi_logic(library: &Library, song_id: &str, midi: &Path) -> Result<SongFolder, String> {
+    library
+        .song(song_id)?
+        .ok_or_else(|| "That song is not in the library.".to_string())?;
+    if library.song_source(song_id)?.as_deref() == Some(SOURCE_TEXT_SHEET) {
+        return Err("A text sheet song cannot have a MIDI file.".to_string());
+    }
+    let is_midi = midi
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| MIDI_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
+    if !is_midi {
+        return Err("That file is not a MIDI file.".to_string());
+    }
+    if !midi.is_file() {
+        return Err("That MIDI file does not exist.".to_string());
+    }
+    library.set_song_midi(song_id, &midi.to_string_lossy())?;
+    folder_for(library, song_id)
+}
+
+pub fn rename_song_logic(library: &Library, song_id: &str, name: &str) -> Result<SongFolder, String> {
+    library
+        .song(song_id)?
+        .ok_or_else(|| "That song is not in the library.".to_string())?;
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("The name cannot be empty.".to_string());
+    }
+    library.rename_song(song_id, trimmed)?;
+    folder_for(library, song_id)
+}
+
+pub fn delete_song_folder_logic(library: &Library, song_id: &str) -> Result<(), String> {
+    library
+        .song(song_id)?
+        .ok_or_else(|| "That song is not in the library.".to_string())?;
+    if let Some(thumbnail) = library.delete_song(song_id)? {
+        let _ = std::fs::remove_file(thumbnail);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_song_folder(state: State<AppState>, song_id: String) -> Result<(), String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    delete_song_folder_logic(&library, &song_id)
+}
+
+#[tauri::command]
+pub fn rename_song(state: State<AppState>, song_id: String, name: String) -> Result<SongFolder, String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    rename_song_logic(&library, &song_id, &name)
+}
+
+#[tauri::command]
+pub fn list_song_folders(state: State<AppState>) -> Result<Vec<SongFolder>, String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    list_song_folders_logic(&library)
+}
+
+#[tauri::command]
+pub fn create_song_folder(state: State<AppState>) -> Result<SongFolder, String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    create_song_folder_logic(&library)
+}
+
+#[tauri::command]
+pub fn create_text_sheet_song(
+    state: State<AppState>,
+    name: String,
+    sheet_text: String,
+    bpm: f64,
+) -> Result<SongFolder, String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    create_text_sheet_song_logic(&library, &name, &sheet_text, bpm)
+}
+
+#[tauri::command]
+pub fn get_song_sheet(state: State<AppState>, song_id: String) -> Result<SongSheetData, String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    get_song_sheet_logic(&library, &song_id)
+}
+
+#[tauri::command]
+pub fn set_song_midi(state: State<AppState>, song_id: String, midi_path: String) -> Result<SongFolder, String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    set_song_midi_logic(&library, &song_id, Path::new(&midi_path))
+}
+
+#[tauri::command]
+pub fn get_song_thumbnail(state: State<AppState>, midi_path: String) -> Result<Option<String>, String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    song_thumbnail_logic(&library, Path::new(&midi_path))
+}
+
+#[tauri::command]
+pub fn set_song_thumbnail(
+    state: State<AppState>,
+    midi_path: String,
+    image_path: Option<String>,
+) -> Result<Option<String>, String> {
+    let thumbnails_dir = state
+        .config_manager
+        .lock()
+        .map_err(|e| e.to_string())?
+        .config_dir
+        .join(THUMBNAILS_DIR_NAME);
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    set_song_thumbnail_logic(
+        &library,
+        &thumbnails_dir,
+        Path::new(&midi_path),
+        image_path.as_deref().map(Path::new),
+    )
+}
+
+#[tauri::command]
+pub fn set_song_thumbnail_by_id(
+    state: State<AppState>,
+    song_id: String,
+    image_path: Option<String>,
+) -> Result<Option<String>, String> {
+    let thumbnails_dir = state
+        .config_manager
+        .lock()
+        .map_err(|e| e.to_string())?
+        .config_dir
+        .join(THUMBNAILS_DIR_NAME);
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    set_song_thumbnail_for_song_logic(
+        &library,
+        &thumbnails_dir,
+        &song_id,
+        image_path.as_deref().map(Path::new),
+    )
+}
+
+#[tauri::command]
+pub fn set_song_thumbnail_from_png_data_url(
+    state: State<AppState>,
+    song_id: String,
+    data_url: String,
+) -> Result<Option<String>, String> {
+    let thumbnails_dir = state
+        .config_manager
+        .lock()
+        .map_err(|e| e.to_string())?
+        .config_dir
+        .join(THUMBNAILS_DIR_NAME);
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    set_song_thumbnail_from_png_data_url_logic(&library, &thumbnails_dir, &song_id, &data_url)
+}
+
+#[tauri::command]
+pub fn set_song_thumbnail_from_png_data_url_for_midi(
+    state: State<AppState>,
+    midi_path: String,
+    data_url: String,
+) -> Result<Option<String>, String> {
+    let thumbnails_dir = state
+        .config_manager
+        .lock()
+        .map_err(|e| e.to_string())?
+        .config_dir
+        .join(THUMBNAILS_DIR_NAME);
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    set_song_thumbnail_from_png_data_url_for_midi_logic(&library, &thumbnails_dir, Path::new(&midi_path), &data_url)
+}
+
 #[tauri::command]
 pub fn read_image_data_url(path: String) -> Result<String, String> {
     read_image_data_url_logic(Path::new(&path))
@@ -922,6 +1324,29 @@ pub async fn check_for_updates_now<R: tauri::Runtime>(
     Ok(crate::managers::update_manager::check_for_updates(&current_version).await)
 }
 
+#[tauri::command]
+pub async fn install_app_update<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    version: String,
+) -> Result<(), String> {
+    crate::managers::update_manager::install_confirmed_update(&app, &version).await
+}
+
+#[tauri::command]
+pub async fn open_online_midi<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let midi_dir = state.config_manager.lock().map_err(|e| e.to_string())?.midi_dir.clone();
+    let url = online_start_url_logic(&midi_dir)?;
+    let script_path = app
+        .path()
+        .resolve(online_midi::USERSCRIPT_RESOURCE, BaseDirectory::Resource)
+        .map_err(|e| e.to_string())?;
+    let userscript = online_midi::load_userscript(&script_path, online_midi::USERSCRIPT_SHA256)?;
+    online_midi_window::open_search_window(&app, &url, &userscript)
+}
+
 pub fn shutdown_playback_now(state: &AppState) {
     let handle = state.playback_handle.lock().ok().and_then(|mut g| g.take());
     if let Some(handle) = handle {
@@ -941,24 +1366,24 @@ fn ser_save_event(ev: &KeyEvent) -> Value {
     })
 }
 
-fn save_output_path(save_dir: &Path, save_name: &str) -> Result<(String, std::path::PathBuf), String> {
+fn save_output_path(save_dir: &Path, save_name: &str, overwrite: bool) -> Result<(String, std::path::PathBuf), String> {
     let name = sanitize_save_name(save_name)?;
     let output_path = save_dir.join(format!("{name}.json"));
-    if output_path.exists() {
+    if output_path.exists() && !overwrite {
         return Err(format!("A save named \"{name}\" already exists."));
     }
     Ok((name, output_path))
 }
 
 #[tauri::command]
-pub fn check_save_name(state: State<AppState>, name: String) -> Result<String, String> {
+pub fn check_save_name(state: State<AppState>, name: String, overwrite: bool) -> Result<String, String> {
     let save_dir = state
         .config_manager
         .lock()
         .map_err(|e| e.to_string())?
         .save_dir
         .clone();
-    save_output_path(&save_dir, &name).map(|(cleaned, _)| cleaned)
+    save_output_path(&save_dir, &name, overwrite).map(|(cleaned, _)| cleaned)
 }
 
 pub fn save_playback_logic(
@@ -969,8 +1394,33 @@ pub fn save_playback_logic(
     save_dir: &Path,
     original_filename: &str,
     save_name: &str,
+    overwrite: bool,
 ) -> Result<String, String> {
-    save_output_path(save_dir, save_name)?;
+    save_playback_for_song_logic(
+        config,
+        session,
+        tracks,
+        selected_tracks_info,
+        save_dir,
+        original_filename,
+        save_name,
+        overwrite,
+        None,
+    )
+}
+
+pub fn save_playback_for_song_logic(
+    config: &PlaybackConfig,
+    session: &PlaybackSession,
+    tracks: &[MidiTrack],
+    selected_tracks_info: &[(i32, String)],
+    save_dir: &Path,
+    original_filename: &str,
+    save_name: &str,
+    overwrite: bool,
+    text_sheet_song_id: Option<&str>,
+) -> Result<String, String> {
+    save_output_path(save_dir, save_name, overwrite)?;
     let events = session
         .merged_events
         .as_deref()
@@ -1018,8 +1468,10 @@ pub fn save_playback_logic(
     }
 
     let now_iso = chrono::Local::now().to_rfc3339();
+    let save_id = new_guid();
     let config_value = serde_json::to_value(config).map_err(|e| e.to_string())?;
-    let metadata = serde_json::json!({
+    let mut metadata = serde_json::json!({
+        "save_id": save_id,
         "creation_timestamp": now_iso,
         "last_accessed": now_iso,
         "source_midi_filename": original_filename,
@@ -1027,12 +1479,15 @@ pub fn save_playback_logic(
         "track_details": track_details,
         "compiled_pedal_count": compiled_pedal_count,
     });
+    if let Some(song_id) = text_sheet_song_id {
+        metadata["text_sheet_song_id"] = Value::String(song_id.to_string());
+    }
     let save_data = serde_json::json!({
         "metadata": metadata,
         "compiled_events": serialized_events,
     });
 
-    let (_, output_path) = save_output_path(save_dir, save_name)?;
+    let (_, output_path) = save_output_path(save_dir, save_name, overwrite)?;
 
     write_json_atomic(&output_path, &save_data).map_err(|e| e.to_string())?;
 
@@ -1046,15 +1501,21 @@ pub async fn save_playback<R: tauri::Runtime>(
     selected_tracks_info: Vec<(i32, String)>,
     original_filename: String,
     save_name: String,
+    overwrite: bool,
+    text_sheet_song_id: Option<String>,
 ) -> Result<String, String> {
     run_blocking(move || {
         let state = app.state::<AppState>();
-        let tracks = state
-            .parsed_tracks
-            .lock()
-            .map_err(|e| e.to_string())?
-            .clone()
-            .ok_or("No MIDI file has been parsed.")?;
+        let tracks = if text_sheet_song_id.is_some() {
+            Vec::new()
+        } else {
+            state
+                .parsed_tracks
+                .lock()
+                .map_err(|e| e.to_string())?
+                .clone()
+                .ok_or("No MIDI file has been parsed.")?
+        };
         let save_dir = state
             .config_manager
             .lock()
@@ -1063,7 +1524,7 @@ pub async fn save_playback<R: tauri::Runtime>(
             .clone();
 
         let session = state.playback_session.lock().map_err(|e| e.to_string())?;
-        save_playback_logic(
+        let saved_path = save_playback_for_song_logic(
             &config,
             &session,
             &tracks,
@@ -1071,7 +1532,14 @@ pub async fn save_playback<R: tauri::Runtime>(
             &save_dir,
             &original_filename,
             &save_name,
-        )
+            overwrite,
+            text_sheet_song_id.as_deref(),
+        )?;
+        drop(session);
+        if let Ok(library) = state.library.lock() {
+            let _ = library.index_file(Path::new(&saved_path));
+        }
+        Ok(saved_path)
     })
     .await
 }
@@ -1130,6 +1598,25 @@ pub fn load_save_file_logic(path: &Path) -> Result<Value, String> {
 #[tauri::command]
 pub fn load_save_file(filepath: String) -> Result<Value, String> {
     load_save_file_logic(Path::new(&filepath))
+}
+
+/// Reads only a save's `metadata` (settings, parts, dates, names). Unlike `load_save_file` it never writes the
+/// file or touches `last_accessed`, and it leaves out the compiled events.
+pub fn read_save_info_logic(path: &Path) -> Result<Value, String> {
+    if !path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+        return Err("That file is not a save (.json).".to_string());
+    }
+    let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let data: Value = serde_json::from_str(&content).map_err(|e| e.to_string())?;
+    data.get("metadata")
+        .filter(|m| m.is_object())
+        .cloned()
+        .ok_or_else(|| "Save file is missing 'metadata'.".to_string())
+}
+
+#[tauri::command]
+pub fn read_save_info(filepath: String) -> Result<Value, String> {
+    read_save_info_logic(Path::new(&filepath))
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -1474,6 +1961,8 @@ pub struct SaveSummary {
     pub pedal_style: String,
     pub use_88_key_layout: bool,
     pub humanization: Vec<String>,
+    pub save_id: String,
+    pub song_id: String,
 }
 
 fn parse_save_timestamp(s: &str) -> chrono::DateTime<chrono::Utc> {
@@ -1564,10 +2053,12 @@ fn build_save_summary(path: &Path, data: &Value) -> Option<SaveSummary> {
         pedal_style,
         use_88_key_layout,
         humanization,
+        save_id: String::new(),
+        song_id: String::new(),
     })
 }
 
-pub fn list_saves_logic(dir: &Path) -> Vec<SaveSummary> {
+fn scan_saves(dir: &Path, mut on_summary: impl FnMut(&Path, &Value, &mut SaveSummary)) -> Vec<SaveSummary> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -1587,7 +2078,8 @@ pub fn list_saves_logic(dir: &Path) -> Vec<SaveSummary> {
         if validate_save_data(&data).is_err() {
             continue;
         }
-        if let Some(summary) = build_save_summary(&path, &data) {
+        if let Some(mut summary) = build_save_summary(&path, &data) {
+            on_summary(&path, &data, &mut summary);
             out.push(summary);
         }
     }
@@ -1598,9 +2090,30 @@ pub fn list_saves_logic(dir: &Path) -> Vec<SaveSummary> {
     out
 }
 
+pub fn list_saves_logic(dir: &Path) -> Vec<SaveSummary> {
+    scan_saves(dir, |_, _, _| {})
+}
+
+pub fn list_saves_indexed(dir: &Path, library: &Library) -> Vec<SaveSummary> {
+    let listed = scan_saves(dir, |path, data, summary| {
+        if let Ok(ids) = library.index_save(path, data) {
+            summary.save_id = ids.save_id;
+            summary.song_id = ids.song_id;
+        }
+    });
+    if std::fs::read_dir(dir).is_ok() {
+        let present: HashSet<String> = listed.iter().map(|s| s.path.clone()).collect();
+        let _ = library.remove_missing_in_dir(dir, &present);
+    }
+    listed
+}
+
 #[tauri::command]
-pub fn list_saves(dir: String) -> Vec<SaveSummary> {
-    list_saves_logic(Path::new(&dir))
+pub fn list_saves(state: State<AppState>, dir: String) -> Vec<SaveSummary> {
+    match state.library.lock() {
+        Ok(library) => list_saves_indexed(Path::new(&dir), &library),
+        Err(_) => list_saves_logic(Path::new(&dir)),
+    }
 }
 
 pub fn delete_save_logic(path: &Path) -> Result<(), String> {
@@ -1613,9 +2126,15 @@ pub fn delete_save_logic(path: &Path) -> Result<(), String> {
     std::fs::remove_file(path).map_err(|e| e.to_string())
 }
 
+pub fn delete_save_indexed(library: &Library, path: &Path) -> Result<(), String> {
+    delete_save_logic(path)?;
+    library.remove_save_by_path(&path.to_string_lossy())
+}
+
 #[tauri::command]
-pub fn delete_save(filepath: String) -> Result<(), String> {
-    delete_save_logic(Path::new(&filepath))
+pub fn delete_save(state: State<AppState>, filepath: String) -> Result<(), String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    delete_save_indexed(&library, Path::new(&filepath))
 }
 
 fn sanitize_save_name(raw: &str) -> Result<String, String> {
@@ -1675,9 +2194,16 @@ pub fn rename_save_logic(path: &Path, new_name: &str) -> Result<String, String> 
     Ok(new_path.to_string_lossy().to_string())
 }
 
+pub fn rename_save_indexed(library: &Library, path: &Path, new_name: &str) -> Result<String, String> {
+    let new_path = rename_save_logic(path, new_name)?;
+    library.move_save(&path.to_string_lossy(), &new_path)?;
+    Ok(new_path)
+}
+
 #[tauri::command]
-pub fn rename_save(filepath: String, new_name: String) -> Result<String, String> {
-    rename_save_logic(Path::new(&filepath), &new_name)
+pub fn rename_save(state: State<AppState>, filepath: String, new_name: String) -> Result<String, String> {
+    let library = state.library.lock().map_err(|e| e.to_string())?;
+    rename_save_indexed(&library, Path::new(&filepath), &new_name)
 }
 
 #[tauri::command]

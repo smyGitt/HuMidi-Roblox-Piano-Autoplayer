@@ -14,9 +14,12 @@ describe("slider (range input) style", () => {
     for (const selector of [".range::-webkit-slider-runnable-track", ".range::-moz-range-track"]) {
       const body = ruleBody(selector);
       expect(body).toMatch(/border:\s*none/);
-      expect(body).toMatch(/var\(--accent\)\s+var\(--range-fill/);
-      expect(body).toMatch(/var\(--bg_input\)/);
+      expect(body).toMatch(/background:\s*var\(--range-track\)/);
     }
+    const track = ruleBody(".range");
+    expect(track).toMatch(/--range-track:/);
+    expect(track).toMatch(/var\(--accent\)\s+calc\(var\(--range-fill/);
+    expect(track).toMatch(/var\(--bg_input\)/);
   });
 
   it("has a round accent thumb with no border", () => {
@@ -36,7 +39,7 @@ describe("slider (range input) style", () => {
       ".range::-webkit-slider-thumb",
       ".range::-moz-range-thumb",
     ].map(ruleBody);
-    for (const body of rules) expect(body).not.toMatch(/\d+px/);
+    for (const body of rules) expect(body.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/\d+px/);
   });
 });
 
@@ -100,13 +103,13 @@ describe("control row label", () => {
 });
 
 describe("info tip highlight", () => {
-  it("is only the icon: no background box on hover, no padding around it", () => {
-    expect(ruleBody(".info-tip .btn")).toMatch(/padding:\s*0/);
-    expect(ruleBody(".info-tip .btn--icon:hover:not(:disabled)")).toMatch(/background:\s*transparent/);
+  it("is only the icon: the bare variant has no padding and no hover box", () => {
+    expect(ruleBody(".btn--bare")).toMatch(/padding:\s*0/);
+    expect(appCss).not.toMatch(/\n\.btn--bare:hover/);
   });
 
-  it("lights the icon itself while the message is open", () => {
-    expect(ruleBody('.info-tip .btn[aria-expanded="true"]')).toMatch(/color:\s*var\(--text_primary\)/);
+  it("lights the icon itself while the message is open, through the bare variant's active state", () => {
+    expect(ruleBody(".btn--bare.btn--active")).toMatch(/color:\s*var\(--text_primary\)/);
   });
 });
 
@@ -136,9 +139,9 @@ describe("card side column", () => {
     expect(side).toMatch(/padding:\s*var\(--space-1\)\s+var\(--space-2\)/);
   });
 
-  it("lets the tempo slider take the whole width of the body, vertically centered in it", () => {
-    const body = ruleBody(".tempo-card .card__body");
-    expect(body).toMatch(/justify-content:\s*center/);
+  it("spreads each tempo row's label and value across the full width", () => {
+    const stat = ruleBody(".tempo-card__stat");
+    expect(stat).toMatch(/justify-content:\s*space-between/);
     expect(appCss).not.toMatch(/\.tempo-card \.slider-spinbox/);
   });
 
@@ -180,16 +183,14 @@ describe("disabled sliders", () => {
 });
 
 describe("humanize slider row layout", () => {
-  it("is a two column grid: the switch inline with the title in the first row, centered against it", () => {
+  it("is a three column grid: switch, name and slider, centered on one line", () => {
     const row = ruleBody(".hum-row");
     expect(row).toMatch(/display:\s*grid/);
-    expect(row).toMatch(/grid-template-columns:\s*auto\s+1fr/);
+    expect(row).toMatch(/grid-template-columns:\s*auto\s+var\(--row-name-width\)\s+1fr/);
     expect(row).toMatch(/align-items:\s*center/);
   });
 
-  it("puts the slider under the title, in the second column, starting where the title starts", () => {
-    const slider = ruleBody(".hum-row > .slider-spinbox");
-    expect(slider).toMatch(/grid-column:\s*2/);
+  it("has no stacked wrapper for the slider", () => {
     expect(appCss).not.toMatch(/\.hum-row__stack/);
   });
 

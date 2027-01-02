@@ -6,7 +6,10 @@ import { TranslatorTab } from "./TranslatorTab";
 const tauriMocks = vi.hoisted(() => ({
   isTauri: vi.fn(() => false),
   notesToSheet: vi.fn<() => Promise<string>>(),
+  translateSheetToNotes: vi.fn<(text: string, bpm: number, use88: boolean) => Promise<unknown[]>>(),
   writeTextFile: vi.fn<(path: string, contents: string) => Promise<void>>(),
+  setSongThumbnail: vi.fn<(id: string, url: string) => Promise<string | null>>(() => Promise.resolve(null)),
+  createTextSheetSong: vi.fn<(name: string, text: string, bpm: number) => Promise<{ song_id: string; name: string }>>(),
 }));
 const logMocks = vi.hoisted(() => ({ appendLog: vi.fn() }));
 const dialogMocks = vi.hoisted(() => ({ save: vi.fn<(options: unknown) => Promise<string | null>>() }));
@@ -15,16 +18,21 @@ const engineMock = vi.hoisted(() => ({
   finalNotes: [] as unknown[],
   tempoEvents: [],
   timeSignatures: [],
-  playTranslatedSheet: () => Promise.resolve(),
+  loadTranslatedSheet: vi.fn<(text: string, bpm: number) => Promise<void>>(() => Promise.resolve()),
+  play: vi.fn(),
+  setSheetSongId: vi.fn(),
+  refreshLibrary: vi.fn(),
 }));
 
 vi.mock("../../lib/tauri", () => ({
   isTauri: tauriMocks.isTauri,
   loadAppConfig: vi.fn(() => Promise.resolve({})),
   saveAppConfig: vi.fn(() => Promise.resolve()),
-  translateSheetToNotes: vi.fn(),
+  translateSheetToNotes: tauriMocks.translateSheetToNotes,
   notesToSheet: tauriMocks.notesToSheet,
   writeTextFile: tauriMocks.writeTextFile,
+  createTextSheetSong: tauriMocks.createTextSheetSong,
+  setSongThumbnailFromPngDataUrl: tauriMocks.setSongThumbnail,
 }));
 
 vi.mock("@tauri-apps/plugin-dialog", () => dialogMocks);
@@ -78,7 +86,7 @@ describe("TranslatorTab format dropdown", () => {
     expect(select).not.toBeNull();
     expect(select.value).toBe("Virtual Piano");
     expect(workspace().lastElementChild?.contains(select)).toBe(true);
-    expect(workspace().lastElementChild?.className).toBe("translator-tab__action-bar");
+    expect(workspace().lastElementChild?.className).toContain("translator-tab__action-bar");
     expect(workspace().lastElementChild?.firstElementChild?.contains(select)).toBe(true);
   });
 
@@ -130,8 +138,9 @@ describe("TranslatorTab full-screen text box", () => {
     render(<TranslatorTab />);
     const children = [...workspace().children].map((child) => child.className.split(" ")[0] || child.tagName);
     expect(children).toEqual(["field", "translator-tab__action-bar"]);
-    expect(workspace().lastElementChild?.className).toBe("translator-tab__action-bar");
-    expect(workspace().lastElementChild?.textContent).toContain("Play Sheet");
+    expect(workspace().lastElementChild?.className).toContain("translator-tab__action-bar");
+    expect(workspace().lastElementChild?.textContent).toContain("Submit");
+    expect(workspace().lastElementChild?.textContent).not.toContain("Play");
   });
 
   it("has a read-only output text box and then the buttons on the Export page, no cards", () => {
@@ -155,13 +164,72 @@ describe("TranslatorTab full-screen text box", () => {
   });
 });
 
-describe("TranslatorTab Play Sheet position", () => {
-  it("keeps Play Sheet last in the bar, and the right-side marker on the button before it", () => {
+describe("TranslatorTab Submit position", () => {
+  it("groups Submit and Save together, to the right of the format, BPM and Humanize group", () => {
     render(<TranslatorTab />);
-    const play = screen.getByText("Play Sheet");
-    expect(play.className).not.toContain("translator-tab__end");
-    expect(workspace().lastElementChild?.lastElementChild).toBe(play);
-    expect(play.previousElementSibling?.className).toContain("translator-tab__end");
+    const groups = [...(workspace().lastElementChild as HTMLElement).children] as HTMLElement[];
+    expect(groups.map((group) => group.className)).toEqual(["translator-tab__group", "translator-tab__group"]);
+    expect(groups[0].querySelector("select")).not.toBeNull();
+    expect(groups[0].querySelector("input[type='number']")).not.toBeNull();
+    expect(groups[0].querySelector("[role='switch']")).not.toBeNull();
+    expect(groups[1].children).toHaveLength(2);
+    expect(groups[1].firstElementChild).toBe(screen.getByText("Submit"));
+    expect(groups[1].lastElementChild).toBe(screen.getByLabelText("Save sheet"));
+  });
+
+  it("has no Play Sheet button", () => {
+    render(<TranslatorTab />);
+    expect(screen.queryByText("Play Sheet")).toBeNull();
+  });
+});
+
+describe("TranslatorTab Submit", () => {
+  function submitText(value: string) {
+    fireEvent.change(workspace().querySelector("textarea") as HTMLTextAreaElement, { target: { value } });
+  }
+
+  beforeEach(() => {
+    engineMock.loadTranslatedSheet.mockClear();
+    engineMock.play.mockClear();
+    tauriMocks.translateSheetToNotes.mockReset();
+  });
+
+  it("is disabled until there is sheet text", () => {
+    render(<TranslatorTab />);
+    expect((screen.getByText("Submit") as HTMLButtonElement).disabled).toBe(true);
+    submitText("   ");
+    expect((screen.getByText("Submit") as HTMLButtonElement).disabled).toBe(true);
+    submitText("t y u");
+    expect((screen.getByText("Submit") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("loads the sheet into the engine at the chosen BPM and never plays it", async () => {
+    tauriMocks.isTauri.mockReturnValue(true);
+    tauriMocks.translateSheetToNotes.mockResolvedValue([{}, {}, {}]);
+    render(<TranslatorTab />);
+    submitText("t y u");
+    fireEvent.click(screen.getByText("Submit"));
+    await waitFor(() => expect(engineMock.loadTranslatedSheet).toHaveBeenCalledWith("t y u", 120));
+    expect(engineMock.play).not.toHaveBeenCalled();
+    expect(logMocks.appendLog).toHaveBeenCalledWith("Translated sheet: 3 notes successful");
+  });
+
+  it("logs the failure and loads nothing when the sheet cannot be translated", async () => {
+    tauriMocks.isTauri.mockReturnValue(true);
+    tauriMocks.translateSheetToNotes.mockRejectedValue("bad sheet");
+    render(<TranslatorTab />);
+    submitText("~~~");
+    fireEvent.click(screen.getByText("Submit"));
+    await waitFor(() => expect(logMocks.appendLog).toHaveBeenCalledWith("Failed to translate sheet: bad sheet"));
+    expect(engineMock.loadTranslatedSheet).not.toHaveBeenCalled();
+  });
+
+  it("does nothing outside the desktop app", () => {
+    render(<TranslatorTab />);
+    submitText("t y u");
+    fireEvent.click(screen.getByText("Submit"));
+    expect(tauriMocks.translateSheetToNotes).not.toHaveBeenCalled();
+    expect(engineMock.loadTranslatedSheet).not.toHaveBeenCalled();
   });
 });
 
@@ -292,17 +360,16 @@ describe("TranslatorTab import save button", () => {
     return [...html.matchAll(/ d="([^"]+)"/g)].map((match) => match[1]);
   }
 
-  it("is an icon-only filled floppy disk button immediately to the left of Play Sheet", () => {
+  it("is an icon-only filled floppy disk button immediately to the right of Submit, in the same group", () => {
     render(<TranslatorTab />);
     expect(save().textContent).toBe("");
     const expected = render(<FloppyDiskIcon weight="fill" />);
     expect(pathsOf(save().innerHTML)).toEqual(pathsOf(expected.container.innerHTML));
     expect(save().title).toBe("Save sheet");
-    expect(save().nextElementSibling).toBe(screen.getByText("Play Sheet"));
-    expect(save().className).toContain("translator-tab__end");
+    expect(save().previousElementSibling).toBe(screen.getByText("Submit"));
   });
 
-  it("is disabled until there is sheet text, like Play Sheet", () => {
+  it("is disabled until there is sheet text, like Submit", () => {
     render(<TranslatorTab />);
     expect(save().disabled).toBe(true);
     typeSheet("   ");
@@ -361,5 +428,134 @@ describe("TranslatorTab import save button", () => {
     fireEvent.click(screen.getByLabelText("Save sheet"));
     await waitFor(() => expect(tauriMocks.writeTextFile).toHaveBeenCalledWith("/home/me/song.txt", SHEET));
     expect(await screen.findByText("Saved to /home/me/song.txt")).toBeTruthy();
+  });
+});
+
+describe("TranslatorTab Save to library", () => {
+  function submitText(value: string) {
+    fireEvent.change(workspace().querySelector("textarea") as HTMLTextAreaElement, { target: { value } });
+  }
+
+  async function importSheet(value = "t y u") {
+    tauriMocks.isTauri.mockReturnValue(true);
+    tauriMocks.translateSheetToNotes.mockResolvedValue([{}]);
+    submitText(value);
+    fireEvent.click(screen.getByText("Submit"));
+    await screen.findByText("Save to library");
+  }
+
+  beforeEach(() => {
+    engineMock.loadTranslatedSheet.mockClear();
+    engineMock.setSheetSongId.mockReset();
+    engineMock.refreshLibrary.mockReset();
+    tauriMocks.translateSheetToNotes.mockReset();
+    tauriMocks.createTextSheetSong.mockReset().mockResolvedValue({ song_id: "new-id", name: "Nocturne" });
+  });
+
+  it("is not offered before anything has been imported", () => {
+    render(<TranslatorTab />);
+    expect(screen.queryByText("Save to library")).toBeNull();
+  });
+
+  it("is not offered when the import fails", async () => {
+    tauriMocks.isTauri.mockReturnValue(true);
+    tauriMocks.translateSheetToNotes.mockRejectedValue("bad sheet");
+    render(<TranslatorTab />);
+    submitText("~~~");
+    fireEvent.click(screen.getByText("Submit"));
+    await waitFor(() => expect(logMocks.appendLog).toHaveBeenCalledWith("Failed to translate sheet: bad sheet"));
+    expect(screen.queryByText("Save to library")).toBeNull();
+  });
+
+  it("appears after a successful import without changing the import and play behaviour", async () => {
+    render(<TranslatorTab />);
+    await importSheet();
+    expect(engineMock.loadTranslatedSheet).toHaveBeenCalledWith("t y u", 120);
+    expect(tauriMocks.createTextSheetSong).not.toHaveBeenCalled();
+  });
+
+  it("saves the imported text and BPM under the typed name, binds the song and refreshes the library", async () => {
+    const onSongSaved = vi.fn();
+    render(<TranslatorTab songTitle="  Nocturne  " onSongSaved={onSongSaved} />);
+    await importSheet("t y u");
+    fireEvent.click(screen.getByText("Save to library"));
+    await waitFor(() => expect(tauriMocks.createTextSheetSong).toHaveBeenCalledWith("Nocturne", "t y u", 120));
+    await waitFor(() => expect(onSongSaved).toHaveBeenCalledWith("new-id"));
+    expect(engineMock.setSheetSongId).toHaveBeenCalledWith("new-id");
+    expect(engineMock.refreshLibrary).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Saved to the library as Nocturne.")).toBeTruthy();
+    expect(screen.queryByText("Save to library")).toBeNull();
+  });
+
+  it("uses the default name when the name is left blank", async () => {
+    render(<TranslatorTab />);
+    await importSheet();
+    fireEvent.click(screen.getByText("Save to library"));
+    await waitFor(() => expect(tauriMocks.createTextSheetSong).toHaveBeenCalledWith("Song title", "t y u", 120));
+  });
+
+  it("sets the header's thumbnail on the new song when one was chosen, and not otherwise", async () => {
+    tauriMocks.setSongThumbnail.mockClear();
+    render(<TranslatorTab songImage="data:image/png;base64,AA" />);
+    await importSheet();
+    fireEvent.click(screen.getByText("Save to library"));
+    await waitFor(() => expect(tauriMocks.setSongThumbnail).toHaveBeenCalledWith("new-id", "data:image/png;base64,AA"));
+  });
+
+  it("does not touch the thumbnail when none was chosen", async () => {
+    tauriMocks.setSongThumbnail.mockClear();
+    render(<TranslatorTab />);
+    await importSheet();
+    fireEvent.click(screen.getByText("Save to library"));
+    await waitFor(() => expect(tauriMocks.createTextSheetSong).toHaveBeenCalled());
+    expect(tauriMocks.setSongThumbnail).not.toHaveBeenCalled();
+  });
+
+  it("has no separate name box: the header title is the only name", async () => {
+    render(<TranslatorTab />);
+    await importSheet();
+    expect(screen.queryByLabelText("Song name")).toBeNull();
+  });
+
+  it("saves the text that was imported even if the box is edited afterwards", async () => {
+    render(<TranslatorTab />);
+    await importSheet("t y u");
+    submitText("something else");
+    fireEvent.click(screen.getByText("Save to library"));
+    await waitFor(() => expect(tauriMocks.createTextSheetSong).toHaveBeenCalledWith("Song title", "t y u", 120));
+  });
+
+  it("shows the error and keeps the step when saving fails", async () => {
+    tauriMocks.createTextSheetSong.mockRejectedValue("disk full");
+    const onSongSaved = vi.fn();
+    render(<TranslatorTab onSongSaved={onSongSaved} />);
+    await importSheet();
+    fireEvent.click(screen.getByText("Save to library"));
+    expect(await screen.findByText("Failed to save to the library: disk full")).toBeTruthy();
+    expect(screen.getByText("Save to library")).toBeTruthy();
+    expect(engineMock.setSheetSongId).not.toHaveBeenCalled();
+    expect(onSongSaved).not.toHaveBeenCalled();
+  });
+});
+
+describe("TranslatorTab from the sidebar (forceImport)", () => {
+  it("has no tabs and shows only the text box page", () => {
+    render(<TranslatorTab forceImport />);
+    expect(document.querySelector(".tab-page__header")).toBeNull();
+    expect(screen.queryByText("Export")).toBeNull();
+    expect(workspace().querySelector("textarea")).not.toBeNull();
+  });
+
+  it("stays on Import even when Export was the stored mode", () => {
+    const { unmount } = render(<TranslatorTab />);
+    openExport();
+    unmount();
+    render(<TranslatorTab forceImport />);
+    expect(workspace().querySelector("textarea")?.hasAttribute("readonly")).toBe(false);
+  });
+
+  it("keeps the tabs when opened from the menu", () => {
+    render(<TranslatorTab />);
+    expect(header()).not.toBeNull();
   });
 });

@@ -1,5 +1,15 @@
+/* Inter (variable font, weights 100-900), SIL OFL 1.1, see src/assets/fonts/OFL-Inter.txt.
+   The Iosevka Charon Mono files and licence stay in src/assets/fonts/ as legacy, unused. */
+@font-face {
+  font-family: "Inter";
+  src: url("./assets/fonts/Inter-Variable.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
-  font-family: Arial, sans-serif;
+  font-family: "Inter", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: var(--font-size);
   color-scheme: dark;
 
@@ -7,15 +17,17 @@
   --font-size-title: 16pt;
   --font-weight-bold: 600;
   --line-height: 1.5;
-  --letter-spacing: 0.04em;
+  --letter-spacing: 0.01em; /* the old 0.04em was tuned for a monospace font */
   --border-width: 1px;
   --scrollbar-width: 10px;
   --radius: 0;
   --radius-pill: 9999px;
+  --radius-folders: 10px;
   --toggle-indent: calc(var(--space-4) + var(--space-1));
   --knob-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
   --glow-strength: 40%;
   --glow-reach: 70%;
+  --glow: radial-gradient(circle, color-mix(in srgb, var(--text_primary) var(--glow-strength), transparent), transparent var(--glow-reach));
   --rotate-expandable: 90deg;
   --space-1: 8px;
   --space-2: 16px;
@@ -23,47 +35,204 @@
   --space-4: 32px;
   --space-5: 40px;
   --space-6: 48px;
+  --file-header-height: var(--space-7);
+  --file-header-expanded-height: var(--space-10);
+  --tab-flare: var(--space-1);
+  --folder-size: var(--space-16);
+  --tilt-perspective: var(--space-25);
+  --tile-return-duration: 600ms;
+  --gloss-angle: 160deg;
+  --gloss-split: 45%;
+  --gloss-strength: 14%;
+  --light-strength: 35%;
+  --sheen-width: 25%;
+  --scrim-strength: 70%;
+  --tab-inactive-mix: 50%;
+  --tab-inactive-bg: color-mix(in srgb, var(--bg_input) var(--tab-inactive-mix), var(--bg_surface));
   --space-7: 56px;
   --space-9: 72px;
   --space-10: 80px;
+  --space-15: 120px;
   --space-11: 88px;
+  --space-12: 96px;
   --space-16: 128px;
   --space-18: 144px;
   --space-20: 160px;
   --space-21: 168px;
   --space-25: 200px;
+  --space-26: 208px;
   --space-28: 224px;
   --space-30: 240px;
   --space-33: 264px;
   --space-34: 272px;
   --space-40: 320px;
+  --space-50: 400px;
   --sidebar-width: var(--space-7);
-  --pedal-square-size: var(--space-16);
+  --tile-size: var(--space-16);
   --pedal-chart-height: var(--space-25);
   --pedal-editor-chart-height: var(--space-40);
   --pedal-node-size: var(--space-1);
   --pedal-node-hit-radius: var(--space-2);
   --pedal-chart-shade-opacity: 0.25;
-  --sidebar-width-expanded: var(--space-16);
+  --sidebar-list-width: var(--space-30);
+  --sidebar-list-pad: 4px;
+  /* inner inset of the sidebar header: the same on the left, the right and the top */
+  --sidebar-inset: var(--space-2);
+  --sidebar-top-inset: var(--sidebar-inset);
+  /* rail = left pad + highlight (thumbnail + its padding) + right pad; the scrollbar overlays the rows */
+  --sidebar-rail-width: calc(2 * var(--sidebar-list-pad) + var(--sidebar-thumb-size) + 2 * var(--sidebar-highlight-pad));
+  --card-gap: 8px;
+  --visualizer-panel-width: var(--space-40);
+  --main-min-width: var(--space-50);
+  --visualizer-panel-collapse-width: calc(
+    var(--card-gap) + var(--sidebar-list-width) + var(--card-gap) + var(--main-min-width) + var(--card-gap) +
+      var(--visualizer-panel-width) + var(--card-gap)
+  );
+  /* one hover enlargement for every icon (icon buttons and menu icons): 10% */
+  --icon-hover-scale: 1.1;
+  /* the progress bar row under the media controls: the controls' width (32 + 48 + 32 + two 2px gaps = 116px) plus about 204px */
+  --transport-progress-width: 320px;
+  --app-backdrop: var(--bg_primary); /* the theme's own background colour (black in the default theme) */
+  /* One height for the header block in both states: title row (56) + tag row, or rail toggle + add. */
+  --sidebar-head-height: 104px;
+  --card-radius: 5px;
+  --modal-radius: 10px;
+  --sidebar-scrollbar-width: 6px;
+  --sidebar-thumb-size: var(--space-7);
+  --thumb-radius: 5px; /* every thumbnail tile, in the sidebar, the transport bar and the main window */
+  --sidebar-thumb-radius: var(--thumb-radius);
+  --sidebar-highlight-pad: 8px;
+  --sidebar-highlight-radius: var(--sidebar-thumb-radius);
   --duration: 200ms;
   --duration-fast: 80ms;
   --duration-spinner: 800ms;
   --easing: cubic-bezier(0.215, 0.61, 0.355, 1);
   --opacity-disabled: 0.5;
+  --backdrop-blur: var(--space-2);
+  --backdrop-opacity: 0.4;
+  --tab-row-height: var(--space-5);
+  --row-name-width: var(--space-20);
+  --row-control-width: var(--space-16);
   --z-behind: -1;
   --z-raised: 2;
   --z-sidebar: 10;
-  --z-modal: 100;
+  --z-topbar: 20; /* above the sidebar and cards */
+  --z-menu: 30; /* dropdown menus: above the top bar, below modals */
+  --z-modal-backdrop: 100; /* covers the whole window, top bar and sidebar included */
+  --z-modal: 101;
+  --z-toast: 200; /* above modals */
   --overlay-color: rgba(0, 0, 0, 0.5);
   --shadow-modal: 0 var(--space-2) var(--space-5) rgba(0, 0, 0, 0.4);
   --modal-max-width: 90vw;
   --modal-max-height: 90vh;
   --black-key-height: 62%;
+  --visualizer-max-width: 744px;
   --piano-keys-height: var(--space-10);
+  --piano-panel-aspect-ratio: 12;
+  --humanize-tile-size: var(--space-25);
+  --humanize-grid-gap: var(--space-1);
+  --tile-radius: 10px;
+  --humanize-tile-icon-size: var(--space-10);
+  --pedal-tile-size: var(--space-26);
+  --pedal-tile-image-position: center;
+  --pedal-desc-lines: 2;
+  --pedal-tile-padding: var(--space-1);
+  --tile-image-blur: 3px;
+  --tile-image-scrim: linear-gradient(to bottom, transparent 40%, color-mix(in srgb, black 80%, transparent));
+  --tile-image-text: white;
   --piano-pedal-height: var(--space-1);
   --viz-second-length: var(--space-20);
   --viz-note-gap: var(--border-width);
   --viz-playhead-fraction: 0.25;
+  --font-features: "cv11", "ss03";
+  --font-weight-medium: 500;
+  --tracking-caps: 0.08em;
+  --tracking-title: -0.01em;
+  --shadow-card: 0 2px 12px rgb(0 0 0 / 0.28);
+  --shadow-lift: 0 4px 14px rgb(0 0 0 / 0.35);
+  --shadow-menu: 0 8px 28px rgb(0 0 0 / 0.5);
+  --shadow-focus: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+  --shadow-thumb: 0 2px 8px rgb(0 0 0 / 0.4);
+  --glow-accent: 0 0 14px color-mix(in srgb, var(--accent) 45%, transparent);
+  --glow-accent-soft: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent);
+  --glow-drag: 0 0 0 6px color-mix(in srgb, var(--accent) 25%, transparent);
+  --backdrop-glow: radial-gradient(ellipse 80% 60% at 50% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent);
+  --surface-hover: color-mix(in srgb, var(--bg_surface) 92%, var(--text_primary));
+  --surface-selected: color-mix(in srgb, var(--bg_surface) 86%, var(--text_primary));
+  --field-hover: color-mix(in srgb, var(--bg_input) 90%, var(--text_primary));
+  --field-focus: color-mix(in srgb, var(--bg_input) 82%, var(--text_primary));
+  --field-dark-hover: color-mix(in srgb, var(--bg_surface) 80%, black);
+  --title-edit-pad: calc(var(--space-1) / 2);
+  --field-dark-focus: color-mix(in srgb, var(--bg_surface) 66%, black);
+  --underline-gradient: linear-gradient(to right, var(--accent), color-mix(in srgb, var(--accent) 55%, var(--text_primary)));
+  --scroll-thumb: color-mix(in srgb, var(--text_muted) 45%, transparent);
+  --press-scale: 0.96;
+  --lift-distance: -2px;
+  --enter-distance: 8px;
+  --pop-distance: -4px;
+  --pop-scale: 0.97;
+  --tab-hint-scale: 0.35;
+  --tab-hint-opacity: 0.5;
+  --selected-bar-width: 3px;
+  --thumb-hover-scale: 1.05;
+  --range-thumb-hover-scale: 1.25;
+  --duration-slow: 360ms;
+  --easing-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --shadow-track-inset: inset 0 1px 3px rgb(0 0 0 / 0.35);
+  --shadow-bar: 0 2px 16px rgb(0 0 0 / 0.2);
+  --shadow-toast: 0 -4px 24px rgb(0 0 0 / 0.35);
+  --duration-instant: 0.01ms;
+  --accent-hover-bg: color-mix(in srgb, var(--accent) 85%, var(--accent_contrast));
+  --home-cover-size: var(--space-18);
+  --home-greeting-size: 24pt;
+  --drawer-inset-front: var(--space-15);
+  --drawer-inset-farthest: calc(var(--space-1) * 0);
+  --drawer-inset-block: 0;
+  --parts-hand-width: var(--space-20);
+  --divider-color: color-mix(in srgb, var(--text_primary) 15%, transparent);
+  --heading-size: calc(var(--font-size) + 12pt);
+  --heading-tracking: 0.04em;
+  --drawer-inset-back: var(--space-10);
+  --drawer-inset-far: var(--space-5);
+  --drawer-hover-pull: var(--space-1);
+  --drawer-max-width: 480px;
+  --drawer-bar-height: var(--space-9);
+  --drawer-bg: color-mix(in srgb, var(--bg_surface) 92%, var(--text_primary));
+  --drawer-header-bg: color-mix(in srgb, var(--drawer-bg) 82%, black);
+  --drawer-scrim: color-mix(in srgb, var(--bg_primary) 55%, transparent);
+  --drawer-back-dim: color-mix(in srgb, var(--bg_primary) 45%, transparent);
+  --shadow-drawer: -8px 0 32px rgb(0 0 0 / 0.45);
+  --glass-bg: color-mix(in srgb, var(--bg_input) 55%, transparent);
+  --glass-border: color-mix(in srgb, var(--text_primary) 18%, transparent);
+  --glass-blur: 12px;
+  --z-drawer-layer: 50; /* the drawer layer, a window level overlay: above the top bar, sidebar and menus, below modals */
+  --z-drawer-backdrop: 0;
+  --z-drawer-farthest: 1;
+  --z-drawer-far: 2;
+  --z-drawer: 3;
+  --z-drawer-front: 4;
+  --z-drawer-toast: 5;
+  --duration-page: 340ms;
+  --slide-distance: 32px;
+  --swap-scale: 0.98;
+  --title-color: color-mix(in srgb, var(--text_muted) 55%, var(--text_primary));
+  --sidebar-sheen: linear-gradient(to bottom, color-mix(in srgb, var(--bg_surface) 94%, var(--accent)), var(--bg_surface) 45%);
+  --selection-bg: color-mix(in srgb, var(--accent) 40%, transparent);
+  --toggle-hover-bg: color-mix(in srgb, var(--text_muted) 80%, var(--text_primary));
+  --search-hover-bg: color-mix(in srgb, var(--bg_input) 80%, var(--text_primary));
+  --modal-footer-bg: color-mix(in srgb, var(--bg_surface) 94%, var(--bg_primary));
+}
+
+@property --light-x {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 50%;
+}
+
+@property --light-y {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 50%;
 }
 
 * {
@@ -114,7 +283,6 @@ button:disabled {
   justify-content: center;
   gap: var(--space-1);
   padding: var(--space-1) var(--space-2);
-  border: var(--border-width) solid var(--border);
   border-radius: var(--radius);
   color: var(--text_primary);
   white-space: nowrap;
@@ -125,6 +293,27 @@ button:disabled {
   flex: none;
   width: var(--icon-size);
   height: var(--icon-size);
+}
+
+/* Every icon button, and every dropdown row's icon, grows by the same set percentage on hover. Only the
+   `scale` property is used, so layout never shifts, it stacks with the icons' own `transform`s, and
+   disabled buttons stay put. The icon sits inside its button's padding, so nothing is clipped. */
+.btn--icon svg,
+.sidebar__menu-item svg,
+.sidebar__toggle-swap {
+  transition: scale 120ms var(--easing);
+}
+
+.btn--icon:hover:not(:disabled) svg:not(.sidebar__toggle-list):not(.sidebar__toggle-caret),
+.btn--icon:hover:not(:disabled) .sidebar__toggle-swap,
+.sidebar__menu-item:hover:not(:disabled) svg {
+  scale: var(--icon-hover-scale);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --icon-hover-scale: 1;
+  }
 }
 
 .btn--sm {
@@ -140,10 +329,13 @@ button:disabled {
 }
 
 .btn--default:hover:not(:disabled),
-.btn--icon:hover:not(:disabled),
 .btn--item:hover:not(:disabled),
 .btn--nav:hover:not(:disabled) {
   background: var(--btn_hover);
+}
+
+.btn--default {
+  background: var(--bg_input);
 }
 
 .btn--default:disabled {
@@ -151,17 +343,17 @@ button:disabled {
 }
 
 .btn--accent {
-  border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent_contrast);
+  background: var(--accent);
 }
 
 .btn--accent:hover:not(:disabled) {
-  background: var(--accent_tint);
+  background: var(--accent-hover-bg);
 }
 
 .btn--accent:disabled {
-  border-color: var(--border);
   color: var(--text_muted);
+  background: var(--bg_input);
 }
 
 .btn--icon {
@@ -177,16 +369,40 @@ button:disabled {
   color: var(--text_primary);
 }
 
+.btn--glow {
+  border-radius: 50%;
+}
+
+/* no glowing background on hover: icon buttons only turn full-contrast and scale up (see --icon-hover-scale) */
+
 .btn--danger:hover:not(:disabled) {
   color: var(--accent_stop);
 }
 
+/* A tab is just its label with a 2px underline in the accent colour. The underline extends from the centre to
+   the label's full length when the tab becomes active and retracts toward the centre when another tab takes over. No pill, no
+   background, no border, no filled active state. */
 .btn--tab {
+  position: relative;
   padding: var(--space-1) var(--space-2);
   border: none;
-  border-bottom: var(--border-width) solid transparent;
   border-radius: 0;
+  text-align: center;
   color: var(--text_muted);
+  background: transparent;
+}
+
+.btn--tab::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 220ms ease-out;
 }
 
 .btn--tab:hover:not(:disabled) {
@@ -194,8 +410,18 @@ button:disabled {
 }
 
 .btn--tab.btn--active {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
+  color: var(--text_primary);
+  background: transparent;
+}
+
+.btn--tab.btn--active::after {
+  transform: scaleX(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn--tab::after {
+    transition: none;
+  }
 }
 
 .btn--nav {
@@ -224,6 +450,18 @@ button:disabled {
   border: none;
 }
 
+.btn--indent {
+  width: calc(100% - var(--space-3));
+  min-width: 0;
+  margin-left: var(--space-3);
+}
+
+.btn--tile {
+  width: var(--tile-size);
+  height: var(--tile-size);
+  flex-direction: column;
+}
+
 .btn--nav.btn--active,
 .btn--item.btn--active {
   background: var(--accent_tint);
@@ -235,6 +473,10 @@ button:disabled {
   gap: 0;
   border: none;
   border-radius: 0;
+}
+
+.btn--bare.btn--active {
+  color: var(--text_primary);
 }
 
 .label {
@@ -250,7 +492,8 @@ button:disabled {
 
 .field {
   background: var(--bg_input);
-  border: var(--border-width) solid var(--border);
+  border: none;
+  outline: none;
   border-radius: var(--radius);
   color: var(--text_primary);
   font: inherit;
@@ -258,6 +501,11 @@ button:disabled {
 }
 
 .card .field {
+  border-color: transparent;
+  outline: none;
+}
+
+.modal .field {
   border-color: transparent;
   outline: none;
 }
@@ -271,7 +519,19 @@ button:disabled {
   cursor: not-allowed;
 }
 
+.field[aria-invalid="true"] {
+  border-color: var(--accent_stop);
+}
+
 .range {
+  /* The played part is a straight bar plus a round cap (half the 8px track height) centred one radius
+     before the fill's leading edge, so the right end of the progress is a pill. At 0% the cap sits
+     outside the track (nothing shows); at 100% it lines up with the track's own rounded end. */
+  --range-cap: calc(var(--range-thickness, var(--space-1)) / 2);
+  --range-track:
+    radial-gradient(circle var(--range-cap) at calc(var(--range-fill, 0%) - var(--range-cap)) 50%, var(--accent) 98%, transparent 100%),
+    linear-gradient(to right, var(--accent) calc(var(--range-fill, 0%) - var(--range-cap)), transparent 0),
+    var(--bg_input);
   flex: 1;
   height: var(--space-2);
   margin: 0;
@@ -284,33 +544,33 @@ button:disabled {
 }
 
 .range::-webkit-slider-runnable-track {
-  height: var(--space-1);
+  height: var(--range-thickness, var(--space-1));
   border: none;
   border-radius: var(--radius-pill);
-  background: linear-gradient(to right, var(--accent) var(--range-fill, 0%), var(--bg_input) var(--range-fill, 0%));
+  background: var(--range-track);
 }
 
 .range::-moz-range-track {
-  height: var(--space-1);
+  height: var(--range-thickness, var(--space-1));
   border: none;
   border-radius: var(--radius-pill);
-  background: linear-gradient(to right, var(--accent) var(--range-fill, 0%), var(--bg_input) var(--range-fill, 0%));
+  background: var(--range-track);
 }
 
 .range::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
-  width: var(--space-2);
-  height: var(--space-2);
-  margin-top: calc((var(--space-1) - var(--space-2)) / 2);
+  width: var(--range-thumb, var(--space-2));
+  height: var(--range-thumb, var(--space-2));
+  margin-top: calc((var(--range-thickness, var(--space-1)) - var(--range-thumb, var(--space-2))) / 2);
   border: none;
   border-radius: 50%;
   background: var(--accent);
 }
 
 .range::-moz-range-thumb {
-  width: var(--space-2);
-  height: var(--space-2);
+  width: var(--range-thumb, var(--space-2));
+  height: var(--range-thumb, var(--space-2));
   border: none;
   border-radius: 50%;
   background: var(--accent);
@@ -327,9 +587,23 @@ button:disabled {
 
 .app-window {
   height: 100vh;
-  background: var(--bg_primary);
+  /* the theme's background colour behind the rounded cards */
+  background: var(--app-backdrop);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+}
+
+.app-window--collapsed {
+  /* the mini window follows the same card style: themed backdrop, 8px gaps, rounded cards */
+  background: var(--app-backdrop);
+  padding: var(--card-gap);
+  gap: var(--card-gap);
+}
+
+.app-window--collapsed .file-header,
+.app-window--collapsed .transport-bar {
+  border-radius: var(--card-radius);
   overflow: hidden;
 }
 
@@ -338,6 +612,100 @@ button:disabled {
   flex: 1;
   display: flex;
   overflow: hidden;
+  padding: 0 var(--card-gap) var(--card-gap);
+}
+
+/* --- Top bar --- */
+
+.app-topbar {
+  position: relative;
+  z-index: var(--z-topbar);
+  flex: none;
+  /* gear at the left end, search truly centred, status light at the right end */
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 520px) 1fr;
+  align-items: center;
+  gap: var(--card-gap);
+  padding: var(--card-gap);
+}
+
+.app-topbar__search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.app-topbar__search-icon {
+  position: absolute;
+  left: var(--space-2);
+  width: var(--space-2);
+  height: var(--space-2);
+  color: var(--text_muted);
+  pointer-events: none;
+}
+
+.app-topbar__search-clear {
+  position: absolute;
+  right: var(--space-1);
+  color: var(--text_muted);
+}
+
+.app-topbar__search-clear:hover {
+  color: var(--text_primary);
+}
+
+.app-topbar input {
+  width: 100%;
+  height: 44px;
+  /* room under the magnifier on the left and the clear X on the right */
+  padding: 0 var(--space-7) 0 var(--space-6);
+  font-size: calc(var(--font-size) + 2pt);
+  border-radius: var(--radius-pill);
+  /* the palette's input colour, lightened, so the field stands out on the dark background */
+  background: color-mix(in srgb, var(--bg_input) 85%, var(--text_primary));
+}
+
+.app-topbar input:focus {
+  background: color-mix(in srgb, var(--bg_input) 78%, var(--text_primary));
+}
+
+.app-topbar input::placeholder {
+  color: var(--text_primary);
+  opacity: 0.6;
+}
+
+/* the top bar's left group: the settings gear, then the Discord link, with a small gap */
+.app-topbar__left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  justify-self: start;
+}
+
+.app-menu {
+  position: relative;
+}
+
+.app-topbar .status-indicator {
+  justify-self: end;
+  height: auto;
+  min-height: 0;
+  padding: 0 var(--space-1);
+}
+
+.app-menu .app-menu__menu {
+  left: 0;
+  right: auto;
+}
+
+.app-menu .app-menu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.sidebar__menu-item--active {
+  background: color-mix(in srgb, var(--bg_input) 92%, var(--text_primary));
 }
 
 /* --- Sidebar --- */
@@ -345,50 +713,356 @@ button:disabled {
 .sidebar {
   position: absolute;
   top: 0;
-  left: 0;
-  bottom: 0;
-  width: calc(var(--sidebar-width) + var(--border-width));
+  left: var(--card-gap);
+  bottom: var(--card-gap);
+  border-radius: var(--card-radius);
+  width: var(--sidebar-list-width);
   z-index: var(--z-sidebar);
   display: flex;
   flex-direction: column;
   background: var(--bg_surface);
-  border-right: var(--border-width) solid var(--border);
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: hidden;
+  /* the 56px header row already leaves (56 - 40) / 2 above its buttons; top the inset up to --sidebar-top-inset */
+  padding-top: calc(var(--sidebar-top-inset) - (var(--sidebar-width) - var(--space-5)) / 2);
+}
+
+.sidebar--collapsed {
+  width: var(--sidebar-rail-width);
+}
+
+.sidebar__collapse-slot {
+  flex: none;
+  width: 0;
+  overflow: hidden;
   transition: width var(--duration) var(--easing);
 }
 
-.sidebar--expanded {
-  width: var(--sidebar-width-expanded);
+/* Keyboard focus reveals the toggle too, but only :focus-visible: a mouse click leaves the button focused,
+   and plain :focus-within would keep the slot open (the title stuck shifted) until focus moved elsewhere. */
+.sidebar--hovered .sidebar__collapse-slot,
+.sidebar__collapse-slot:has(.sidebar__collapse:focus-visible) {
+  width: var(--space-5);
 }
 
-.sidebar__logo {
+.sidebar__collapse.btn--subtle,
+.sidebar__add.btn--subtle {
+  color: var(--text_primary);
+}
+
+.sidebar__collapse {
+  transform: translateX(-100%);
+  transition: transform var(--duration) var(--easing);
+}
+
+.sidebar--hovered .sidebar__collapse,
+.sidebar__collapse:focus-visible {
+  transform: translateX(0);
+}
+
+/* Collapsed: a narrow rail with the toggle, the add button and thumbnails only. */
+
+.sidebar--collapsed .sidebar__header {
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: var(--space-1);
+  height: var(--sidebar-head-height);
+  min-height: 0;
+  padding: var(--space-1) 0;
+}
+
+.sidebar--collapsed .sidebar__collapse-slot {
+  display: flex;
+  justify-content: center;
+  width: var(--space-5);
+}
+
+.sidebar--collapsed .sidebar__collapse {
+  transform: none;
+}
+
+/* Both rail toggle icons are stacked in one slot and cross-fade, so nothing shifts. */
+.sidebar__toggle-swap {
+  position: relative;
+  display: block;
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.sidebar__toggle-swap svg {
+  position: absolute;
+  inset: 0;
+  transition:
+    opacity 120ms var(--easing),
+    transform 120ms var(--easing);
+}
+
+.sidebar__toggle-list,
+.sidebar__toggle-swap[data-hovered="true"] .sidebar__toggle-caret {
+  opacity: 1;
+  transform: none;
+}
+
+.sidebar__toggle-caret {
+  opacity: 0;
+  transform: translateX(-4px) scale(0.9);
+}
+
+.sidebar__toggle-swap[data-hovered="true"] .sidebar__toggle-list {
+  opacity: 0;
+  transform: translateX(4px) scale(0.9);
+}
+
+.sidebar--collapsed .sidebar__title {
+  display: none;
+}
+
+.sidebar--collapsed .sidebar__add {
+  border-radius: var(--radius-pill);
+  background: var(--bg_input);
+  padding: var(--space-1);
+}
+
+.sidebar--collapsed .sidebar__menu {
+  top: 100%;
+  left: var(--space-1);
+  right: auto;
+}
+
+.sidebar--collapsed .sidebar__song-name {
+  display: none;
+}
+
+.sidebar__header {
+  position: relative;
+  flex: none;
   height: var(--sidebar-width);
   min-height: var(--sidebar-width);
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  justify-content: space-between;
+  padding: 0 var(--sidebar-inset);
+}
+
+/* The header row and the filter tags form one sticky block that casts the scroll shadow. */
+.sidebar__head {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  box-shadow: 0 6px 8px -4px rgb(0 0 0 / 0);
+  transition: box-shadow 120ms var(--easing);
+}
+
+.sidebar__head--scrolled {
+  box-shadow: 0 6px 8px -4px rgb(0 0 0 / 0.6);
+}
+
+.sidebar__tags {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: calc(var(--sidebar-head-height) - var(--sidebar-width));
   padding: 0 var(--space-2);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  cursor: grab;
+  user-select: none;
 }
 
-.sidebar__wordmark {
-  font-family: Georgia, serif;
+.sidebar__tags::-webkit-scrollbar {
+  display: none;
+}
+
+/* a soft fade at the right edge while more pills are hidden */
+.sidebar__tags--fade {
+  mask-image: linear-gradient(to right, black calc(100% - var(--space-4)), transparent);
+}
+
+
+.sidebar__tag {
+  flex: none;
+  padding: 3px var(--space-2);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--bg_surface) 92%, var(--text_primary));
+  color: var(--text_primary);
   font-size: var(--font-size);
-  font-weight: var(--font-weight-bold);
   white-space: nowrap;
+  cursor: pointer;
 }
 
-.sidebar__nav {
+.sidebar__tag:hover {
+  background: color-mix(in srgb, var(--bg_surface) 84%, var(--text_primary));
+}
+
+.sidebar__tag--active,
+.sidebar__tag--active:hover {
+  background: var(--text_primary);
+  color: var(--bg_surface);
+}
+
+.sidebar--collapsed .sidebar__tags {
+  display: none;
+}
+
+.sidebar__title {
+  flex: 1;
+  font-size: var(--font-size-title);
+}
+
+.sidebar__menu {
+  position: absolute;
+  top: 100%;
+  right: var(--space-2);
+  z-index: var(--z-sidebar);
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-folders);
+  background: var(--bg_input);
+}
+
+/* Every dropdown item (settings menu, "+" menu, song menu): icon first, then the label, left-aligned.
+   The doubled class beats .btn's centring whatever the stylesheet order. */
+/* the + menu is portalled to the body, positioned from its button */
+.sidebar__menu.sidebar__menu--floating {
+  position: fixed;
+  right: auto;
+  /* only as wide as its content (the shared 200px minimum is for the settings menu) */
+  min-width: 0;
+  width: max-content;
+  z-index: var(--z-menu);
+}
+
+.sidebar__menu-item.sidebar__menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  /* the highlight runs edge to edge; the menu's overflow clips the first and last to its corners */
+  border-radius: 0;
+  font-size: calc(var(--font-size) + 2pt);
+  color: var(--text_primary);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sidebar__menu-item svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.sidebar__menu-item:hover {
+  background: var(--btn_hover);
+}
+
+.sidebar__songs {
+  flex: 1;
+  min-height: 0;
+  overflow-y: scroll;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  /* Same padding in the list and the rail, so thumbnails sit at the same x offset in both. The bar
+     is always present (it only shows a thumb on hover and when there is something to scroll) and
+     the rows extend under it, so it overlays them instead of taking space. Rows are spaced by half
+     the side padding top and bottom, so neighbouring highlights are one side padding apart. */
+  padding: 0 var(--sidebar-list-pad) var(--sidebar-list-pad);
+  scrollbar-width: none;
+}
+
+.sidebar__songs::-webkit-scrollbar {
+  display: none;
+}
+
+/* The scroller sits in a wrapper that also holds the drawn thumb: a thin pill over the right edge of the rows. It
+   takes no layout space and draws no track, so the row highlight shows fully behind it. */
+.sidebar__songs-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-.sidebar__nav-label {
-  flex: none;
+.sidebar__thumb {
+  position: absolute;
+  right: 2px;
+  width: var(--sidebar-scrollbar-width);
+  border-radius: var(--radius-pill);
+  background: var(--text_muted);
+  opacity: 0;
+  transition: opacity 140ms var(--easing);
+  touch-action: none;
 }
 
-.sidebar__spacer {
+.sidebar--hovered .sidebar__thumb {
+  opacity: 1;
+}
+
+.sidebar__thumb:hover {
+  background: var(--text_primary);
+}
+
+.sidebar__song {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--sidebar-highlight-pad);
+  margin: calc(var(--sidebar-list-pad) / 2) 0;
+  border-radius: var(--sidebar-highlight-radius);
+  color: var(--text_primary);
+  cursor: pointer;
+}
+
+.sidebar__song:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bg_surface) 92%, var(--text_primary));
+}
+
+/* the song shown in the main window: a step brighter than hover; not the same as the loaded song */
+.sidebar__song--selected,
+.sidebar__song--selected:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bg_surface) 85%, var(--text_primary));
+}
+
+.sidebar__song-image {
+  position: relative;
+  flex: none;
+  width: var(--sidebar-thumb-size);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--thumb-radius);
+  background: var(--bg_input);
+  color: var(--text_muted);
+}
+
+.sidebar__song-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sidebar__song-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sidebar__song-name {
   flex: 1;
+  min-width: 0;
+  text-align: left;
+  /* the theme only has body and title sizes, so step up from the body size */
+  font-size: calc(var(--font-size) + 1.5pt);
 }
 
 .status-indicator {
@@ -445,10 +1119,147 @@ button:disabled {
 .app-page-area {
   flex: 1;
   min-width: 0;
-  margin-left: calc(var(--sidebar-width) + var(--border-width));
+  /* the card surface: every page, the tab pages and the search results sit on it */
+  background: var(--bg_surface);
+  border-radius: var(--card-radius);
+  margin-left: calc(var(--sidebar-list-width) + var(--card-gap));
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  isolation: isolate;
+}
+
+.visualizer-panel {
+  position: relative;
+  flex: none;
+  width: var(--visualizer-panel-width);
+  margin-left: var(--card-gap);
+  background: var(--bg_surface);
+  border-radius: var(--card-radius);
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+}
+
+.song-page__visualizer--open.btn--subtle {
+  color: var(--accent);
+}
+
+.visualizer-panel__close {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  z-index: var(--z-raised);
+}
+
+/* Extend left: the visualizer panel grows over the sidebar and the page, which are hidden, not removed */
+.visualizer-extend {
+  position: absolute;
+  top: var(--space-1);
+  /* just left of the close button: its inset, its width (icon + two paddings) and one gap */
+  right: calc(var(--space-1) + var(--space-3) + 2 * var(--space-1) + var(--space-1));
+  z-index: var(--z-raised);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration) var(--easing);
+}
+
+.visualizer-panel:hover .visualizer-extend,
+.visualizer-panel:focus-within .visualizer-extend {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.app-body--visualizer-extended .sidebar,
+.app-body--visualizer-extended .app-page-area {
+  display: none;
+}
+
+.app-body--visualizer-extended .visualizer-panel {
+  flex: 1;
+  width: auto;
+  margin-left: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .visualizer-extend {
+    transition: none;
+  }
+}
+
+.visualizer-options {
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  z-index: var(--z-raised);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration) var(--easing);
+}
+
+.visualizer-panel:hover .visualizer-options,
+.visualizer-panel:focus-within .visualizer-options,
+.visualizer-options--open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.visualizer-options__menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin-top: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--bg_input);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-drawer);
+}
+
+.visualizer-options__toggle.btn--subtle {
+  border-radius: var(--radius-pill);
+  color: var(--text_muted);
+}
+
+.visualizer-options__toggle--on.btn--subtle {
+  color: var(--accent);
+}
+
+.visualizer-options__arrow {
+  transition: transform var(--duration) var(--easing);
+}
+
+.visualizer-options__arrow--sideways {
+  transform: rotate(-90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .visualizer-options,
+  .visualizer-options__arrow {
+    transition: none;
+  }
+
+  .visualizer-options__arrow--sideways {
+    transform: rotate(-90deg);
+  }
+}
+
+.visualizer-panel .piano-keyboard__keys {
+  height: auto;
+  aspect-ratio: var(--piano-panel-aspect-ratio);
+}
+
+.visualizer-panel__content {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--card-radius);
+}
+
+.app-page-area--wide {
+  margin-left: calc(var(--sidebar-rail-width) + var(--card-gap));
 }
 
 .app-page-content {
@@ -478,16 +1289,11 @@ button:disabled {
   z-index: 0;
   overflow: hidden;
   flex: none;
-  border-top: var(--border-width) solid var(--border);
   background: var(--bg_surface);
   padding: var(--space-1) var(--space-2);
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-}
-
-.transport-bar--collapsed {
-  border-top: none;
 }
 
 .transport-bar__scrubber-row {
@@ -496,10 +1302,46 @@ button:disabled {
   gap: var(--space-1);
 }
 
+/* the transport progress line is thinner than other sliders (6px, cap radius 3px, 12px thumb); the input itself keeps its
+   16px height so the click and drag area stays generous */
+.transport-bar__scrubber {
+  --range-thickness: 6px;
+  --range-thumb: 12px;
+}
+
+/* The progress slider is just the filling line at rest; the round thumb scales in on hover, while
+   dragging, and for keyboard focus. The thumb keeps its size (only transformed), so nothing shifts. */
+.transport-bar__scrubber::-webkit-slider-thumb {
+  transform: scale(0);
+  transition: transform 120ms var(--easing);
+}
+
+.transport-bar__scrubber::-moz-range-thumb {
+  transform: scale(0);
+  transition: transform 120ms var(--easing);
+}
+
+.transport-bar__scrubber:hover::-webkit-slider-thumb,
+.transport-bar__scrubber:active::-webkit-slider-thumb,
+.transport-bar__scrubber:focus-visible::-webkit-slider-thumb {
+  transform: scale(1);
+}
+
+.transport-bar__scrubber:hover::-moz-range-thumb,
+.transport-bar__scrubber:active::-moz-range-thumb,
+.transport-bar__scrubber:focus-visible::-moz-range-thumb {
+  transform: scale(1);
+}
+
 .transport-bar__time {
   font-variant-numeric: tabular-nums;
   color: var(--text_muted);
   font-size: var(--font-size);
+}
+
+/* mini window: buttons first (status and time, controls, window toggle), the progress line underneath, like the expanded bar */
+.transport-bar--collapsed .transport-bar__btn-row {
+  order: -1;
 }
 
 .transport-bar__btn-row {
@@ -509,27 +1351,72 @@ button:disabled {
   gap: var(--space-1);
 }
 
+/* Expanded bar: one grid with named areas. The song block (thumbnail, title, three-dots) and the window toggle
+   span both rows and centre themselves; the controls sit above the progress line in the middle column, which
+   is as wide as the progress line. Nothing is aligned by nudging paddings: the row height comes from the
+   controls plus progress line, and every item is placed by its area. (The mini window keeps the stacked layout.) */
+.transport-bar:not(.transport-bar--collapsed) {
+  /* one equal inset on all four sides, so the thumbnail has the same margin above, below and to its left */
+  --transport-pad-block: 8px;
+  --transport-row-gap: 2px;
+  --transport-controls-height: 48px;  /* the Play circle */
+  --transport-progress-height: 16px;  /* the progress line's hit area */
+  /* the two rows together: the song thumbnail is exactly this tall, spanning both rows */
+  --transport-content-height: calc(var(--transport-controls-height) + var(--transport-row-gap) + var(--transport-progress-height));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--transport-progress-width) minmax(0, 1fr);
+  grid-template-rows: var(--transport-controls-height) var(--transport-progress-height);
+  grid-template-areas:
+    "song controls toggle"
+    "song progress toggle";
+  align-items: center;
+  column-gap: var(--space-2);
+  row-gap: var(--transport-row-gap);
+  padding: var(--transport-pad-block);
+}
+
+.transport-bar:not(.transport-bar--collapsed) .transport-bar__btn-row {
+  display: contents;
+}
+
+.transport-bar:not(.transport-bar--collapsed) .transport-bar__side--start {
+  grid-area: song;
+  align-self: center;
+  justify-self: start;
+}
+
+.transport-bar:not(.transport-bar--collapsed) .transport-bar__controls {
+  grid-area: controls;
+  justify-self: center;
+}
+
+.transport-bar:not(.transport-bar--collapsed) .transport-bar__scrubber-row {
+  grid-area: progress;
+  height: var(--transport-progress-height);
+  justify-self: stretch;
+}
+
+.transport-bar:not(.transport-bar--collapsed) .transport-bar__side--end {
+  grid-area: toggle;
+  align-self: center;
+  justify-self: end;
+}
+
 .transport-bar__controls {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: 0 var(--space-1);
-  background: var(--bg_primary);
-  border-radius: var(--radius-pill);
+  gap: 2px;
 }
 
-.transport-bar__controls .btn {
-  --icon-size: var(--space-4);
-  padding: var(--space-1);
-  border-radius: 50%;
+/* minimal padding: the skip buttons are 24px icons with 4px padding (32px hit area) */
+.transport-bar__controls .btn--icon {
+  padding: 4px;
 }
 
-.transport-bar__controls .btn--icon:hover:not(:disabled) {
-  background: radial-gradient(circle, color-mix(in srgb, var(--text_primary) var(--glow-strength), transparent), transparent var(--glow-reach));
-}
-
-.transport-bar__controls .transport-bar__skip {
-  --icon-size: var(--space-3);
+/* the play/pause icon is itself the circle (PlayCircleIcon / PauseCircleIcon, fill): a bigger glyph, no backing disc */
+.transport-bar__controls .transport-bar__play {
+  --icon-size: 48px;
+  padding: 0;
 }
 
 .transport-bar__side {
@@ -543,9 +1430,142 @@ button:disabled {
   padding: 0;
 }
 
+.transport-bar__side--start {
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.song-menu {
+  flex: none;
+}
+
+/* The transport three-dots menu and the loaded parts panel are portalled to the page and positioned from the
+   button (left, and bottom so they open upward). They must be fixed and above the cards, or they sit in the
+   flow at the end of the page and only push things around. */
+.song-menu__menu {
+  position: fixed;
+  z-index: var(--z-menu);
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-folders);
+  background: var(--bg_input);
+  box-shadow: var(--shadow-modal);
+}
+
+.song-menu__parts {
+  position: fixed;
+  z-index: var(--z-menu);
+  left: var(--card-gap);
+  width: 360px;
+  max-width: calc(100vw - 2 * var(--card-gap));
+  max-height: 60vh;
+  overflow: auto;
+  border-radius: var(--radius-folders);
+  background: var(--bg_surface);
+  box-shadow: var(--shadow-modal);
+}
+
+/* The now-playing block fills the left column: thumbnail, then the title, then the dots button at the far right,
+   just left of the progress column. The title is clipped (no ellipsis, like Spotify) where the dots begin, so
+   a long file name can never run into the controls. */
+.transport-bar__song {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  min-width: 0;
+}
+
+.transport-bar__song .transport-bar__now-playing {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* the dots: only the icon, no padding and no background in any state; it keeps the hover scale */
+.song-menu .btn--icon,
+.song-menu .btn--icon:hover,
+.song-menu .btn--icon:active,
+.song-heart .btn--icon,
+.song-heart .btn--icon:hover,
+.song-heart .btn--icon:active {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.transport-bar:not(.transport-bar--collapsed) .transport-bar__side--start {
+  justify-self: stretch;
+  min-width: 0;
+}
+
+/* The thumbnail tile is a fixed square, as tall as the bar's two rows; nothing can stretch it. */
+.transport-bar__now-playing {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.transport-bar__now-playing-image {
+  --tile: var(--transport-content-height, 66px);
+  position: relative;
+  flex: 0 0 auto;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tile);
+  height: var(--tile);
+  min-width: var(--tile);
+  max-width: var(--tile);
+  min-height: var(--tile);
+  max-height: var(--tile);
+  overflow: hidden;
+  border-radius: var(--thumb-radius, 5px);
+  background: var(--bg_input);
+  color: var(--text_muted);
+}
+
+/* the picture fills the tile; no dark frame behind it (transparent artwork shows the bar, not a darker tile) */
+.transport-bar__now-playing-image:has(img) {
+  background: transparent;
+}
+
+.transport-bar__now-playing-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.transport-bar__now-playing-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip;
+}
+
 .transport-bar__side--end {
   justify-content: flex-end;
 }
+
+/* No hover wash on the media controls (To start, Play/Pause, To end): the shared icon-button hover paints a light
+   background behind the icon (the white glow); here the icons only turn full-contrast and scale up. */
+.transport-bar__controls > .btn--icon:hover:not(:disabled),
+.transport-bar__controls > .btn--icon:active:not(:disabled) {
+  background: none;
+  box-shadow: none;
+}
+
+/* the collapse / expand button: the same icon-button treatment as the other header icons (full contrast, glow,
+   hover scale), a plain 24px glyph centred on the row, no offsets of its own */
+.transport-bar__side--end .transport-bar__toggle.btn--subtle {
+  color: var(--text_primary);
+}
+
 
 .transport-bar__image {
   position: absolute;
@@ -563,7 +1583,6 @@ button:disabled {
 
 .card {
   background: var(--bg_surface);
-  border: var(--border-width) solid var(--border);
   border-radius: var(--radius);
   padding: var(--space-1) var(--space-2) var(--space-1);
   display: flex;
@@ -588,6 +1607,27 @@ button:disabled {
 .card__footer {
   display: flex;
   gap: var(--space-1);
+}
+
+.card__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.card__toggle svg {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  color: var(--text_muted);
+}
+
+.card__summary {
+  min-width: 0;
+  color: var(--text_muted);
 }
 
 .card__body {
@@ -689,7 +1729,6 @@ button:disabled {
 .tab-page__header {
   flex: none;
   background: var(--bg_surface);
-  border-bottom: var(--border-width) solid var(--border);
 }
 
 .tab-page__title {
@@ -706,22 +1745,13 @@ button:disabled {
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
   width: max-content;
+  max-width: 100%;
   align-items: end;
   gap: var(--space-1);
   padding: 0 var(--space-3);
-}
-
-.tab-page__tabs .btn--tab {
-  position: relative;
-  text-align: center;
-  border: var(--border-width) solid var(--border);
-  border-bottom: none;
-  border-radius: var(--radius) var(--radius) 0 0;
-}
-
-.tab-page__tabs .btn--tab.btn--active {
-  background: var(--bg_primary);
-  margin-bottom: calc(var(--border-width) * -1);
+  min-height: var(--tab-row-height);
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .tab-page__body {
@@ -745,7 +1775,7 @@ button:disabled {
 }
 
 .tab-page__page--with-overlay {
-  margin-right: calc(var(--space-5) + var(--border-width));
+  margin-right: var(--space-5);
 }
 
 .playback-tab__file-page {
@@ -754,28 +1784,86 @@ button:disabled {
 
 .playback-tab__file-page,
 .playback-tab__playback-page,
+.playback-tab__pedal-page,
 .playback-tab__humanize-page {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
 
-.playback-tab__two-col {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  grid-auto-rows: 1fr;
-  gap: var(--space-2);
+/* No frame or divider lines: the sections sit directly on the main window and are
+   separated by spacing (the shared gap above). */
+.playback-tab__humanize-page > .card {
+  background: transparent;
+  border-radius: 0;
+}
+
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.preset-row__own {
+  display: inline-flex;
+  align-items: center;
 }
 
 /* --- File strip --- */
 
 .file-header {
+  position: relative;
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-3);
+  gap: var(--space-1);
+  height: var(--file-header-height);
+  padding: 0;
   background: var(--bg_surface);
+}
+
+.file-header:not(.file-header--expandable) {
+  isolation: isolate;
+}
+
+.app-page-area .file-header:has(.file-header__backdrop) {
+  background: transparent;
+}
+
+.app-page-area:has(.file-header__backdrop) .tab-page__header {
+  background: transparent;
+}
+
+.app-page-area:has(.tab-page) .file-header__backdrop {
+  bottom: calc(-1 * var(--tab-row-height));
+}
+
+.file-header__backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: var(--z-behind);
+  pointer-events: none;
+}
+
+.file-header__backdrop-image {
+  position: absolute;
+  inset: calc(-1 * var(--backdrop-blur));
+  width: calc(100% + 2 * var(--backdrop-blur));
+  height: calc(100% + 2 * var(--backdrop-blur));
+  object-fit: cover;
+  filter: blur(var(--backdrop-blur));
+  opacity: var(--backdrop-opacity);
+}
+
+.file-header__tile svg {
+  width: var(--space-6);
+  height: var(--space-6);
+}
+
+.file-header--content .file-header__name {
+  font-size: calc(var(--font-size) + 6pt);
 }
 
 .file-header__tile svg {
@@ -784,22 +1872,162 @@ button:disabled {
 }
 
 .file-header__tile {
-  width: var(--space-4);
-  height: var(--space-4);
-  border-radius: var(--radius);
+  height: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  cursor: pointer;
+  border-radius: var(--thumb-radius);
   background: var(--bg_input);
+  color: var(--text_muted);
+  flex: none;
+}
+
+.file-header__tile:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.file-header__tile--picker {
+  position: relative;
+}
+
+.file-header__tile-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text_muted);
+  background: var(--bg_input);
+  color: var(--text_primary);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--easing);
+}
+
+.file-header__tile--picker:hover .file-header__tile-overlay,
+.file-header__tile--picker:focus-visible .file-header__tile-overlay {
+  opacity: 1;
+}
+
+.file-header__title-button {
+  display: block;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: calc(100% + 2 * var(--title-edit-pad));
+  min-width: 0;
+  margin: calc(-1 * var(--title-edit-pad));
+  padding: var(--title-edit-pad);
+  border-radius: var(--radius);
+  text-align: left;
+  cursor: text;
+  transition: background var(--duration-fast) var(--easing);
+}
+
+.file-header__title-button:hover,
+.file-header__title-button:focus-visible {
+  background: var(--field-dark-hover);
+}
+
+.file-header__title-edit {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.file-header__title-edit > .btn {
+  margin-block: calc(-1 * var(--space-2));
+}
+
+.file-header__title-input {
+  box-sizing: border-box;
+  flex: 0 1 auto;
+  field-sizing: content;
+  min-width: 0;
+  margin: calc(-1 * var(--title-edit-pad));
+  padding: var(--title-edit-pad);
+  background: var(--field-dark-hover);
+  font-weight: var(--font-weight-bold);
+}
+
+.file-header__title-input:hover,
+.file-header__title-input:focus {
+  background: var(--field-dark-focus);
+}
+
+.file-header__image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.file-header__actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 100%;
+  z-index: var(--z-raised);
+  display: flex;
+  align-items: center;
   flex: none;
+  gap: 0;
+  padding: 0 var(--space-1);
+}
+
+.file-header__actions .btn--subtle {
+  color: var(--text_primary);
 }
 
 .file-header__info {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  text-align: left;
+}
+
+.file-header--expandable {
+  height: var(--file-header-expanded-height);
+  padding: var(--space-1);
+  gap: var(--space-2);
+}
+
+.file-header__main {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-1);
   flex: 1;
   min-width: 0;
+}
+
+.file-header__buttons {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.file-header__dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: var(--z-sidebar);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--bg_surface);
+  box-shadow: var(--shadow-modal);
+}
+
+.file-header__parts-button {
+  color: var(--text_primary);
+  width: auto;
+  border-radius: var(--radius-folders);
+}
+
+.file-header__parts-button svg {
+  width: var(--space-2);
+  height: var(--space-2);
 }
 
 .file-header__name {
@@ -813,38 +2041,231 @@ button:disabled {
 
 /* --- Part / save cards --- */
 
-.saved-songs-card {
+.saved-songs {
+  position: relative;
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
+  gap: var(--space-1);
+  padding: var(--space-1);
 }
 
-.saved-songs-card .card__body {
-  flex: 1;
-  min-height: 0;
-  align-items: stretch;
+.saved-songs__toolbar {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  margin-bottom: calc(-1 * var(--space-1));
+  position: relative;
+  z-index: var(--z-raised);
 }
 
-.loaded-parts {
+.folders-view {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
   gap: var(--space-1);
   padding: 0 var(--space-1) var(--space-1);
+  overflow: hidden;
+}
+
+/* Info tab: the library fills the whole tab (no card frame or outer padding) */
+.tab-page__page:has(> .playback-tab__file-page) {
+  padding: 0;
+  scrollbar-gutter: auto;
+}
+
+.saved-songs:has(> .folders-view) {
+  padding: 0;
+}
+
+.folders-view > .saved-songs__search {
+  margin: 0 calc(-1 * var(--space-1));
+}
+
+.saved-songs__search {
+  display: flex;
+  align-items: center;
+  background: var(--bg_input);
+}
+
+.saved-songs__search .field {
+  flex: 1;
+  min-width: 0;
+  border-color: transparent;
+  outline: none;
+  background: transparent;
+  color: var(--text_primary);
+}
+
+.saved-songs__search .field::placeholder {
+  color: var(--text_primary);
+}
+
+.saved-songs__spacer {
+  pointer-events: none;
+}
+
+.folder-row,
+.folder-action-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text_primary);
+  cursor: pointer;
+}
+
+.folder-row:hover,
+.folder-action-row:hover {
+  background: var(--surface-hover);
+}
+
+.folder-row__image {
+  position: relative;
+  flex: none;
+  width: var(--space-5);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--thumb-radius);
+  background: var(--bg_surface);
+  color: var(--text_muted);
+}
+
+.folder-row__image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.folder-row__placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.folder-row__number {
+  flex: none;
+  width: var(--space-3);
+  text-align: center;
+  color: var(--text_muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.folder-row__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+
+.folder-row__name {
+  font-weight: var(--font-weight-bold);
+}
+
+.folder-row__subtitle {
+  color: var(--text_muted);
+}
+
+.folder-action-row {
+  justify-content: flex-start;
+}
+
+.folder-action-row svg {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.saved-songs__title {
+  flex: 1;
+  min-width: 0;
+  font-weight: var(--font-weight-bold);
+  font-size: var(--font-size);
+  color: var(--text_muted);
+}
+
+.folders-view__pages {
+  flex: 1;
+  min-height: 0;
+  margin: calc(-1 * var(--space-1));
+  padding: var(--space-1);
+  overflow: hidden;
+}
+
+/* Search results: the "can't find it" message is centred in whatever space the results leave. */
+.folders-view__pages--scroll {
+  overflow-y: auto;
+}
+
+.folders-view__pages--search {
+  display: flex;
+  flex-direction: column;
+}
+
+.folders-view__pages--search .saved-songs__empty {
+  flex: 1 0 auto;
+  min-height: var(--space-20);
+  text-align: center;
+}
+
+.saved-songs__folders {
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: var(--space-1);
+}
+
+.loaded-parts {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: var(--space-1);
+}
+
+.loaded-parts__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+}
+
+.loaded-parts__strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
 }
 
 .loaded-parts__cards {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  overflow-y: auto;
+  flex-direction: row;
   flex: 1;
-  min-height: 0;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.loaded-parts__cards::-webkit-scrollbar {
+  display: none;
+}
+
+.loaded-parts__cards .part-card {
+  max-width: var(--space-28);
 }
 
 .loaded-parts__empty {
-  flex: 1;
   display: flex;
+  padding: var(--space-2) 0;
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -858,8 +2279,7 @@ button:disabled {
 }
 
 .loaded-parts__placeholder,
-.saved-songs__placeholder,
-.loaded-parts__pedal:empty {
+.saved-songs__placeholder {
   color: var(--text_muted);
   font-size: var(--font-size);
 }
@@ -867,7 +2287,6 @@ button:disabled {
 .part-card,
 .save-card {
   background: var(--bg_input);
-  border: var(--border-width) solid var(--border);
   border-radius: var(--radius);
   padding: var(--space-1) var(--space-1);
   display: flex;
@@ -903,12 +2322,88 @@ button:disabled {
   color: var(--text_muted);
 }
 
+.folder-view__head {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-2);
+  background: var(--bg_input);
+}
+
+.folder-view__image {
+  position: relative;
+  flex: none;
+  width: var(--folder-size);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--thumb-radius);
+  background: var(--bg_input);
+  color: var(--text_muted);
+}
+
+.folder-view__image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.folder-view__placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.folder-view__placeholder svg {
+  width: var(--space-5);
+  height: var(--space-5);
+}
+
+.folder-view__side {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  padding: var(--space-1) 0;
+}
+
+.folder-view__title {
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+  color: var(--text_primary);
+}
+
+.folder-view__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
 .save-card__time {
   display: flex;
   align-items: center;
   gap: var(--space-1);
   font-size: var(--font-size);
   color: var(--text_muted);
+}
+
+.save-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.save-row__head {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.save-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1);
 }
 
 /* --- Saved songs --- */
@@ -919,10 +2414,9 @@ button:disabled {
   right: 0;
   bottom: 0;
   z-index: var(--z-raised);
-  width: calc(var(--space-5) + var(--border-width));
+  width: var(--space-5);
   display: flex;
   background: var(--bg_surface);
-  border-left: var(--border-width) solid var(--border);
   overflow: hidden;
   transition: width var(--duration) var(--easing);
 }
@@ -952,7 +2446,7 @@ button:disabled {
 
 .side-panel__content {
   flex: none;
-  width: calc(var(--space-33) - var(--space-5) - var(--border-width));
+  width: calc(var(--space-33) - var(--space-5));
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -974,10 +2468,25 @@ button:disabled {
 .saved-songs__list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: 0; /* flat list rows touch each other, no cards */
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+
+.saved-songs__empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  color: var(--text_muted);
+}
+
+.saved-songs__empty svg {
+  width: var(--space-4);
+  height: var(--space-4);
 }
 
 /* --- Control rows (Performance / Options cards) --- */
@@ -1010,22 +2519,23 @@ button:disabled {
   color: var(--text_muted);
 }
 
+.control-row--aligned {
+  margin-left: var(--toggle-indent);
+}
+
+.control-row--aligned > .control-row__label {
+  flex: none;
+  width: var(--row-name-width);
+}
+
+.control-row--aligned > .field {
+  width: var(--row-control-width);
+}
+
 .info-tip {
   position: relative;
   display: inline-flex;
   align-items: center;
-}
-
-.info-tip .btn {
-  padding: 0;
-}
-
-.info-tip .btn--icon:hover:not(:disabled) {
-  background: transparent;
-}
-
-.info-tip .btn[aria-expanded="true"] {
-  color: var(--text_primary);
 }
 
 .info-tip__text {
@@ -1036,7 +2546,6 @@ button:disabled {
   width: max-content;
   max-width: var(--space-30);
   padding: var(--space-1);
-  border: var(--border-width) solid var(--border);
   border-radius: var(--radius);
   background: var(--bg_primary);
   color: var(--text_primary);
@@ -1075,16 +2584,10 @@ button:disabled {
 
 /* --- Tempo card --- */
 
-.tempo-card .card__body {
-  justify-content: center;
-}
-
 .tempo-card__stat {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  color: var(--text_muted);
+  color: var(--text_primary);
 }
 
 .tempo-card__value {
@@ -1093,45 +2596,31 @@ button:disabled {
   line-height: normal;
 }
 
-/* --- Pedal AI card --- */
-
-.pedal-ai-card__pre {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-}
-
-.pedal-ai-card__post {
+.pedal-section {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
 }
 
-.pedal-ai-card__controls {
+.pedal-section__head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-
-.pedal-ai-card__side {
-  display: flex;
-  gap: var(--space-2);
-}
-
-.pedal-ai-card__stats {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  width: var(--pedal-square-size);
-  height: var(--pedal-square-size);
-  padding: var(--space-1);
-  border: var(--border-width) solid var(--border);
+  align-items: center;
   gap: var(--space-1);
+}
+
+.pedal-thresholds__hint {
   color: var(--text_muted);
   font-size: var(--font-size);
 }
+
+.pedal-section__title {
+  font-weight: var(--font-weight-bold);
+  font-size: var(--font-size);
+  letter-spacing: var(--tracking-caps);
+  color: var(--text_primary);
+}
+
+/* --- Pedal AI thresholds --- */
 
 .pedal-ai-card__chart-frame {
   position: relative;
@@ -1169,7 +2658,6 @@ button:disabled {
   flex-direction: column;
   padding: var(--space-1);
   background: var(--bg_surface);
-  border: var(--border-width) solid var(--border);
   border-radius: var(--radius);
   font-size: var(--font-size);
   white-space: nowrap;
@@ -1239,12 +2727,6 @@ button:disabled {
   font-weight: var(--font-weight-bold);
 }
 
-.pedal-ai-card__regen {
-  width: var(--pedal-square-size);
-  height: var(--pedal-square-size);
-  flex-direction: column;
-}
-
 /* --- Humanize tab --- */
 
 .check-pair {
@@ -1262,13 +2744,18 @@ button:disabled {
 
 .hum-row {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto var(--row-name-width) 1fr;
   align-items: center;
   gap: var(--space-1);
 }
 
 .hum-row > .slider-spinbox {
-  grid-column: 2;
+  min-width: 0;
+}
+
+.hum-row .slider-spinbox__slider {
+  flex: 1;
+  min-width: 0;
 }
 
 .hum-row__indent {
@@ -1289,7 +2776,6 @@ button:disabled {
   z-index: var(--z-raised);
   height: var(--space-7);
   background: var(--bg_surface);
-  border-top: var(--border-width) solid var(--border);
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -1330,6 +2816,7 @@ button:disabled {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
+  align-items: center;
   height: 100%;
 }
 
@@ -1338,6 +2825,7 @@ button:disabled {
   flex: 1;
   min-height: 0;
   width: 100%;
+  max-width: var(--visualizer-max-width);
   cursor: grab;
   touch-action: none;
 }
@@ -1348,6 +2836,8 @@ button:disabled {
 
 .piano-keyboard {
   flex: none;
+  width: 100%;
+  max-width: var(--visualizer-max-width);
 }
 
 .piano-keyboard__keys {
@@ -1426,15 +2916,15 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: var(--z-modal);
+  z-index: var(--z-modal-backdrop);
 }
 
 .modal {
   display: flex;
   flex-direction: column;
   background: var(--bg_surface);
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--modal-radius);
+  overflow: hidden;
   box-shadow: var(--shadow-modal);
   max-width: var(--modal-max-width);
   max-height: var(--modal-max-height);
@@ -1444,12 +2934,28 @@ button:disabled {
   display: flex;
   align-items: center;
   padding: var(--space-2) var(--space-2);
-  border-bottom: var(--border-width) solid var(--border);
 }
 
 .modal__title {
   flex: 1;
   font-weight: var(--font-weight-bold);
+}
+
+/* Shared close button: 24px glyph in a 40px hit area, centred on the title row. */
+.modal__close.btn {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.modal__close svg {
+  width: 24px;
+  height: 24px;
 }
 
 .modal__body {
@@ -1463,7 +2969,14 @@ button:disabled {
   justify-content: flex-end;
   gap: var(--space-1);
   padding: var(--space-2) var(--space-2);
-  border-top: var(--border-width) solid var(--border);
+}
+
+/* Footer buttons hug their label: no stretching, a modest minimum so "OK" isn't tiny. */
+.modal__footer .btn {
+  flex: none;
+  width: auto;
+  min-width: 72px;
+  padding: var(--space-1) calc(var(--space-1) * 2.5);
 }
 
 .spinner {
@@ -1508,11 +3021,227 @@ button:disabled {
   color: var(--accent_stop);
 }
 
+.edit-folder {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  gap: var(--space-2);
+  align-items: start;
+}
+
+.edit-folder__picture {
+  grid-row: span 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.edit-folder__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.edit-folder__image {
+  position: relative;
+  flex: none;
+  width: var(--space-16);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--thumb-radius);
+  background: var(--bg_input);
+  color: var(--text_muted);
+}
+
+.edit-folder__image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.edit-folder__change {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  background: var(--overlay-color);
+  color: var(--text_primary);
+  opacity: 0;
+  transition: opacity var(--duration) var(--easing);
+}
+
+.edit-folder__image:hover .edit-folder__change,
+.edit-folder__change:focus-visible {
+  opacity: 1;
+}
+
+.edit-folder__change svg {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.edit-folder__placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.edit-folder__placeholder svg {
+  width: var(--space-5);
+  height: var(--space-5);
+}
+
+.crop {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.crop__stage {
+  position: relative;
+  height: var(--space-40);
+  background: var(--bg_input);
+}
+
+.crop__zoom {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.crop__zoom .range {
+  flex: 1;
+}
+
+.folder-info {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+
+.folder-info__image {
+  position: relative;
+  flex: none;
+  width: var(--space-16);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--bg_input);
+  color: var(--text_muted);
+}
+
+.folder-info__image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.folder-info__placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.folder-info__placeholder svg {
+  width: var(--space-5);
+  height: var(--space-5);
+}
+
+.folder-info__rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 1;
+}
+
+.folder-info__row {
+  display: flex;
+  flex-direction: column;
+}
+
+.folder-info__label {
+  color: var(--text_muted);
+}
+
+.folder-info__value {
+  overflow-wrap: anywhere;
+}
+
+.edit-folder__location {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.edit-folder__location input {
+  flex: 1;
+  min-width: 0;
+}
+
 /* --- Track selection dialog --- */
 
-.track-selection__info {
-  color: var(--text_muted);
-  margin: 0 0 var(--space-1);
+/* The shared modal title becomes a large heading when the dialog holds the tracks table. */
+.modal:has(.track-selection__table) .modal__title,
+.modal:has(.save-info) .modal__title {
+  font-size: calc(var(--font-size) + 12pt);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.04em;
+}
+
+/* Height follows the rows; the cap is the window height minus a 16px margin top and bottom (100dvh where
+   supported, 100vh as fallback). The body scrolls and the footer stays visible. */
+.modal:has(.track-selection__table) {
+  max-height: calc(100vh - 2 * var(--space-2));
+  max-height: calc(100dvh - 2 * var(--space-2));
+}
+
+/* Table on a surface a step off the modal body, clipped to the shared 5px radius. */
+.modal:has(.track-selection__wrap) .modal__body {
+  /* The table wrapper is the only scroller here; the body just holds it above the footer. */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.track-selection__wrap {
+  --table-cell-pad-x: 16px;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* auto resets the thin global scrollbar so the ::-webkit-scrollbar rules below apply */
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+  border-radius: var(--thumb-radius);
+  --track-table-bg: color-mix(in srgb, var(--bg_surface) 70%, black);
+  background: var(--track-table-bg);
+}
+
+.track-selection__wrap::-webkit-scrollbar {
+  width: 6px;
+  background: transparent;
+}
+
+.track-selection__wrap::-webkit-scrollbar-button {
+  display: none;
+}
+
+.track-selection__wrap::-webkit-scrollbar-track,
+.track-selection__wrap::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.track-selection__wrap::-webkit-scrollbar-thumb {
+  background: var(--text_muted);
+  border-radius: var(--radius-pill);
 }
 
 .track-selection__table {
@@ -1525,13 +3254,86 @@ button:disabled {
   color: var(--text_muted);
   font-weight: var(--font-weight-bold);
   font-size: var(--font-size);
-  padding: var(--space-1) var(--space-1);
-  border-bottom: var(--border-width) solid var(--border);
+  padding: var(--space-1) var(--table-cell-pad-x);
+  background: var(--track-table-bg);
+  position: sticky;
+  top: 0;
+  z-index: var(--z-raised);
+}
+
+.track-selection__name {
+  max-width: calc(240px + 2 * var(--table-cell-pad-x));
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip;
 }
 
 .track-selection__table td {
-  padding: var(--space-1) var(--space-1);
-  border-bottom: var(--border-width) solid var(--border);
+  padding: var(--space-1) var(--table-cell-pad-x);
+}
+
+.track-selection__table tbody tr + tr td {
+  border-top: 1px solid color-mix(in srgb, var(--track-table-bg) 88%, var(--text_primary));
+}
+
+.track-selection__table tbody tr:hover {
+  background: color-mix(in srgb, var(--track-table-bg) 90%, var(--text_primary));
+}
+
+/* --- Save info dialog --- */
+
+.modal:has(.save-info) {
+  max-height: calc(100vh - 2 * var(--space-2));
+  max-height: calc(100dvh - 2 * var(--space-2));
+}
+
+/* The body is the only scroller, so the title and the Close footer stay visible. */
+.modal:has(.save-info) .modal__body {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable; /* the width does not jump when the bar appears */
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+
+.modal:has(.save-info) .modal__body::-webkit-scrollbar {
+  width: 6px;
+  background: transparent;
+}
+
+.modal:has(.save-info) .modal__body::-webkit-scrollbar-button {
+  display: none;
+}
+
+.modal:has(.save-info) .modal__body::-webkit-scrollbar-track,
+.modal:has(.save-info) .modal__body::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.modal:has(.save-info) .modal__body::-webkit-scrollbar-thumb {
+  background: var(--text_muted);
+  border-radius: var(--radius-pill);
+}
+
+.save-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.save-info__title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text_muted);
+}
+
+.save-info__loading,
+.save-info__error {
+  margin: 0;
+  color: var(--text_muted);
 }
 
 /* --- Load save dialog --- */
@@ -1546,19 +3348,12 @@ button:disabled {
   width: var(--space-34);
   flex: none;
   overflow-y: auto;
-  border-right: var(--border-width) solid var(--border);
   padding-right: var(--space-1);
 }
 
 .load-save-dialog__group-label {
   font-weight: var(--font-weight-bold);
   padding: var(--space-1) var(--space-1) var(--space-1);
-}
-
-.load-save-dialog__group .btn--item {
-  width: calc(100% - var(--space-3));
-  min-width: 0;
-  margin-left: var(--space-3);
 }
 
 .load-save-dialog__empty,
@@ -1637,8 +3432,25 @@ button:disabled {
   gap: var(--space-2);
 }
 
-.translator-tab__end {
-  margin-left: auto;
+.translator-tab__action-bar--groups {
+  justify-content: center;
+  gap: var(--space-1);
+}
+
+.translator-tab__group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-1);
+  border: var(--border-width) solid var(--accent);
+  border-radius: var(--radius-pill);
+  background: var(--bg_input);
+}
+
+.translator-tab__group .field,
+.translator-tab__group .btn {
+  background: transparent;
+  border-radius: var(--radius-pill);
 }
 
 .translator-tab__bpm {
@@ -1670,7 +3482,7 @@ button:disabled {
   height: 100%;
   min-width: 0;
   padding: var(--space-2);
-  margin-right: calc(var(--space-5) + var(--border-width));
+  margin-right: var(--space-5);
 }
 
 .debug-tab__body {
@@ -1797,7 +3609,6 @@ button:disabled {
   align-items: center;
   gap: var(--space-1);
   background: var(--bg_input);
-  border: var(--border-width) solid var(--border);
   border-radius: var(--radius);
   padding: var(--space-1) var(--space-1);
 }
@@ -1809,7 +3620,6 @@ button:disabled {
   flex-shrink: 0;
   border-radius: var(--radius);
   overflow: hidden;
-  border: var(--border-width) solid var(--border);
   cursor: pointer;
 }
 
@@ -1875,7 +3685,6 @@ button:disabled {
   align-items: center;
   gap: var(--space-1);
   padding-top: var(--space-1);
-  border-top: var(--border-width) solid var(--border);
 }
 
 .message-modal__text {
@@ -1919,4 +3728,329 @@ button:disabled {
   margin: 0;
   padding-left: var(--space-2);
   list-style: disc;
+}
+
+.accessibility-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  background: var(--bg_surface);
+  border-bottom: var(--border-width) solid var(--accent);
+  color: var(--text_primary);
+}
+
+.accessibility-notice__text {
+  flex: 1;
+  margin: 0;
+  line-height: var(--line-height);
+}
+
+.accessibility-notice__buttons {
+  display: flex;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+/* --- Song page: a song picked in the sidebar. Its band reuses the file header look (.file-header);
+   the saves sit flat on the card below it (no frames, lines or pattern). --- */
+
+.app-page-content--song {
+  padding: 0;
+  scrollbar-gutter: auto;
+}
+
+.song-page {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.playback-tab > .song-page {
+  height: 100%;
+  overflow: hidden;
+}
+
+.song-page__content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.song-page__content > * {
+  flex: none;
+}
+
+.song-page__saves {
+  /* Saves: #, Play, Title, Last used, buttons. Each list has its own columns, so neither one depends on the other. */
+  --list-cols: 24px 44px minmax(120px, 1fr) 120px 120px;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 var(--space-2);
+}
+
+/* On a narrow list the Last used column goes first, so the title keeps its room. */
+@container (max-width: 480px) {
+  .song-page__saves .save-track__head,
+  .song-page__saves .save-list-header {
+    grid-template-columns: 24px 44px minmax(120px, 1fr) 120px;
+  }
+
+  .song-page__saves .save-track__time,
+  .song-page__saves .save-list-header__cell--time {
+    display: none;
+  }
+}
+
+.song-page__saves + .song-page__saves {
+  margin-top: var(--space-2);
+}
+
+/* Column-header row of a track list: small muted labels, a hairline divider directly under it. */
+.save-list-header {
+  display: grid;
+  grid-template-columns: var(--list-cols);
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: 0 var(--space-1);
+  font-size: calc(var(--font-size) - 1pt);
+  color: var(--text_muted);
+  border-bottom: 1px solid color-mix(in srgb, var(--text_primary) 15%, transparent);
+}
+
+.save-list-header__cell--center {
+  text-align: center;
+}
+
+.save-list-header__cell--time {
+  display: flex;
+  justify-content: flex-end;
+}
+
+
+.save-track__check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.song-page__refresh.btn {
+  color: var(--text_primary);
+}
+
+.song-page__refresh-icon {
+  display: inline-flex;
+}
+
+/* The spin sits on this wrapper and the hover scale on the svg inside it, so the two never fight. */
+.song-page__refresh-icon--spinning {
+  animation: refresh-spin 700ms cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes refresh-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .song-page__refresh-icon--spinning {
+    animation: none;
+  }
+}
+
+/* The title, then its icon button right beside it (shuffle or refresh), left aligned. */
+.song-page__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-1);
+}
+
+.song-page__section-title {
+  padding: var(--space-1) var(--space-1);
+  font-size: calc(var(--font-size) + 4pt);
+  font-weight: var(--font-weight-bold);
+  color: var(--text_primary);
+}
+
+.song-page__saves .save-card {
+  background: transparent;
+  border-radius: 5px;
+}
+
+.song-page__saves .save-card:hover {
+  background: color-mix(in srgb, var(--bg_surface) 92%, var(--text_primary));
+}
+
+.song-page__empty {
+  color: var(--text_muted);
+  padding: var(--space-3);
+}
+
+.song-heart {
+  flex: none;
+  display: flex;
+}
+
+/* --- Song page header (the song picked in the sidebar) --- */
+
+/* taller than the loaded-song band: the artwork tile on the left, the title and "N saves" at the top, the action row
+   (round play button, then the horizontal-dots menu) at the bottom */
+.file-header--song {
+  --file-header-song-height: var(--space-21);
+  height: var(--file-header-song-height);
+}
+
+.file-header--song .file-header__main {
+  align-self: stretch;
+  justify-content: space-between;
+}
+
+.file-header--song .file-header__name {
+  font-size: calc(var(--font-size) + 6pt);
+}
+
+.file-header--song .file-header__buttons {
+  align-items: center;
+  gap: 10px;
+}
+
+/* the play icon is itself the circle: no backing disc, no hover wash, only the colour and the scale change */
+/* The filled circle glyph has a built-in margin (24 of its 256 units on every side), so the box is pulled in by
+   that much: the circle's visible left edge lines up with the title and its bottom edge sits where the row ends. */
+.file-header--song .file-header__buttons .song-page__play {
+  --icon-size: 56px;
+  --glyph-inset: calc(var(--icon-size) * 24 / 256);
+  padding: 0;
+  margin: calc(-1 * var(--glyph-inset));
+  color: var(--text_primary);
+}
+
+/* Every other action is the same fixed square, its icon centred, so all of them share the circle's centre line. */
+.file-header--song .file-header__buttons .btn--icon:not(.song-page__play) {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+}
+
+.file-header--song .file-header__buttons .btn--icon:hover:not(:disabled),
+.file-header--song .file-header__buttons .btn--icon:active:not(:disabled) {
+  background: none;
+  box-shadow: none;
+}
+
+.file-header--song .file-header__buttons .btn--icon {
+  color: var(--text_primary);
+}
+
+.song-options {
+  display: flex;
+  align-items: center;
+}
+
+/* --- Save rows on the song page: a track list --- */
+
+.save-track {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* A flat track list: no row box, no highlight wash, and nothing greyed out at rest. */
+
+.save-track__head {
+  display: grid;
+  grid-template-columns: var(--list-cols, 24px 44px minmax(120px, 1fr) 120px 120px);
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-1);
+  cursor: pointer;
+}
+
+/* the name is clipped cleanly at its right edge, no ellipsis */
+.save-track__name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.save-track__name > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.save-track__time {
+  color: var(--text_primary);
+  white-space: nowrap;
+  text-align: right;
+}
+
+.save-track__number {
+  color: var(--text_primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.save-track__buttons {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.save-track__buttons .btn--icon,
+.save-track__buttons .btn--icon:hover,
+.save-track__buttons .btn--icon:active {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text_primary);
+}
+
+.save-row-menu {
+  display: inline-flex;
+}
+
+/* Locked while a song plays: everything but the media controls is inert (see useInteractionLock). No dimming, only the cursor. */
+.app-locked-wrap {
+  display: contents;
+}
+
+.app-window--locked {
+  cursor: not-allowed;
+}
+
+.app-window--locked .transport-bar__controls,
+.app-window--locked .transport-bar__scrubber-row {
+  cursor: default;
+}
+
+/* The sidebar's own search row, between the tags and the list. */
+.sidebar__search {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+.sidebar__search-input {
+  width: 100%;
+  padding-left: var(--space-5);
+  border-radius: 0;
+}
+
+.sidebar__search-icon {
+  position: absolute;
+  left: var(--space-3);
+  pointer-events: none;
+  color: var(--text_muted);
 }

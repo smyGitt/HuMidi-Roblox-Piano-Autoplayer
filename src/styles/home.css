@@ -1,0 +1,120 @@
+.home {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.home__hero {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.home__greeting {
+  margin: 0;
+  font-size: var(--home-greeting-size);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--tracking-title);
+}
+
+.home__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.home__heading {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--title-color);
+}
+
+.home__empty {
+  margin: 0;
+  color: var(--text_muted);
+}
+
+.home__recent {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-1) 0 var(--space-2);
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+
+.home__recent::-webkit-scrollbar {
+  display: none;
+}
+
+.home__recent-item {
+  flex: none;
+  width: var(--home-cover-size);
+  scroll-snap-align: start;
+}
+
+.home__song {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+  padding: 0;
+  text-align: left;
+}
+
+.home__cover {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--thumb-radius);
+  background: var(--bg_input);
+  color: var(--text_muted);
+  transition:
+    transform var(--duration) var(--easing),
+    box-shadow var(--duration) var(--easing);
+}
+
+.home__cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.home__cover svg {
+  width: var(--space-5);
+  height: var(--space-5);
+}
+
+.home__song:hover .home__cover {
+  transform: translateY(var(--lift-distance));
+  box-shadow: var(--shadow-lift);
+}
+
+.home__song:active .home__cover {
+  transform: scale(var(--press-scale));
+}
+
+.home__song-name {
+  overflow: hidden;
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home__song-time {
+  overflow: hidden;
+  color: var(--text_muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home__recent-wrap {
+  position: relative;
+}

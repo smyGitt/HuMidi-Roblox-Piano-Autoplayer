@@ -23,12 +23,6 @@ describe("translator page layout", () => {
   });
 });
 
-describe("translator bar right side", () => {
-  it("pushes the marked button, and so the buttons after it, to the right edge of the bar", () => {
-    expect(ruleBody(".translator-tab__end")).toMatch(/margin-left:\s*auto/);
-  });
-});
-
 describe("translator text box color", () => {
   it("uses the surface color instead of the bright input color", () => {
     const textarea = ruleBody(".translator-tab__textarea");

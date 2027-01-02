@@ -58,4 +58,29 @@ describe("LicenseTab", () => {
     const thanks = screen.getByText("Thanks");
     expect(phosphor.compareDocumentPosition(thanks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+
+  it("credits dl-librescore with its full MIT license text and a link to the project", () => {
+    render(<LicenseTab />);
+    fireEvent.click(screen.getByText("dl-librescore"));
+    expect(screen.getByText(/github.com\/LibreScore\/dl-librescore/)).toBeInTheDocument();
+    expect(screen.getByText(/MIT License/)).toBeInTheDocument();
+    expect(screen.getByText(/Copyright \(c\) 2024 LibreScore/)).toBeInTheDocument();
+    expect(screen.getByText(/THE SOFTWARE IS PROVIDED "AS IS"/)).toBeInTheDocument();
+    expect(screen.getByText(/not an official MuseScore product/i)).toBeInTheDocument();
+  });
+
+  it("puts dl-librescore after Thanks so persisted tab indexes keep pointing at the same license", () => {
+    render(<LicenseTab />);
+    const thanks = screen.getByText("Thanks");
+    const dl = screen.getByText("dl-librescore");
+    expect(thanks.compareDocumentPosition(dl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("keeps the dl-librescore credit out of the other license tabs", () => {
+    render(<LicenseTab />);
+    ["HuMidi", "PedalAI Dataset", "Third-Party Libraries", "Phosphor Icons", "Thanks"].forEach((name) => {
+      fireEvent.click(screen.getByText(name));
+      expect(screen.queryByText(/Copyright \(c\) 2024 LibreScore/)).not.toBeInTheDocument();
+    });
+  });
 });

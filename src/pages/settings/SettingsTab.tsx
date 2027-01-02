@@ -44,6 +44,10 @@ const PEDAL_PROMPT_DESCRIPTION =
   "Minimum number of embedded MIDI sustain-pedal events before prompting whether to use them directly instead of generating new pedal events.";
 const RESET_DESCRIPTION =
   "Restore all playback and humanization settings to their defaults. Pedal AI thresholds have their own Reset button on the Playback tab and are not affected here.";
+const OVERWRITE_SAVES_DESCRIPTION =
+  "Saving under a name that already exists replaces that save instead of showing an error.";
+const GLOBAL_SETTINGS_DESCRIPTION =
+  "Load opens a save with the settings you are using now, instead of the settings stored in the save. Load and Edit still uses the save's own settings.";
 const REDACT_PATHS_DESCRIPTION = "Collapses absolute file paths in the Debug log to just their filename.";
 
 const NAV_ITEMS = ["Display", "Files", "Hotkey", "System", "Privacy"] as const;
@@ -76,38 +80,22 @@ function DisplayPage() {
           <ToggleSwitch checked={settings.showStatusText} onChange={settings.setShowStatusText} label="Show Status Text" />
           <Platforms id="showStatusText" />
         </div>
+        <div className="control-row">
+          <ToggleSwitch
+            checked={settings.hideMidiExtension}
+            onChange={settings.setHideMidiExtension}
+            label="Hide .mid in Song Titles"
+          />
+          <Platforms id="hideMidiExtension" />
+        </div>
       </Card>
 
       <Card title="Visualizer">
         <div className="control-row">
-          <ToggleSwitch checked={settings.showTimeline} onChange={settings.setShowTimeline} label="Show Timeline" />
-          <Platforms id="showTimeline" />
-        </div>
-        <div className="control-row">
-          <ToggleSwitch
-            checked={settings.visualizerHorizontal}
-            onChange={settings.setVisualizerHorizontal}
-            label="Horizontal Scrolling"
-          />
-          <Platforms id="visualizerHorizontal" />
-        </div>
-        <div className="control-row">
-          <ToggleSwitch checked={settings.showPiano} onChange={settings.setShowPiano} label="Show Piano" />
-          <Platforms id="showPiano" />
-        </div>
-        <div className="control-row">
-          <ToggleSwitch
-            checked={settings.showPianoPedal}
-            onChange={settings.setShowPianoPedal}
-            label="Show Piano Pedal"
-          />
-          <Platforms id="showPianoPedal" />
-        </div>
-        <div className="control-row">
           <ToggleSwitch
             checked={settings.switchToVisualizerOnPlay}
             onChange={settings.setSwitchToVisualizerOnPlay}
-            label="Switch to Visualizer on Play"
+            label="Open Visualizer on Play"
           />
           <Platforms id="switchToVisualizerOnPlay" />
         </div>
@@ -387,6 +375,24 @@ function SystemPage() {
           {checkResult?.status === "no_update" && <span>Up to date.</span>}
           {checkResult?.status === "indeterminate" && <span>Couldn't check for updates.</span>}
           <Platforms id="checkNow" />
+        </div>
+      </Card>
+      <Card title="Saves">
+        <div className="control-row">
+          <ToggleSwitch
+            checked={settings.allowOverwriteSaves}
+            onChange={settings.setAllowOverwriteSaves}
+            label="Allow overwriting saves"
+          />
+          <InfoTip text={OVERWRITE_SAVES_DESCRIPTION} />
+        </div>
+        <div className="control-row">
+          <ToggleSwitch
+            checked={settings.useGlobalSettings}
+            onChange={settings.setUseGlobalSettings}
+            label="Use global settings when loading saves"
+          />
+          <InfoTip text={GLOBAL_SETTINGS_DESCRIPTION} />
         </div>
       </Card>
       <Card title="MIDI Import">

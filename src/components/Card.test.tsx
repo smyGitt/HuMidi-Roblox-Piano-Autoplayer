@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Card } from "./Card";
 
@@ -47,5 +47,56 @@ describe("Card", () => {
       </Card>,
     );
     expect((container.firstElementChild as HTMLElement).className).toBe("card tempo-card card--with-side");
+  });
+});
+
+describe("Card as an accordion section", () => {
+  function section(defaultOpen?: boolean) {
+    return render(
+      <Card
+        title="T"
+        accordion={{ summary: "two on", defaultOpen }}
+        titleButtons={<b>reset</b>}
+        footer={<b>foot</b>}
+        side={<i>side</i>}
+      >
+        body
+      </Card>,
+    );
+  }
+
+  function toggle(): HTMLElement {
+    return screen.getByRole("button", { name: "T" });
+  }
+
+  function expectOpen() {
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    for (const text of ["body", "reset", "foot", "side"]) expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.queryByText("two on")).toBeNull();
+  }
+
+  function expectClosed() {
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    for (const text of ["body", "reset", "foot", "side"]) expect(screen.queryByText(text)).toBeNull();
+    expect(screen.getByText("two on")).toBeTruthy();
+  }
+
+  it("is open unless told otherwise, with no summary", () => {
+    section();
+    expectOpen();
+  });
+
+  it("starts closed when asked, showing only the title and the one line summary", () => {
+    const { container } = section(false);
+    expectClosed();
+    expect((container.firstElementChild as HTMLElement).className).toBe("card");
+  });
+
+  it("opens and closes again when the title is clicked", () => {
+    section(false);
+    fireEvent.click(toggle());
+    expectOpen();
+    fireEvent.click(toggle());
+    expectClosed();
   });
 });

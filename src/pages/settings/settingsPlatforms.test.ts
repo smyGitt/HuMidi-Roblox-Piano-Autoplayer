@@ -19,10 +19,7 @@ describe("SETTING_PLATFORMS", () => {
 
 const PASSED_ON_ALL_SYSTEMS: SettingId[] = [
   "showStatusText",
-  "showTimeline",
-  "visualizerHorizontal",
-  "showPiano",
-  "showPianoPedal",
+  "hideMidiExtension",
   "switchToVisualizerOnPlay",
   "maxVisibleSaves",
   "theme",

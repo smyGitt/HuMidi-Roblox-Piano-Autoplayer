@@ -90,5 +90,36 @@ pub async fn check_for_updates(current_version: &str) -> UpdateCheckOutcome {
     }
 }
 
+const NOTHING_TO_INSTALL: &str = "There is no update to install.";
+const NOT_THE_CONFIRMED_VERSION: &str =
+    "The update on the server is not the version you confirmed. Nothing was installed.";
+
+pub fn confirmed_version_matches(confirmed_tag: &str, offered_version: &str) -> bool {
+    let confirmed = parse_version(confirmed_tag);
+    !confirmed.is_empty() && confirmed == parse_version(offered_version)
+}
+
+pub async fn install_confirmed_update<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    confirmed_tag: &str,
+) -> Result<(), String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let update = app
+        .updater()
+        .map_err(|e| e.to_string())?
+        .check()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| NOTHING_TO_INSTALL.to_string())?;
+    if !confirmed_version_matches(confirmed_tag, &update.version) {
+        return Err(NOT_THE_CONFIRMED_VERSION.to_string());
+    }
+    update
+        .download_and_install(|_, _| {}, || {})
+        .await
+        .map_err(|e| e.to_string())?;
+    app.restart()
+}
+
 #[cfg(test)]
 mod tests;

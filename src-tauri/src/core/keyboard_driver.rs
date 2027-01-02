@@ -55,6 +55,42 @@ fn mac_digit_vk(ch: char) -> Option<u32> {
         .map(|&(_, vk)| vk)
 }
 
+const MAC_LETTER_VK: [(char, u32); 26] = [
+    ('a', 0x00),
+    ('s', 0x01),
+    ('d', 0x02),
+    ('f', 0x03),
+    ('h', 0x04),
+    ('g', 0x05),
+    ('z', 0x06),
+    ('x', 0x07),
+    ('c', 0x08),
+    ('v', 0x09),
+    ('b', 0x0B),
+    ('q', 0x0C),
+    ('w', 0x0D),
+    ('e', 0x0E),
+    ('r', 0x0F),
+    ('y', 0x10),
+    ('t', 0x11),
+    ('o', 0x1F),
+    ('u', 0x20),
+    ('i', 0x22),
+    ('p', 0x23),
+    ('l', 0x25),
+    ('j', 0x26),
+    ('k', 0x28),
+    ('n', 0x2D),
+    ('m', 0x2E),
+];
+
+fn mac_letter_vk(ch: char) -> Option<u32> {
+    MAC_LETTER_VK
+        .iter()
+        .find(|&&(c, _)| c == ch)
+        .map(|&(_, vk)| vk)
+}
+
 pub fn resolve_enigo_key(key: Key, platform: Platform) -> enigo::Key {
     match key {
         Key::Space => enigo::Key::Space,
@@ -63,7 +99,7 @@ pub fn resolve_enigo_key(key: Key, platform: Platform) -> enigo::Key {
         Key::Alt => enigo::Key::Alt,
         Key::Char(c) => {
             if platform == Platform::MacOs {
-                if let Some(vk) = mac_digit_vk(c) {
+                if let Some(vk) = mac_digit_vk(c).or_else(|| mac_letter_vk(c)) {
                     return enigo::Key::Other(vk);
                 }
             }
@@ -166,7 +202,7 @@ fn check_platform_permission(
 }
 
 #[cfg(target_os = "macos")]
-fn check_macos_accessibility() -> bool {
+pub fn check_macos_accessibility() -> bool {
     #[link(name = "ApplicationServices", kind = "framework")]
     extern "C" {
         fn AXIsProcessTrusted() -> bool;
@@ -175,7 +211,7 @@ fn check_macos_accessibility() -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn check_macos_accessibility() -> bool {
+pub fn check_macos_accessibility() -> bool {
     true
 }
 

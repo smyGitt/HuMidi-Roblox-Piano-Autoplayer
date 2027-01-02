@@ -54,7 +54,7 @@ function renderDialog(overrides: { onCurvesChange?: (curves: ThresholdCurves) =>
       />
     </ThemeProvider>,
   );
-  return { ...view, canvas: view.container.querySelector("canvas") as HTMLCanvasElement };
+  return { ...view, canvas: document.querySelector("canvas") as HTMLCanvasElement };
 }
 
 describe("ThresholdEditorDialog", () => {
@@ -67,7 +67,7 @@ describe("ThresholdEditorDialog", () => {
   it("closes from the close button", () => {
     const onClose = vi.fn();
     renderDialog({ onClose });
-    fireEvent.click(screen.getByText("×"));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -90,15 +90,15 @@ describe("ThresholdEditorDialog", () => {
   });
 
   it("shows no numbers while dragging until the switch is turned on", () => {
-    const { canvas, container } = renderDialog();
+    const { canvas } = renderDialog();
     fireEvent.mouseDown(canvas, { clientX: xOf(5), clientY: yOf(0.8), button: 0 });
-    expect(container.querySelector(".pedal-ai-card__chart-readout")).toBeNull();
+    expect(document.querySelector(".pedal-ai-card__chart-readout")).toBeNull();
     fireEvent.mouseUp(window);
     fireEvent.click(screen.getByRole("switch", { name: "Show exact numbers" }));
     fireEvent.mouseDown(canvas, { clientX: xOf(5), clientY: yOf(0.8), button: 0 });
     expect(screen.getByText("5.00 s")).toBeInTheDocument();
     expect(screen.getByText("0.800")).toBeInTheDocument();
     fireEvent.mouseUp(window);
-    expect(container.querySelector(".pedal-ai-card__chart-readout")).toBeNull();
+    expect(document.querySelector(".pedal-ai-card__chart-readout")).toBeNull();
   });
 });

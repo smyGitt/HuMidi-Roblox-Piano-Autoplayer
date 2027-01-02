@@ -169,6 +169,20 @@ describe("SettingsTab > Display page", () => {
     expect(button.nextElementSibling?.className).toBe("platform-icons");
   });
 
+  it("has a Hide .mid in song titles switch in the Display page, on by default", () => {
+    renderSettings();
+    const toggle = screen.getByRole("switch", { name: "Hide .mid in Song Titles" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(toggle.closest(".control-row")?.querySelector(".platform-icons")).not.toBeNull();
+  });
+
+  it("the Hide .mid switch turns off and persists under hide_midi_extension", async () => {
+    renderSettings();
+    fireEvent.click(screen.getByRole("switch", { name: "Hide .mid in Song Titles" }));
+    await waitFor(() => expect(tauriMocks.saveAppConfig).toHaveBeenCalledWith({ hide_midi_extension: false }));
+    expect(screen.getByRole("switch", { name: "Hide .mid in Song Titles" }).getAttribute("aria-checked")).toBe("false");
+  });
+
   it("the Appearance card has no footer any more", () => {
     renderSettings();
     const card = screen.getByText("Theme").closest(".card") as HTMLElement;
@@ -217,15 +231,17 @@ describe("SettingsTab > Display page", () => {
     expect(card.querySelector(".card__title")?.textContent).toBe("Saved Songs");
   });
 
-  it("Horizontal Scrolling sits in the Visualizer card, starts on, and persists under visualizer_horizontal", async () => {
+  it("no longer holds the timeline, horizontal scrolling, piano or pedal switches, which moved into the visualizer panel", () => {
     renderSettings();
-    const toggle = screen.getByText("Horizontal Scrolling").closest("[role='switch']") as HTMLElement;
-    const card = toggle.closest(".card") as HTMLElement;
-    expect(card.querySelector(".card__title")?.textContent).toBe("Visualizer");
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(toggle);
-    await waitFor(() => expect(tauriMocks.saveAppConfig).toHaveBeenCalledWith({ visualizer_horizontal: false }));
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    for (const label of ["Show Timeline", "Horizontal Scrolling", "Show Piano", "Show Piano Pedal"]) {
+      expect(screen.queryByText(label)).toBeNull();
+    }
+  });
+
+  it("keeps Open Visualizer on Play in the Visualizer card", () => {
+    renderSettings();
+    const toggle = screen.getByText("Open Visualizer on Play").closest("[role='switch']") as HTMLElement;
+    expect((toggle.closest(".card") as HTMLElement).querySelector(".card__title")?.textContent).toBe("Visualizer");
   });
 });
 
@@ -280,6 +296,63 @@ describe("SettingsTab > System page", () => {
     fireEvent.click(screen.getByText("System"));
     fireEvent.click(screen.getByText("Automatically check for updates"));
     await waitFor(() => expect(tauriMocks.saveAppConfig).toHaveBeenCalledWith({ auto_check_updates: true }));
+  });
+});
+
+describe("SettingsTab > System page > Saves card", () => {
+  const OVERWRITE_LABEL = "Allow overwriting saves";
+  const GLOBAL_LABEL = "Use global settings when loading saves";
+
+  function switchNamed(name: string): HTMLElement {
+    return screen.getByRole("switch", { name });
+  }
+
+  function tipOf(label: string): string | null {
+    const row = screen.getByText(label).closest(".control-row") as HTMLElement;
+    const tip = row.querySelector(".info-tip") as HTMLElement;
+    expect(tip).not.toBeNull();
+    fireEvent.mouseEnter(tip);
+    const text = screen.getByRole("tooltip").textContent;
+    fireEvent.mouseLeave(tip);
+    return text;
+  }
+
+  it("is a card titled Saves with both switches off by default", () => {
+    renderSettings();
+    fireEvent.click(screen.getByText("System"));
+    expect(screen.getByText("Saves").closest(".card__title-row")).not.toBeNull();
+    expect(switchNamed(OVERWRITE_LABEL).getAttribute("aria-checked")).toBe("false");
+    expect(switchNamed(GLOBAL_LABEL).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("each switch persists under its own key", async () => {
+    renderSettings();
+    fireEvent.click(screen.getByText("System"));
+    fireEvent.click(switchNamed(OVERWRITE_LABEL));
+    await waitFor(() => expect(tauriMocks.saveAppConfig).toHaveBeenCalledWith({ allow_overwrite_saves: true }));
+    expect(switchNamed(GLOBAL_LABEL).getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(switchNamed(GLOBAL_LABEL));
+    await waitFor(() => expect(tauriMocks.saveAppConfig).toHaveBeenCalledWith({ use_global_settings: true }));
+    expect(switchNamed(OVERWRITE_LABEL).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("shows the saved choices after a restart", async () => {
+    tauriMocks.loadAppConfig.mockResolvedValue({ allow_overwrite_saves: true, use_global_settings: true });
+    renderSettings();
+    fireEvent.click(screen.getByText("System"));
+    await waitFor(() => expect(switchNamed(OVERWRITE_LABEL).getAttribute("aria-checked")).toBe("true"));
+    expect(switchNamed(GLOBAL_LABEL).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("explains each option behind an info icon", () => {
+    renderSettings();
+    fireEvent.click(screen.getByText("System"));
+    expect(tipOf(OVERWRITE_LABEL)).toBe(
+      "Saving under a name that already exists replaces that save instead of showing an error.",
+    );
+    expect(tipOf(GLOBAL_LABEL)).toBe(
+      "Load opens a save with the settings you are using now, instead of the settings stored in the save. Load and Edit still uses the save's own settings.",
+    );
   });
 });
 
@@ -404,7 +477,7 @@ vi.mock("./settingsPlatforms", async () => {
 
 describe("SettingsTab > platform icons", () => {
   const PAGES = [
-    { page: "Display", controls: 10 },
+    { page: "Display", controls: 7 },
     { page: "Files", controls: 3 },
     { page: "Hotkey", controls: 3 },
     { page: "System", controls: 4 },
@@ -504,5 +577,16 @@ describe("SettingsTab > Linux logo hover", () => {
       [...list.querySelectorAll("li")].map((item) => item.textContent),
     );
     expect(lists).toEqual([["System A"], ["System B"]]);
+  });
+});
+
+describe("SettingsTab > Open Visualizer on Play", () => {
+  it("is on by default and persists under the old switch_to_visualizer_on_play key", async () => {
+    renderSettings();
+    const toggle = screen.getByText("Open Visualizer on Play").closest("[role='switch']") as HTMLElement;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(tauriMocks.saveAppConfig).toHaveBeenCalledWith({ switch_to_visualizer_on_play: false }));
+    expect(screen.queryByText("Switch to Visualizer on Play")).toBeNull();
   });
 });

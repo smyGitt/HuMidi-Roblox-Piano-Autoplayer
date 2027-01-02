@@ -1,0 +1,24 @@
+:root {
+  font-feature-settings: var(--font-features);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+
+::selection {
+  background: var(--selection-bg);
+  color: var(--text_primary);
+}
+
+.app-window {
+  background: var(--backdrop-glow), var(--app-backdrop);
+}
+
+input,
+select,
+textarea {
+  font-variant-numeric: tabular-nums;
+}

@@ -154,3 +154,13 @@ describe("InfoTip near the edge of the window", () => {
     restore();
   });
 });
+
+describe("InfoTip button", () => {
+  it("is the bare Button variant with no bespoke class, and lights up through the active class while open", () => {
+    const { container } = render(<InfoTip text={TEXT} />);
+    expect(button().className.split(" ")).toEqual(expect.arrayContaining(["btn", "btn--bare", "btn--subtle", "btn--sm"]));
+    expect(button().className).not.toContain("btn--active");
+    fireEvent.mouseEnter(container.firstElementChild as HTMLElement);
+    expect(button().className).toContain("btn--active");
+  });
+});

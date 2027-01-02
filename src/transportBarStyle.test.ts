@@ -4,21 +4,22 @@ import { appCss as css, ruleBody } from "./test/appCss";
 describe("transport bar media controls", () => {
   const controls = () => ruleBody(".transport-bar__controls");
 
-  it("sit in a pill with a darker background than the bar and no outline", () => {
-    expect(controls()).toMatch(/border-radius:\s*var\(--radius-pill\)/);
-    expect(controls()).toMatch(/background:\s*var\(--bg_primary\)/);
+  it("sit in a plain centered row on the bar, with no pill, background or outline", () => {
+    expect(controls()).toMatch(/display:\s*flex/);
+    expect(controls()).toMatch(/align-items:\s*center/);
+    expect(controls()).not.toMatch(/background:/);
+    expect(controls()).not.toMatch(/border/);
     expect(ruleBody(".transport-bar")).toMatch(/background:\s*var\(--bg_surface\)/);
-    expect(controls()).not.toMatch(/border:/);
   });
 
-  it("has only a little horizontal padding, since each round button carries its own padding", () => {
-    expect(controls()).toMatch(/padding:\s*0\s+var\(--space-1\)/);
+  it("has no padding of its own, since each icon button carries its own padding", () => {
+    expect(controls()).not.toMatch(/padding:/);
+    expect(ruleBody(".transport-bar__controls .btn--icon")).toMatch(/padding:\s*4px/);
   });
 
   it("makes each media button a circle with room around its icon, so the highlight is round", () => {
-    const button = ruleBody(".transport-bar__controls .btn");
-    expect(button).toMatch(/border-radius:\s*50%/);
-    expect(button).toMatch(/padding:\s*var\(--space-1\)/);
+    expect(ruleBody(".btn--glow")).toMatch(/border-radius:\s*50%/);
+    expect(ruleBody(".btn--icon")).toMatch(/padding:\s*var\(--space-1\)/);
   });
 
   it("has a named pill radius token in :root", () => {
@@ -30,17 +31,14 @@ describe("transport bar media controls", () => {
     expect(ruleBody(".transport-bar__btn-row")).toMatch(/grid-template-columns:\s*1fr auto 1fr/);
   });
 
-  it("draws the skip icons smaller, at 24px, with the row centering them vertically", () => {
-    expect(ruleBody(".transport-bar__controls .transport-bar__skip")).toMatch(/--icon-size:\s*var\(--space-3\)/);
+  it("centers the buttons vertically in the row", () => {
     expect(controls()).toMatch(/align-items:\s*center/);
   });
 
-  it("glows on hover: a round gradient from the text color fading to transparent, no solid fill", () => {
-    const hover = ruleBody(".transport-bar__controls .btn--icon:hover:not(:disabled)");
-    expect(hover).toMatch(
-      /background:\s*radial-gradient\(circle,\s*color-mix\(in srgb,\s*var\(--text_primary\)\s+var\(--glow-strength\),\s*transparent\),\s*transparent\s+var\(--glow-reach\)\)/,
-    );
-    expect(hover).not.toMatch(/\d+px/);
+  it("has no glowing background on hover: the glow buttons stay round and only change colour and scale", () => {
+    expect(() => ruleBody(".btn--glow:hover:not(:disabled)")).toThrow();
+    expect(ruleBody(".btn--glow")).toMatch(/border-radius:\s*50%/);
+    expect(() => ruleBody(".transport-bar__controls .btn--icon:hover:not(:disabled)")).toThrow();
   });
 
   it("has the glow strength and reach as named tokens in :root", () => {
@@ -59,7 +57,7 @@ describe("transport bar media controls", () => {
   });
 
   it("draws the control icons at 32px", () => {
-    expect(ruleBody(".transport-bar__controls .btn")).toMatch(/--icon-size:\s*var\(--space-4\)/);
+    expect(ruleBody(".btn--lg")).toMatch(/--icon-size:\s*var\(--space-4\)/);
   });
 });
 

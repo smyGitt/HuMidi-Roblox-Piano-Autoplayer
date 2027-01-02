@@ -10,6 +10,7 @@ import {
   compileNotesFromSheet as invokeCompileNotesFromSheet,
   compilePedal as invokeCompilePedal,
   startPlayback as invokeStartPlayback,
+  checkAccessibilityPermission,
   togglePause as invokeTogglePause,
   stopPlayback as invokeStopPlayback,
   seekPlayback as invokeSeekPlayback,
@@ -31,11 +32,12 @@ import {
   type TimeSignatureEvent,
   type MeasureBoundary,
 } from "../lib/tauri";
+import { fileNameFromPath } from "../lib/fileNameFromPath";
 import { defaultSaveName } from "../lib/saveName";
 import { activePitchesAt, buildNoteTimeline, pedalActiveAt } from "../lib/noteTimeline";
 import type { HandRole } from "../dialogs/TrackSelectionDialog";
 import type { TrackPart } from "../pages/playback/LoadedParts";
-import type { PedalAiStats } from "../pages/playback/PedalAiCard";
+import type { PedalAiStats } from "../pages/playback/PedalThresholds";
 import { PlaybackClock } from "./playbackClock";
 import { LiveKeys } from "./liveKeys";
 import { PREVIEW_CONFIDENCE, PREVIEW_CURVES, PREVIEW_SONG } from "./previewSong";
@@ -43,6 +45,7 @@ import type { PedalConfidence } from "../lib/pedalPreview";
 import { hasCurves, type ThresholdCurves } from "../lib/thresholdCurve";
 import { DEFAULT_CONFIG, type PlaybackConfig } from "../pages/playback/types";
 import { NOTES_CONFIG_KEYS, PEDAL_CONFIG_KEYS, configDiffers, pickConfig } from "../pages/playback/compileConfig";
+import { planNotes, sameSelection } from "../lib/notesPlan";
 
 interface PlaybackEngineValue {
   fileName: string;
@@ -50,6 +53,7 @@ interface PlaybackEngineValue {
   tracks: TrackSummary[];
   parts: TrackPart[];
   originalBpm: number;
+  sheetBpm: number;
   totalDuration: number;
   finalNotes: BackendNote[];
   playedNotes: BackendNote[];
@@ -63,9 +67,11 @@ interface PlaybackEngineValue {
   aiCurves: ThresholdCurves | null;
   pedalConfidence: PedalConfidence | null;
   configDirty: boolean;
+  pedalStale: boolean;
   defaultAiCurves: ThresholdCurves | null;
   aiStats: PedalAiStats | null;
   isPlaying: boolean;
+  finishedCount: number;
   isPaused: boolean;
   clock: PlaybackClock;
   liveKeys: LiveKeys;
@@ -76,6 +82,7 @@ interface PlaybackEngineValue {
   applyConfigChanges: () => Promise<void>;
   discardConfigChanges: () => void;
   confirmTrackSelection: (selection: { index: number; role: HandRole }[]) => Promise<void>;
+  ensureNotes: (selection: { index: number; role: HandRole }[], recompileIfDirty: boolean) => Promise<boolean>;
   generatePedal: () => Promise<void>;
   play: () => Promise<void>;
   togglePause: () => Promise<void>;
@@ -83,14 +90,22 @@ interface PlaybackEngineValue {
   seek: (time: number) => Promise<void>;
   isSaving: boolean;
   saveCount: number;
-  save: (name?: string) => Promise<SaveResult>;
-  resumeSave: (filepath: string, label: string) => Promise<void>;
+  refreshLibrary: () => void;
+  sheetSongId: string | null;
+  setSheetSongId: (songId: string | null) => void;
+  save: (name?: string, overwrite?: boolean) => Promise<SaveResult>;
+  resumeSave: (filepath: string, label: string) => Promise<boolean>;
   loadSaveForEditing: (filepath: string, label: string) => Promise<void>;
+  loadSaveWithCurrentSettings: (filepath: string, label: string) => Promise<void>;
   loadError: string | null;
   dismissLoadError: () => void;
   playbackError: string | null;
   dismissPlaybackError: () => void;
-  playTranslatedSheet: (sheetText: string, bpm: number) => Promise<void>;
+  accessibilityMissing: boolean;
+  accessibilityNotice: boolean;
+  dismissAccessibilityNotice: () => void;
+  dismissAccessibilityMissing: () => void;
+  loadTranslatedSheet: (sheetText: string, bpm: number, songId?: string | null) => Promise<void>;
   clearSong: () => Promise<void>;
   blockedInput: string | null;
   dismissBlockedInput: () => void;
@@ -106,10 +121,6 @@ const NO_AI_CURVES = {
 };
 
 const PlaybackEngineContext = createContext<PlaybackEngineValue | null>(null);
-
-function fileNameFromPath(path: string): string {
-  return path.split(/[\\/]/).pop() ?? path;
-}
 
 function toTrackPart(name: string, noteCount: number, role: string): TrackPart {
   const roleLabel = role === "Auto-Detect" ? "Auto" : role === "Left Hand" ? "Left" : "Right";
@@ -144,6 +155,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
   const [parts, setParts] = useState<TrackPart[]>([]);
   const [selectedTracksInfo, setSelectedTracksInfo] = useState<SelectedTrackInfo[]>([]);
   const [originalBpm, setOriginalBpm] = useState(0);
+  const [sheetBpm, setSheetBpm] = useState(0);
   const [totalDuration, setTotalDuration] = useState(0);
   const [finalNotes, setFinalNotes] = useState<BackendNote[]>([]);
   const [playedNotes, setPlayedNotes] = useState<BackendNote[]>([]);
@@ -158,7 +170,10 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
   const [legacyThresholdNotice, setLegacyThresholdNotice] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const [accessibilityMissing, setAccessibilityMissing] = useState(false);
+  const [accessibilityNotice, setAccessibilityNotice] = useState(false);
   const [saveCount, setSaveCount] = useState(0);
+  const [sheetSongId, setSheetSongId] = useState<string | null>(null);
   const [pedalIntervals, setPedalIntervals] = useState<[number, number][]>([]);
   const [aiCurves, setAiCurves] = useState<ThresholdCurves | null>(null);
   const [pedalConfidence, setPedalConfidence] = useState<PedalConfidence | null>(null);
@@ -168,6 +183,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
   const defaultAiCurvesRef = useRef(defaultAiCurves);
   defaultAiCurvesRef.current = defaultAiCurves;
   const [isPlaying, setIsPlaying] = useState(false);
+  const [finishedCount, setFinishedCount] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [clock] = useState(() => new PlaybackClock({ selfTimed: !isTauri() }));
   const [liveKeys] = useState(() => new LiveKeys());
@@ -186,6 +202,24 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
   const atEndRef = useRef(false);
   const isSavingRef = useRef(false);
   const songVersionRef = useRef(0);
+  const notesJobRef = useRef<Promise<boolean> | null>(null);
+  const hasCompiledNotesRef = useRef(hasCompiledNotes);
+  hasCompiledNotesRef.current = hasCompiledNotes;
+  const selectedTracksInfoRef = useRef(selectedTracksInfo);
+  selectedTracksInfoRef.current = selectedTracksInfo;
+  const compiledNotesConfigRef = useRef(compiledNotesConfig);
+  compiledNotesConfigRef.current = compiledNotesConfig;
+  useEffect(() => {
+    if (!isTauri()) return;
+    let active = true;
+    void accessibilityIsMissing().then((missing) => {
+      if (active && missing) setAccessibilityNotice(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const playRef = useRef(play);
   playRef.current = play;
   const stopRef = useRef(stop);
@@ -236,6 +270,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
         atEndRef.current = false;
         setIsPlaying(false);
         setIsPaused(false);
+        setFinishedCount((count) => count + 1);
         appendLog("Playback finished");
       }),
       onEvent("visualizer_updated", (pitches) => liveKeys.setPitches(pitches)),
@@ -265,9 +300,13 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     const version = ++songVersionRef.current;
     setMidiFilePath(path);
     midiFilePathRef.current = path;
+    setSheetSongId(null);
     setFileName(name);
     setHasCompiledNotes(false);
     setHasCompiledPedal(false);
+    hasCompiledNotesRef.current = false;
+    selectedTracksInfoRef.current = [];
+    compiledNotesConfigRef.current = null;
     setPedalIntervals([]);
     setAiCurves(null);
     setPedalConfidence(null);
@@ -283,6 +322,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     setTimeSignatures([]);
     setMeasureBoundaries([]);
     setOriginalBpm(0);
+    setSheetBpm(0);
     appendLog(`Loading ${name}`);
     clearSnapshot();
     updateSnapshot({ file: name, source: "MIDI file" });
@@ -331,8 +371,9 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function confirmTrackSelection(selection: { index: number; role: HandRole }[]) {
+  async function selectParts(selection: { index: number; role: HandRole }[]): Promise<boolean> {
     const info: SelectedTrackInfo[] = selection.map((s) => [s.index, s.role]);
+    selectedTracksInfoRef.current = info;
     setSelectedTracksInfo(info);
     setParts(
       selection.map(({ index, role }) => {
@@ -340,10 +381,41 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
         return toTrackPart(t.name, t.note_count, role);
       }),
     );
-    await compileNotesNow(info);
+    return compileNotesNow(info);
   }
 
-  async function compileNotesNow(info: SelectedTrackInfo[], configOverride?: PlaybackConfig): Promise<boolean> {
+  async function confirmTrackSelection(selection: { index: number; role: HandRole }[]) {
+    await selectParts(selection);
+  }
+
+  async function ensureNotes(selection: { index: number; role: HandRole }[], recompileIfDirty: boolean): Promise<boolean> {
+    if (notesJobRef.current) await notesJobRef.current;
+    const job = planAndCompileNotes(selection, recompileIfDirty);
+    notesJobRef.current = job;
+    void job.finally(() => {
+      if (notesJobRef.current === job) notesJobRef.current = null;
+    });
+    return job;
+  }
+
+  async function planAndCompileNotes(selection: { index: number; role: HandRole }[], recompileIfDirty: boolean): Promise<boolean> {
+    const info: SelectedTrackInfo[] = selection.map((s) => [s.index, s.role]);
+    const plan = planNotes({
+      compiled: hasCompiledNotesRef.current,
+      sameParts: sameSelection(info, selectedTracksInfoRef.current),
+      dirty: configDiffers(configRef.current, compiledNotesConfigRef.current, NOTES_CONFIG_KEYS),
+      recompileIfDirty,
+    });
+    if (plan === "skip") return true;
+    if (plan === "recompile") return compileNotesNow(info, undefined, true);
+    return selectParts(selection);
+  }
+
+  async function compileNotesNow(
+    info: SelectedTrackInfo[],
+    configOverride?: PlaybackConfig,
+    keepCurves = false,
+  ): Promise<boolean> {
     const version = songVersionRef.current;
     const configUsed = configOverride ?? configRef.current;
     if (!isTauri()) {
@@ -355,10 +427,14 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
       setMeasureBoundaries(PREVIEW_SONG.measureBoundaries);
       setHasCompiledNotes(true);
       setHasCompiledPedal(false);
-      setCompiledNotesConfig(pickConfig(configUsed, NOTES_CONFIG_KEYS));
+      hasCompiledNotesRef.current = true;
+      compiledNotesConfigRef.current = pickConfig(configUsed, NOTES_CONFIG_KEYS);
+      setCompiledNotesConfig(compiledNotesConfigRef.current);
       setCompiledPedalConfig(null);
-      setDefaultAiCurves(null);
-      updateConfig(NO_AI_CURVES);
+      if (!keepCurves) {
+        setDefaultAiCurves(null);
+        updateConfig(NO_AI_CURVES);
+      }
       appendLog("Notes compiled successful (preview mode)");
       return true;
     }
@@ -378,10 +454,14 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
         notes: timeline.final_notes.length,
         duration: formatSnapshotDuration(timeline.total_dur),
       });
-      setCompiledNotesConfig(pickConfig(configUsed, NOTES_CONFIG_KEYS));
+      hasCompiledNotesRef.current = true;
+      compiledNotesConfigRef.current = pickConfig(configUsed, NOTES_CONFIG_KEYS);
+      setCompiledNotesConfig(compiledNotesConfigRef.current);
       setCompiledPedalConfig(null);
-      setDefaultAiCurves(null);
-      updateConfig(NO_AI_CURVES);
+      if (!keepCurves) {
+        setDefaultAiCurves(null);
+        updateConfig(NO_AI_CURVES);
+      }
       appendLog("Notes compiled successful");
       return true;
     } catch (e) {
@@ -409,6 +489,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
   const notesDirty = hasCompiledNotes && configDiffers(config, compiledNotesConfig, NOTES_CONFIG_KEYS);
   const pedalDirty = hasCompiledPedal && configDiffers(config, compiledPedalConfig, PEDAL_CONFIG_KEYS);
   const configDirty = notesDirty || pedalDirty;
+  const pedalStale = hasCompiledPedal && notesDirty;
 
   async function applyConfigChanges() {
     if (isPlayingRef.current) await stop();
@@ -478,6 +559,14 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     else setPlaybackError(String(e));
   }
 
+  async function accessibilityIsMissing(): Promise<boolean> {
+    try {
+      return (await checkAccessibilityPermission()) === "denied";
+    } catch {
+      return false;
+    }
+  }
+
   async function play() {
     if (isGeneratingPedalRef.current) return;
     setIsPaused(false);
@@ -486,6 +575,13 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
       return;
     }
     setPlaybackError(null);
+    if (await accessibilityIsMissing()) {
+      setAccessibilityMissing(true);
+      setAccessibilityNotice(true);
+      return;
+    }
+    setAccessibilityMissing(false);
+    setAccessibilityNotice(false);
     try {
       if (!hasCompiledPedal) await generatePedal();
       await invokeStartPlayback(configRef.current, midiFilePath, clock.time());
@@ -530,7 +626,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     await invokeSeekPlayback(time);
   }
 
-  async function save(name?: string): Promise<SaveResult> {
+  async function save(name?: string, overwrite = false): Promise<SaveResult> {
     if (!isTauri()) {
       appendLog("Save unavailable outside the desktop app");
       return { error: "Save unavailable outside the desktop app" };
@@ -557,6 +653,8 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
         selectedTracksInfo,
         fileName,
         name ?? defaultSaveName(fileName),
+        overwrite,
+        sheetSongId,
       );
       appendLog(`Saved to ${path}`);
       setSaveCount((c) => c + 1);
@@ -570,10 +668,10 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function resumeSave(filepath: string, label: string) {
+  async function resumeSave(filepath: string, label: string): Promise<boolean> {
     if (!isTauri()) {
       appendLog("Resume unavailable outside the desktop app");
-      return;
+      return false;
     }
     if (isPlayingRef.current) await stop();
     try {
@@ -596,6 +694,8 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
       setLegacyThresholdNotice(result.legacy_pedal_thresholds);
       setFileName(label);
       setMidiFilePath("");
+      setSheetSongId(null);
+      setSheetBpm(0);
       setParts([]);
       setSelectedTracksInfo([]);
       clearSnapshot();
@@ -606,16 +706,26 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
         pedal: `${result.pedal_count} presses`,
       });
       appendLog(`Resumed save: ${label}`);
+      return true;
     } catch (e) {
       appendLog(`Failed to resume save: ${String(e)}`);
       const blocked = blockedInputMessage(e);
       if (blocked !== null) setBlockedInput(blocked);
+      return false;
     }
   }
 
   async function loadSaveForEditing(filepath: string, label: string) {
+    await openSaveFromMidi(filepath, label, false);
+  }
+
+  async function loadSaveWithCurrentSettings(filepath: string, label: string) {
+    await openSaveFromMidi(filepath, label, true);
+  }
+
+  async function openSaveFromMidi(filepath: string, label: string, useCurrentSettings: boolean) {
     if (!isTauri()) {
-      appendLog("Load and Edit unavailable outside the desktop app");
+      appendLog(useCurrentSettings ? "Load unavailable outside the desktop app" : "Load and Edit unavailable outside the desktop app");
       return;
     }
     setLoadError(null);
@@ -624,11 +734,18 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     try {
       plan = await invokeLoadSaveForEdit(filepath);
     } catch (e) {
+      if (useCurrentSettings) {
+        appendLog(`Could not reopen ${label} with the current settings, loading it as saved: ${String(e)}`);
+        await resumeSave(filepath, label);
+        return;
+      }
       appendLog(`Failed to open ${label} for editing: ${String(e)}`);
       setLoadError(String(e));
       return;
     }
-    const settings = fromBackendConfig(plan.settings);
+    const settings = useCurrentSettings
+      ? { ...configRef.current, midi_file: plan.midi_file, pedal_curve_on: [], pedal_curve_off: [] }
+      : fromBackendConfig(plan.settings);
     const info: SelectedTrackInfo[] = plan.tracks.map((t) => [t.index, t.role]);
     const version = beginSong(plan.midi_file, fileNameFromPath(plan.midi_file));
     let parsed: ParsedMidiStructure;
@@ -636,6 +753,11 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
       parsed = await parseMidiStructure(plan.midi_file);
     } catch (e) {
       if (version !== songVersionRef.current) return;
+      if (useCurrentSettings) {
+        appendLog(`Could not read the MIDI file of ${label}, loading it as saved: ${String(e)}`);
+        await resumeSave(filepath, label);
+        return;
+      }
       appendLog(`Failed to parse MIDI: ${String(e)}`);
       setLoadError(`The MIDI file could not be read: ${String(e)}`);
       return;
@@ -645,18 +767,19 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     setOriginalBpm(parsed.initial_bpm);
     setSelectedTracksInfo(info);
     setParts(plan.tracks.map((t) => toTrackPart(t.name, t.note_count, t.role)));
-    setLegacyThresholdNotice(plan.legacy_pedal_thresholds);
+    setLegacyThresholdNotice(useCurrentSettings ? false : plan.legacy_pedal_thresholds);
     updateSnapshot({ tempo: `${Math.round(parsed.initial_bpm)} BPM` });
     updateConfig(settings);
-    appendLog(`Opened ${label} for editing`);
+    appendLog(useCurrentSettings ? `Opened ${label} with the current settings` : `Opened ${label} for editing`);
     if (await compileNotesNow(info, settings)) await compilePedalNow(settings);
   }
 
-  async function playTranslatedSheet(sheetText: string, bpm: number) {
+  async function loadTranslatedSheet(sheetText: string, bpm: number, songId: string | null = null) {
     if (!isTauri()) {
-      appendLog("Sheet playback unavailable outside the desktop app");
+      appendLog("Sheet loading unavailable outside the desktop app");
       return;
     }
+    if (isPlayingRef.current) await stop();
     try {
       const timeline = await invokeCompileNotesFromSheet(configRef.current, sheetText, bpm);
       setFinalNotes(timeline.final_notes);
@@ -674,6 +797,8 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
       updateConfig(NO_AI_CURVES);
       setFileName("Translated sheet");
       setMidiFilePath("");
+      setSheetSongId(songId);
+      setSheetBpm(bpm);
       setParts([]);
       setSelectedTracksInfo([]);
       clearSnapshot();
@@ -683,13 +808,8 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
       setIsPaused(false);
       clock.jump(0);
       setPlaybackError(null);
-      try {
-        await invokeStartPlayback(configRef.current, "", 0);
-      } catch (e) {
-        reportPlaybackStartFailure(e);
-      }
     } catch (e) {
-      appendLog(`Failed to play translated sheet: ${String(e)}`);
+      appendLog(`Failed to load translated sheet: ${String(e)}`);
     }
   }
 
@@ -708,12 +828,17 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
       }
     }
     songVersionRef.current += 1;
+    hasCompiledNotesRef.current = false;
+    selectedTracksInfoRef.current = [];
+    compiledNotesConfigRef.current = null;
     setFileName("");
     setMidiFilePath("");
+    setSheetSongId(null);
     setTracks([]);
     setParts([]);
     setSelectedTracksInfo([]);
     setOriginalBpm(0);
+    setSheetBpm(0);
     setTotalDuration(0);
     setFinalNotes([]);
     setPlayedNotes([]);
@@ -743,6 +868,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     tracks,
     parts,
     originalBpm,
+    sheetBpm,
     totalDuration,
     finalNotes,
     playedNotes,
@@ -754,13 +880,18 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     isGeneratingPedal,
     isSaving,
     saveCount,
+    refreshLibrary: () => setSaveCount((c) => c + 1),
+    sheetSongId,
+    setSheetSongId,
     pedalIntervals,
     aiCurves,
     pedalConfidence,
     configDirty,
+    pedalStale,
     defaultAiCurves,
     aiStats,
     isPlaying,
+    finishedCount,
     isPaused,
     clock,
     liveKeys,
@@ -770,6 +901,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     applyConfigChanges,
     discardConfigChanges,
     confirmTrackSelection,
+    ensureNotes,
     generatePedal,
     play,
     togglePause,
@@ -778,11 +910,16 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     save,
     resumeSave,
     loadSaveForEditing,
+    loadSaveWithCurrentSettings,
     loadError,
     dismissLoadError: () => setLoadError(null),
     playbackError,
     dismissPlaybackError: () => setPlaybackError(null),
-    playTranslatedSheet,
+    accessibilityMissing,
+    accessibilityNotice,
+    dismissAccessibilityNotice: () => setAccessibilityNotice(false),
+    dismissAccessibilityMissing: () => setAccessibilityMissing(false),
+    loadTranslatedSheet,
     clearSong,
     blockedInput,
     dismissBlockedInput: () => setBlockedInput(null),

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { IMAGE_EXTENSIONS } from "../lib/imageExtensions";
 import { save as saveDialog, open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Modal } from "../components/Modal";
 import { FileArrowDownIcon, FileArrowUpIcon, NotePencilIcon, PlusSquareIcon, TrashIcon } from "@phosphor-icons/react";
@@ -31,7 +32,6 @@ import { Button } from "../components/Button";
 import { ColorInput, Select, TextInput } from "../components/Field";
 import { DraftNumberInput } from "../components/DraftNumberInput";
 
-const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
 
 interface ThemeDialogProps {
   onClose: () => void;
@@ -279,7 +279,7 @@ export function ThemeDialog({ onClose }: ThemeDialogProps) {
             ))}
           </Select>
           <Button variant="icon" subtle title="New (duplicate current)" onClick={() => void handleNew()}>
-            <PlusSquareIcon weight="fill" />
+            <PlusSquareIcon weight="regular" />
           </Button>
           <Button
             variant="icon" subtle
