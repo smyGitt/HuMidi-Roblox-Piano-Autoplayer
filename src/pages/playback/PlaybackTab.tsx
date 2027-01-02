@@ -6,6 +6,7 @@ import { LoadedParts } from "./LoadedParts";
 import { SavedSongsPanel } from "./SavedSongsPanel";
 import { PerformanceCard } from "./PerformanceCard";
 import { VelocityCard } from "./VelocityCard";
+import { LiveDelayCard } from "./LiveDelayCard";
 import { OptionsCard } from "./OptionsCard";
 import { TempoCard } from "./TempoCard";
 import { PedalAiCard } from "./PedalAiCard";
@@ -44,7 +45,7 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
   const [subTab, setSubTab] = usePersistedState("ui_playback_subtab", 0, {
     parse: parseOneOf(TABS.map((_, index) => index)),
   });
-  const { config, updateConfig, setSongPath } = usePlaybackConfig();
+  const { config, globalConfig, updateConfig, updateGlobalConfig, setSongPath } = usePlaybackConfig();
   const engine = usePlaybackEngine();
   const { appendLog } = useLog();
 
@@ -115,8 +116,9 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
           )
         }
       >          {subTab === 0 && (            <div className="playback-tab__file-page"> <SavedSongsPanel saves={saves.slice(0, maxVisibleSaves).map((s) => ({ filepath: s.path, saveName: s.filename.replace(/\.json$/i, ""), songName: s.song_name, timeStr: formatSaveTime(s.last_accessed), }))} onRefresh={() => void refreshSaves()} onOpenAll={() => openLoadDialog(null)} onSaveClick={(save) => openLoadDialog(save.filepath)} /> </div>          )}          {subTab === 1 && (            <div className="playback-tab__playback-page">
-              <SongSettingsNote />              <div className="playback-tab__two-col">                <PerformanceCard                  config={config}                  onChange={updateConfig}                  onReset={() => updateConfig({ transpose: 0, pedal_style: "ai", pedal_before_humanize: true, hands_from_tracks: true })}                  fileHasPedal={engine.fileName ? engine.midiPedals > 0 : null}                />                <VelocityCard config={config} onChange={updateConfig} />
-<OptionsCard                  config={config}                  onChange={updateConfig}                  onReset={() => updateConfig({ use_88_key_layout: false, countdown: true, countdown_seconds: 3, auto_focus_sober: true, release_pedal_on_start: false, debug_mode: false, velocity_keys: false, velocity_curve: 1, midi_connect: false })}                />              </div>              <TempoCard                tempo={config.tempo}                originalBpm={engine.originalBpm}                onTempoChange={(v) => updateConfig({ tempo: v })}              />              <PedalAiCard
+              <SongSettingsNote />              <div className="playback-tab__two-col">                <PerformanceCard                  config={globalConfig}                  onChange={updateGlobalConfig}                  onReset={() => updateGlobalConfig({ transpose: 0, pedal_style: "ai", pedal_before_humanize: true, hands_from_tracks: true })}                  fileHasPedal={engine.fileName ? engine.midiPedals > 0 : null}                />                <VelocityCard config={globalConfig} onChange={updateGlobalConfig} />
+                <LiveDelayCard config={globalConfig} onChange={updateGlobalConfig} />
+<OptionsCard                  config={globalConfig}                  onChange={updateGlobalConfig}                  onReset={() => updateGlobalConfig({ use_88_key_layout: false, countdown: true, countdown_seconds: 3, auto_focus_sober: true, release_pedal_on_start: false, debug_mode: false, velocity_keys: false, velocity_curve: 1, midi_connect: false })}                />              </div>              <TempoCard                tempo={globalConfig.tempo}                originalBpm={engine.originalBpm}                onTempoChange={(v) => updateGlobalConfig({ tempo: v })}              />              <PedalAiCard
                 hasThresholds={engine.hasCompiledPedal && engine.aiCurves !== null}
                 confidence={engine.pedalConfidence}
                 generateEnabled={engine.hasCompiledNotes && config.pedal_style !== NO_PEDAL_STYLE}
@@ -130,7 +132,7 @@ export function PlaybackTab({ onEditTrackSelection }: PlaybackTabProps) {
                 }}
               />            </div>          )}          {subTab === 2 && (            <div className="playback-tab__humanize-page">
               <SongSettingsNote />
-              <HumanizeControls config={config} onChange={updateConfig} />            </div>          )}
+              <HumanizeControls config={globalConfig} onChange={updateGlobalConfig} />            </div>          )}
       </TabPage>
 
       <ApplyToast

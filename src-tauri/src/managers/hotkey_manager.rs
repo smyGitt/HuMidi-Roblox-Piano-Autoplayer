@@ -96,11 +96,12 @@ pub enum HotkeyAction {
     TempoUp,
     PrevSong,
     NextSong,
+    LiveEcho,
 }
 
 impl HotkeyAction {
     /// Order of the bindings, and of the list the settings page reads.
-    pub const ALL: [HotkeyAction; 8] = [
+    pub const ALL: [HotkeyAction; 9] = [
         Self::Rewind,
         Self::Skip,
         Self::VelocityDown,
@@ -109,6 +110,7 @@ impl HotkeyAction {
         Self::TempoUp,
         Self::PrevSong,
         Self::NextSong,
+        Self::LiveEcho,
     ];
 
     pub fn id(self) -> &'static str {
@@ -121,6 +123,7 @@ impl HotkeyAction {
             Self::TempoUp => "tempo_up",
             Self::PrevSong => "prev_song",
             Self::NextSong => "next_song",
+            Self::LiveEcho => "live_echo",
         }
     }
 
@@ -142,6 +145,7 @@ impl HotkeyAction {
             Self::TempoUp => "F4",
             Self::PrevSong => "F1",
             Self::NextSong => "F2",
+            Self::LiveEcho => "F5",
         })
     }
 }
@@ -164,7 +168,7 @@ pub struct HotkeyManager {
     held_mods: HashSet<Modifier>,
     listening_for_bind: bool,
     listening_for_save_bind: bool,
-    actions: [(HashSet<Modifier>, RawKey); 8],
+    actions: [(HashSet<Modifier>, RawKey); 9],
     listening_for_action: Option<HotkeyAction>,
 }
 

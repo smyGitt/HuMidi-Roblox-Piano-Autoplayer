@@ -1,9 +1,9 @@
 import type { BackendNote } from "./tauri";
 import { foldPitch, type KeyRange } from "./keyRange";
 
-export type VizHand = "left" | "right" | "other";
+export type VizHand = "left" | "right" | "other" | "echo";
 
-export const VIZ_HANDS: readonly VizHand[] = ["left", "right", "other"];
+export const VIZ_HANDS: readonly VizHand[] = ["echo", "left", "right", "other"];
 
 export interface VizNote {
   pitch: number;
@@ -15,13 +15,16 @@ export interface VizNote {
 
 export interface NoteTimeline {
   notes: readonly VizNote[];
-  maxDuration: number;
+  /** The latest end among each run of `BLOCK_SIZE` notes, so finished runs can be skipped. */
+  blockEnds: readonly number[];
 }
+
+export const BLOCK_SIZE = 64;
 
 export type TimeInterval = readonly [number, number];
 
 function toHand(hand: string): VizHand {
-  return hand === "left" || hand === "right" ? hand : "other";
+  return hand === "left" || hand === "right" || hand === "echo" ? hand : "other";
 }
 
 export function buildNoteTimeline(notes: readonly BackendNote[], range?: KeyRange): NoteTimeline {
@@ -33,9 +36,12 @@ export function buildNoteTimeline(notes: readonly BackendNote[], range?: KeyRang
     velocity: n.velocity,
   }));
   viz.sort((a, b) => a.start - b.start);
-  let maxDuration = 0;
-  for (const n of viz) maxDuration = Math.max(maxDuration, n.end - n.start);
-  return { notes: viz, maxDuration };
+  const blockEnds: number[] = [];
+  viz.forEach((n, i) => {
+    const block = Math.floor(i / BLOCK_SIZE);
+    blockEnds[block] = Math.max(blockEnds[block] ?? n.end, n.end);
+  });
+  return { notes: viz, blockEnds };
 }
 
 export function lowerBound<T>(items: readonly T[], target: number, key: (item: T) => number): number {
@@ -60,7 +66,6 @@ export function upperBound<T>(items: readonly T[], target: number, key: (item: T
   return lo;
 }
 
-const noteStart = (note: VizNote) => note.start;
 const intervalStart = (interval: TimeInterval) => interval[0];
 
 export function forEachNoteInWindow(
@@ -69,22 +74,24 @@ export function forEachNoteInWindow(
   to: number,
   visit: (note: VizNote) => void,
 ): void {
-  const { notes } = timeline;
-  for (let i = lowerBound(notes, from - timeline.maxDuration, noteStart); i < notes.length; i++) {
-    const note = notes[i];
-    if (note.start > to) break;
-    if (note.end > from) visit(note);
+  const { notes, blockEnds } = timeline;
+  for (let block = 0; block < blockEnds.length; block++) {
+    const first = block * BLOCK_SIZE;
+    if (notes[first].start > to) return;
+    // One long held note only keeps its own block alive, not everything after it.
+    if (blockEnds[block] <= from) continue;
+    const last = Math.min(first + BLOCK_SIZE, notes.length);
+    for (let i = first; i < last; i++) {
+      const note = notes[i];
+      if (note.start > to) return;
+      if (note.end > from) visit(note);
+    }
   }
 }
 
 export function activePitchesAt(timeline: NoteTimeline, time: number): Set<number> {
   const active = new Set<number>();
-  const { notes } = timeline;
-  for (let i = lowerBound(notes, time - timeline.maxDuration, noteStart); i < notes.length; i++) {
-    const note = notes[i];
-    if (note.start > time) break;
-    if (note.end > time) active.add(note.pitch);
-  }
+  forEachNoteInWindow(timeline, time, time, (note) => active.add(note.pitch));
   return active;
 }
 

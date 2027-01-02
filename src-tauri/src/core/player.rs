@@ -34,10 +34,10 @@ fn symbol_to_base(key_char: &str) -> char {
 }
 
 /// One key per velocity level, sent as Alt + key (same layout as MIDI++).
-const VELOCITY_KEYS: &[u8; 32] = b"1234567890qwertyuiopasdfghjklzxc";
+pub(crate) const VELOCITY_KEYS: &[u8; 32] = b"1234567890qwertyuiopasdfghjklzxc";
 
 /// Maps a shaped velocity (1..=127) to one of the 32 velocity keys.
-fn velocity_level(velocity: u8) -> usize {
+pub(crate) fn velocity_level(velocity: u8) -> usize {
     (f64::from(velocity - 1) / 126.0 * 31.0).round() as usize
 }
 
@@ -55,13 +55,21 @@ fn send_note(driver: &mut dyn KeyboardDriver, pitch: u8, velocity: u8) {
     send_frame(driver, [pitch / 12, pitch % 12, velocity / 12, velocity % 12]);
 }
 
-fn send_pedal(driver: &mut dyn KeyboardDriver, down: bool) {
+pub(crate) fn send_pedal(driver: &mut dyn KeyboardDriver, down: bool) {
     let value: u8 = if down { 127 } else { 0 };
     send_frame(driver, [11, 11, value / 12, value % 12]);
 }
 
+pub(crate) fn send_midi_note(driver: &mut dyn KeyboardDriver, pitch: u8, velocity: i32, config: &PlaybackConfig) {
+    send_note(driver, pitch, shaped_velocity(velocity, config));
+}
+
+pub(crate) fn send_midi_note_off(driver: &mut dyn KeyboardDriver, pitch: u8) {
+    send_note(driver, pitch, 0);
+}
+
 /// Curve, then scale, then clamp to the min/max range. Never returns 0 (note off).
-fn shaped_velocity(velocity: i32, config: &PlaybackConfig) -> u8 {
+pub(crate) fn shaped_velocity(velocity: i32, config: &PlaybackConfig) -> u8 {
     let normalized = f64::from(velocity.clamp(1, 127)) / 127.0;
     let curved = normalized.powf(config.velocity_curve.clamp(0.25, 4.0)) * 127.0;
     let scaled = curved * config.velocity_scale.clamp(1.0, 200.0) / 100.0;

@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { FloppyDiskIcon, FolderOpenIcon, MusicNoteIcon, XSquareIcon } from "@phosphor-icons/react";
+import { FloppyDiskIcon, FolderOpenIcon, XSquareIcon } from "@phosphor-icons/react";
 import { Button } from "./Button";
+import { PlaylistCover } from "./PlaylistCover";
+import { homeOf } from "../lib/playlist";
 import { usePlaybackEngine } from "../state/PlaybackEngineContext";
 import { usePlaylist } from "../state/PlaylistContext";
 import { checkSaveName, isTauri } from "../lib/tauri";
@@ -58,7 +60,7 @@ export function FileHeader() {
   return (
     <div className="file-header">
       <div className="file-header__tile">
-        <MusicNoteIcon weight="fill" />
+        <PlaylistCover cover={homeOf(playlist.playlists, engine.midiFilePath)?.cover} />
       </div>
       <div className="file-header__info">
         <Label className="file-header__name" slide>{engine.fileName || "No file loaded"}</Label>

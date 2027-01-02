@@ -1,0 +1,65 @@
+/* Two native sliders on top of each other. Only their handles take the mouse,
+   and the track with the chosen stretch is drawn by the box behind them. */
+.dual-range {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 12px;
+}
+
+.dual-range::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--bg_input) var(--low),
+    var(--accent) var(--low),
+    var(--accent) var(--high),
+    var(--bg_input) var(--high)
+  );
+}
+
+.dual-range--disabled {
+  opacity: var(--opacity-disabled);
+}
+
+.dual-range__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  outline: none;
+  pointer-events: none;
+}
+
+.dual-range__input::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: auto;
+}
+
+.dual-range__input::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: auto;
+}
+
+.dual-range__input:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--text_primary);
+}

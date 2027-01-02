@@ -1,9 +1,9 @@
 use std::time::Duration;
 
 pub const RELEASES_PAGE: &str =
-    "https://github.com/smyGitt/HuMidi-Roblox-Piano-Autoplayer/releases/latest";
+    "https://github.com/Aarchfel/HuMidi-Roblox-Piano-Autoplayer/releases/latest";
 const LATEST_RELEASE_API: &str =
-    "https://api.github.com/repos/smyGitt/HuMidi-Roblox-Piano-Autoplayer/releases/latest";
+    "https://api.github.com/repos/Aarchfel/HuMidi-Roblox-Piano-Autoplayer/releases/latest";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const USER_AGENT: &str = "HuMidi-update-check";
 const GITHUB_ACCEPT: &str = "application/vnd.github+json";

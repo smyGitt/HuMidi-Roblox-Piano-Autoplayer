@@ -106,6 +106,145 @@ mod test_articulation {
     }
 }
 
+mod test_chord_release {
+    use super::*;
+
+    fn chord(id_start: i32, pitches: &[i32], start_time: f64, duration: f64, hand: &str) -> Vec<Note> {
+        pitches
+            .iter()
+            .enumerate()
+            .map(|(i, &pitch)| note(id_start + i as i32, pitch, start_time, duration, hand))
+            .collect()
+    }
+
+    #[test]
+    fn test_off_does_nothing() {
+        let mut notes = chord(0, &[48, 52, 55, 60, 64], 0.0, 1.0, "left");
+        let orig: Vec<f64> = notes.iter().map(|n| n.duration).collect();
+        Humanizer::new(base_config()).apply_chord_release(&mut notes, "left");
+        assert_eq!(notes.iter().map(|n| n.duration).collect::<Vec<_>>(), orig);
+    }
+
+    #[test]
+    fn test_never_shifts_start_times() {
+        let mut notes = chord(0, &[48, 52, 55, 60, 64], 0.0, 1.0, "left");
+        let orig: Vec<f64> = notes.iter().map(|n| n.start_time).collect();
+        let cfg = PlaybackConfig {
+            vary_chord_release: true,
+            chord_release: 0.4,
+            chord_release_min: 0.05,
+            ..base_config()
+        };
+        Humanizer::new(cfg).apply_chord_release(&mut notes, "left");
+        assert_eq!(notes.iter().map(|n| n.start_time).collect::<Vec<_>>(), orig);
+    }
+
+    #[test]
+    fn test_duration_floor_never_below_30ms() {
+        let mut notes = chord(0, &[48, 52, 55, 60, 64], 0.0, 0.05, "left");
+        let cfg = PlaybackConfig {
+            vary_chord_release: true,
+            chord_release: 0.9,
+            chord_release_min: 0.9,
+            ..base_config()
+        };
+        Humanizer::new(cfg).apply_chord_release(&mut notes, "left");
+        assert!(notes.iter().all(|n| n.duration >= 0.030 - 1e-9));
+    }
+
+    #[test]
+    fn test_wide_held_chord_gets_cut_most_of_the_time() {
+        // Five fingers, a wide stretch, held a while: should trigger on
+        // nearly every note across many repeats.
+        let mut hits = 0;
+        let trials = 200;
+        for i in 0..trials {
+            let mut notes = chord(i * 5, &[36, 43, 48, 55, 60], 0.0, 0.8, "left");
+            let cfg = PlaybackConfig {
+                vary_chord_release: true,
+                chord_release: 0.3,
+                chord_release_min: 0.05,
+                ..base_config()
+            };
+            Humanizer::new(cfg).apply_chord_release(&mut notes, "left");
+            if notes.iter().any(|n| n.duration < 0.8 - 1e-9) {
+                hits += 1;
+            }
+        }
+        assert!(hits as f64 / trials as f64 > 0.9);
+    }
+
+    #[test]
+    fn test_short_narrow_pair_is_cut_rarely() {
+        // Two adjacent notes, quick: vary_timing already covers this, so the
+        // chord-release humanizer should rarely touch it.
+        let mut hits = 0;
+        let trials = 300;
+        for i in 0..trials {
+            let mut notes = chord(i * 2, &[60, 62], 0.0, 0.05, "left");
+            let cfg = PlaybackConfig {
+                vary_chord_release: true,
+                chord_release: 0.3,
+                chord_release_min: 0.05,
+                ..base_config()
+            };
+            Humanizer::new(cfg).apply_chord_release(&mut notes, "left");
+            if notes.iter().any(|n| n.duration < 0.05 - 1e-9) {
+                hits += 1;
+            }
+        }
+        // Each of the two notes can be cut, so about 44% of pairs are touched.
+        assert!((hits as f64 / trials as f64) < 0.55);
+    }
+
+    #[test]
+    fn test_notes_in_same_chord_vary_independently() {
+        // Across repeats, a 5-note chord's notes shouldn't all end up cut by
+        // exactly the same amount every time.
+        let mut saw_difference = false;
+        for i in 0..50 {
+            let mut notes = chord(i * 5, &[36, 43, 48, 55, 60], 0.0, 0.8, "left");
+            let cfg = PlaybackConfig {
+                vary_chord_release: true,
+                chord_release: 0.3,
+                chord_release_min: 0.05,
+                ..base_config()
+            };
+            Humanizer::new(cfg).apply_chord_release(&mut notes, "left");
+            let durations: Vec<f64> = notes.iter().map(|n| n.duration).collect();
+            if durations.windows(2).any(|w| (w[0] - w[1]).abs() > 1e-9) {
+                saw_difference = true;
+                break;
+            }
+        }
+        assert!(saw_difference);
+    }
+
+    #[test]
+    fn test_longer_notes_lose_more_in_absolute_terms() {
+        // A long held note and a short one, both wide 5-note chords: the
+        // long one's average cut, in seconds, should end up bigger.
+        let trials = 100;
+        let mut long_cut_total = 0.0;
+        let mut short_cut_total = 0.0;
+        for i in 0..trials {
+            let mut long_notes = chord(i * 10, &[36, 43, 48, 55, 60], 0.0, 1.2, "left");
+            let mut short_notes = chord(i * 10 + 5, &[36, 43, 48, 55, 60], 0.0, 0.2, "left");
+            let cfg = PlaybackConfig {
+                vary_chord_release: true,
+                chord_release: 0.3,
+                chord_release_min: 0.05,
+                ..base_config()
+            };
+            Humanizer::new(cfg.clone()).apply_chord_release(&mut long_notes, "left");
+            Humanizer::new(cfg).apply_chord_release(&mut short_notes, "left");
+            long_cut_total += long_notes.iter().map(|n| 1.2 - n.duration).sum::<f64>();
+            short_cut_total += short_notes.iter().map(|n| 0.2 - n.duration).sum::<f64>();
+        }
+        assert!(long_cut_total > short_cut_total);
+    }
+}
+
 mod test_timing {
     use super::*;
 
@@ -669,4 +808,31 @@ fn only_fast_neighbouring_notes_get_the_run_accent() {
     assert_eq!(loudness(slow.collect()), 80.0);
     assert_eq!(loudness(leaping.collect()), 80.0);
     assert!(loudness(fast_run()) > 87.0);
+}
+
+#[test]
+fn random_accuracy_stays_between_the_two_handles() {
+    let mut rng = rand::rng();
+    for _ in 0..500 {
+        let value = pick(&mut rng, true, 0.001, 0.1);
+        assert!((0.001..=0.1).contains(&value));
+    }
+    assert_eq!(pick(&mut rng, false, 0.001, 0.1), 0.1);
+    assert_eq!(pick(&mut rng, true, 0.2, 0.1), 0.1);
+}
+
+#[test]
+fn random_accuracy_holds_each_note_for_a_length_inside_the_range() {
+    let config = PlaybackConfig {
+        vary_articulation: true,
+        random_accuracy: true,
+        articulation_min: 0.5,
+        articulation: 0.9,
+        ..base_config()
+    };
+    let mut notes = notes_n(200, "right", 1.0, 1.0);
+    Humanizer::new(config).apply_to_hand(&mut notes, "right", &Default::default());
+    // The usual small variation (up to 0.1) still sits under the picked value.
+    assert!(notes.iter().all(|n| (0.4..=0.9).contains(&n.duration)));
+    assert!(notes.iter().any(|n| n.duration < 0.7));
 }

@@ -1,0 +1,148 @@
+/* --- Translator tab --- */
+
+.translator-tab__format {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+.translator-tab__workspace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  height: 100%;
+  min-height: 0;
+}
+
+.translator-tab__textarea {
+  flex: 1;
+  min-height: 0;
+  background: var(--bg_surface);
+  font-family: "Courier New", monospace;
+  font-size: var(--font-size);
+  padding: var(--space-1);
+  resize: none;
+}
+
+.translator-tab__action-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.translator-tab__end {
+  margin-left: auto;
+}
+
+.translator-tab__bpm {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text_muted);
+}
+
+.translator-tab__status {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--accent_play);
+  font-size: var(--font-size);
+}
+
+/* --- Debug tab --- */
+
+.debug-tab {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+
+.debug-tab__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  height: 100%;
+  min-width: 0;
+  padding: var(--space-2);
+  margin-right: calc(var(--space-5) + var(--border-width));
+}
+
+.debug-tab__body {
+  display: flex;
+  gap: var(--space-2);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.debug-tab__console-card {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.debug-tab__console-card .card__body {
+  flex: 1;
+  min-height: 0;
+}
+
+.debug-tab__console {
+  height: 100%;
+  overflow-y: auto;
+  background: var(--bg_input);
+  border-radius: var(--radius);
+  padding: var(--space-1);
+  font-family: "Courier New", monospace;
+  font-size: var(--font-size);
+}
+
+.debug-tab__line--warn {
+  color: var(--accent_stop);
+}
+
+.debug-tab__line--ok {
+  color: var(--accent_play);
+}
+
+.debug-tab__line--debug {
+  color: var(--text_muted);
+}
+
+.debug-tab__sidebar {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0 var(--space-1) var(--space-1);
+}
+
+.debug-tab__levels-grid,
+.debug-tab__snapshot-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.debug-tab__level-row,
+.debug-tab__snapshot-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--font-size);
+}
+
+.debug-tab__snapshot-row span:first-child {
+  color: var(--text_muted);
+}
+
+/* --- License tab --- */
+
+.license-tab__text {
+  color: var(--text_primary);
+  line-height: var(--line-height);
+  white-space: pre-wrap;
+  font-family: "Courier New", monospace;
+  font-size: var(--font-size);
+}
+

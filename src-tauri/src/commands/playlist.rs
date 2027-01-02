@@ -1,8 +1,16 @@
 //! Playlist support: songs are compiled ahead of time and kept in memory, so
 //! switching songs only swaps the finished result into the playback session.
+//! A humanized result is used once, so no two loads play the same way.
 
-use std::collections::HashMap;
+use crate::core::config::PlaybackConfig;
+use crate::core::midi::TempoMap;
+use crate::core::models::MidiTrack;
+use crate::core::pedal::model::PedalModel;
+use crate::core::session_cache;
+use crate::state::AppState;
+use crate::state::PlaybackSession;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
@@ -30,7 +38,43 @@ pub struct CachedSong {
     midi_pedal_events: Vec<(f64, bool)>,
 }
 
-static CACHE: LazyLock<Mutex<HashMap<String, Arc<CachedSong>>>> = LazyLock::new(Default::default);
+/// Oldest use first, never longer than `LIMIT`.
+static CACHE: LazyLock<Mutex<Vec<(String, Arc<CachedSong>)>>> = LazyLock::new(Default::default);
+pub const DEFAULT_PREPARED: usize = 5;
+pub const MAX_PREPARED: usize = 50;
+static LIMIT: AtomicUsize = AtomicUsize::new(DEFAULT_PREPARED);
+
+/// The entry for `key`, which becomes the most recently used one.
+fn touch<T: Clone>(cache: &mut Vec<(String, T)>, key: &str) -> Option<T> {
+    let index = cache.iter().position(|(k, _)| k == key)?;
+    let entry = cache.remove(index);
+    let found = entry.1.clone();
+    cache.push(entry);
+    Some(found)
+}
+
+/// Adds an entry and drops what no longer fits. An older result for the same
+/// file (other settings, or the file changed) would never be used again.
+fn store<T>(cache: &mut Vec<(String, T)>, file: &str, key: String, value: T, limit: usize) {
+    let same_file = format!("{file}|");
+    cache.retain(|(k, _)| !k.starts_with(&same_file));
+    cache.push((key, value));
+    trim(cache, limit);
+}
+
+fn trim<T>(cache: &mut Vec<(String, T)>, limit: usize) {
+    let extra = cache.len().saturating_sub(limit.max(1));
+    cache.drain(..extra);
+}
+
+/// How many songs may be kept prepared in memory.
+#[tauri::command]
+pub fn set_prepare_limit(limit: usize) -> Result<(), String> {
+    let limit = limit.clamp(1, MAX_PREPARED);
+    LIMIT.store(limit, Ordering::Relaxed);
+    trim(&mut *CACHE.lock().map_err(|e| e.to_string())?, limit);
+    Ok(())
+}
 /// One compile at a time: a skip to a song that is still being prepared waits
 /// for that work instead of repeating it on another core.
 static COMPILING: Mutex<()> = Mutex::new(());
@@ -81,13 +125,24 @@ pub fn compile_song(config: &PlaybackConfig, model: Option<&PedalModel>) -> Resu
     })
 }
 
+/// True when compiling the same song twice gives two different performances.
+fn is_randomised(config: &PlaybackConfig) -> bool {
+    config.vary_timing
+        || config.vary_articulation
+        || config.vary_velocity
+        || config.enable_chord_roll
+        || config.enable_drift_correction
+        || config.enable_mistakes
+        || config.vary_tempo
+}
+
 fn cached_or_compiled<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     config: &PlaybackConfig,
 ) -> Result<Arc<CachedSong>, String> {
     let key = cache_key(config);
     let lookup = || -> Result<Option<Arc<CachedSong>>, String> {
-        Ok(CACHE.lock().map_err(|e| e.to_string())?.get(&key).cloned())
+        Ok(touch(&mut *CACHE.lock().map_err(|e| e.to_string())?, &key))
     };
     if let Some(found) = lookup()? {
         return Ok(found);
@@ -99,7 +154,8 @@ fn cached_or_compiled<R: tauri::Runtime>(
     let state = app.state::<AppState>();
     let model = pedal_model_for(&state, config, || pedal_resource_path(app))?;
     let compiled = Arc::new(compile_song(config, model.as_deref())?);
-    CACHE.lock().map_err(|e| e.to_string())?.insert(key, Arc::clone(&compiled));
+    let mut cache = CACHE.lock().map_err(|e| e.to_string())?;
+    store(&mut *cache, &config.midi_file, key, Arc::clone(&compiled), LIMIT.load(Ordering::Relaxed));
     Ok(compiled)
 }
 
@@ -119,6 +175,11 @@ pub async fn load_prepared_song<R: tauri::Runtime>(
 ) -> Result<PreparedSong, String> {
     run_blocking(move || {
         let cached = cached_or_compiled(&app, &config)?;
+        // This performance is now spent; the next load gets a new one.
+        if is_randomised(&config) {
+            let spent = cache_key(&config);
+            CACHE.lock().map_err(|e| e.to_string())?.retain(|(k, _)| *k != spent);
+        }
         let state = app.state::<AppState>();
         *state.parsed_tracks.lock().map_err(|e| e.to_string())? = Some(cached.tracks.clone());
         *state.parsed_tempo_map.lock().map_err(|e| e.to_string())? = Some(cached.tempo_map.clone());
@@ -230,5 +291,51 @@ mod copy_tests {
         assert_eq!(std::fs::read_to_string(to.join("a.mid")).unwrap(), "old a");
         assert_eq!(std::fs::read_to_string(to.join("b.mid")).unwrap(), "new b");
         std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod take_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_humanized_song_is_compiled_anew_each_load() {
+        assert!(!is_randomised(&PlaybackConfig::default()));
+        for config in [
+            PlaybackConfig { vary_timing: true, ..PlaybackConfig::default() },
+            PlaybackConfig { vary_velocity: true, ..PlaybackConfig::default() },
+            PlaybackConfig { enable_mistakes: true, ..PlaybackConfig::default() },
+        ] {
+            assert!(is_randomised(&config));
+        }
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::{store, touch, trim};
+
+    fn keys(cache: &[(String, u8)]) -> Vec<&str> {
+        cache.iter().map(|(k, _)| k.as_str()).collect()
+    }
+
+    #[test]
+    fn keeps_the_most_recently_used_songs() {
+        let mut cache = Vec::new();
+        store(&mut cache, "a", "a|1".into(), 1, 2);
+        store(&mut cache, "b", "b|1".into(), 2, 2);
+        assert_eq!(touch(&mut cache, "a|1"), Some(1));
+        store(&mut cache, "c", "c|1".into(), 3, 2);
+        assert_eq!(keys(&cache), ["a|1", "c|1"]);
+        trim(&mut cache, 1);
+        assert_eq!(keys(&cache), ["c|1"]);
+    }
+
+    #[test]
+    fn replaces_the_result_made_with_old_settings() {
+        let mut cache = Vec::new();
+        store(&mut cache, "a", "a|1".into(), 1, 5);
+        store(&mut cache, "a", "a|2".into(), 2, 5);
+        assert_eq!(keys(&cache), ["a|2"]);
     }
 }

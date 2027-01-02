@@ -1,0 +1,98 @@
+/* --- Card --- */
+
+.card {
+  background: var(--bg_surface);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-panel);
+  padding: var(--space-1) var(--space-2) var(--space-1);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.card__title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.card__title {
+  font-weight: var(--font-weight-bold);
+  font-size: var(--font-size);
+  letter-spacing: var(--letter-spacing);
+  color: var(--text_muted);
+  flex: 1;
+}
+
+.card__footer {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.card__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1;
+}
+
+/* --- Toggle switch --- */
+
+.toggle-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text_primary);
+}
+
+.toggle-switch--disabled {
+  color: var(--text_muted);
+}
+
+.toggle-switch__track {
+  width: var(--space-4);
+  height: var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--text_muted);
+  position: relative;
+  transition: background var(--duration) var(--easing);
+  flex: none;
+}
+
+.toggle-switch__track--on {
+  background: var(--accent);
+}
+
+.toggle-switch__knob {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius);
+  background: var(--knob_color);
+  box-shadow: var(--knob-shadow);
+  transition: left var(--duration) var(--easing);
+}
+
+.toggle-switch__knob--on {
+  left: var(--space-2);
+}
+
+.toggle-switch__label {
+  font-size: var(--font-size);
+}
+
+/* --- Slider + spinbox --- */
+
+.slider-spinbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.slider-spinbox__suffix {
+  color: var(--text_muted);
+  width: var(--space-3);
+}
+

@@ -1,4 +1,6 @@
-import type { CSSProperties, InputHTMLAttributes, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type CSSProperties, InputHTMLAttributes, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+
+import { Menu, type Anchor } from "./Menu";
 
 const PERCENT = 100;
 const DEFAULT_RANGE_MAX = 100;
@@ -7,8 +9,92 @@ function join(base: string, className?: string) {
   return className ? `${base} ${className}` : base;
 }
 
-export function Select({ className, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select className={join("field", className)} {...rest} />;
+/**
+ * A native select whose list is drawn like every other menu: the system's own
+ * list cannot be styled. The select stays, so its value and `onChange` work as usual.
+ */
+export function Select({ className, onMouseDown, onKeyDown, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
+  const ref = useRef<HTMLSelectElement>(null);
+  const [anchor, setAnchor] = useState<Anchor | null>(null);
+  const close = () => {
+    setAnchor(null);
+    ref.current?.focus();
+  };
+
+  function open() {
+    const select = ref.current;
+    if (select && !select.disabled) setAnchor(select.getBoundingClientRect());
+  }
+
+  function choose(value: string) {
+    const select = ref.current;
+    if (!select || select.value === value) return;
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  useEffect(() => {
+    if (!anchor) return;
+    const items = () => [...document.querySelectorAll<HTMLButtonElement>("[data-floating] .menu__item")];
+    // The menu is placed after its first paint, and cannot take the focus before.
+    const frame = requestAnimationFrame(() => (items().find((i) => i.classList.contains("menu__item--active")) ?? items()[0])?.focus());
+    const onArrow = (event: KeyboardEvent) => {
+      const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+      if (!step) return;
+      event.preventDefault();
+      const all = items();
+      all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length]?.focus();
+    };
+    // Scrolling the page would leave the list behind.
+    const onScroll = (event: Event) => {
+      if (!(event.target as Element).closest?.("[data-floating]")) setAnchor(null);
+    };
+    window.addEventListener("keydown", onArrow);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("keydown", onArrow);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [anchor]);
+
+  return (
+    <>
+      <select
+        ref={ref}
+        className={join("field", className)}
+        onMouseDown={(event) => {
+          onMouseDown?.(event);
+          if (event.button !== 0) return;
+          event.preventDefault();
+          event.currentTarget.focus();
+          if (anchor) setAnchor(null);
+          else open();
+        }}
+        onKeyDown={(event) => {
+          onKeyDown?.(event);
+          if (!["Enter", " ", "ArrowDown", "ArrowUp"].includes(event.key)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          open();
+        }}
+        {...rest}
+      />
+      {anchor && (
+        <Menu
+          anchor={anchor}
+          owner={() => ref.current}
+          onClose={close}
+          items={[...(ref.current?.options ?? [])].map((option) => ({
+            label: option.text,
+            disabled: option.disabled,
+            active: option.selected,
+            onSelect: () => choose(option.value),
+          }))}
+        />
+      )}
+    </>
+  );
 }
 
 export function TextInput({ className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "type">) {

@@ -1,9 +1,10 @@
-//! Brings the Sober window to the front on KDE. A Wayland client may not
+//! Brings the game window to the front: Roblox on Windows, Sober on KDE. A Wayland client may not
 //! activate another program's window, so KWin is asked to do it with a script.
 
 use std::sync::Mutex;
 use std::time::Duration;
 
+#[cfg_attr(windows, allow(dead_code))]
 const FOCUS_SCRIPT: &str = r#"
 const windows = workspace.windowList ? workspace.windowList() : workspace.clientList();
 const sober = windows.find((w) => String(w.resourceClass).toLowerCase().includes("sober"));
@@ -73,6 +74,9 @@ fn run_script(name: &str, script: &str) -> Result<(), String> {
 }
 
 pub fn focus_sober() -> Result<(), String> {
+    #[cfg(windows)]
+    return crate::core::win_desktop::focus_roblox();
+    #[cfg(not(windows))]
     run_script("humidi-focus-sober", FOCUS_SCRIPT)
 }
 

@@ -55,6 +55,8 @@ pub struct AppState {
     pub app_config: Mutex<serde_json::Value>,
     pub theme_manager: Mutex<ThemeManager>,
     pub uinput_sink: Mutex<Option<SharedSink>>,
+    /// Set while typing is echoed or a MIDI keyboard is being played.
+    pub live_echo: Mutex<Option<crate::core::live_echo::Handle>>,
 }
 
 impl Default for AppState {
@@ -83,6 +85,7 @@ impl AppState {
             app_config: Mutex::new(app_config),
             theme_manager: Mutex::new(ThemeManager::new()),
             uinput_sink: Mutex::new(None),
+            live_echo: Mutex::new(None),
         }
     }
 }

@@ -34,11 +34,27 @@ describe("per-song settings", () => {
     expect(ctx.current.config.transpose).toBe(3);
   });
 
+  it("keeps the global settings apart from the loaded song's own", () => {
+    const ctx = setup();
+    act(() => ctx.current.setSongPath("/a.mid"));
+    act(() => ctx.current.saveSongSettings("/a.mid", { ...ctx.current.config, tempo: 130 }));
+    expect(ctx.current.globalConfig.tempo).toBe(100);
+
+    act(() => ctx.current.updateGlobalConfig({ tempo: 80 }));
+    expect(ctx.current.globalConfig.tempo).toBe(80);
+    expect(ctx.current.config.tempo).toBe(130);
+
+    act(() => ctx.current.setConfig((c) => ({ ...c, tempo: 90 })));
+    expect(ctx.current.config.tempo).toBe(130);
+    act(() => ctx.current.setSongPath("/b.mid"));
+    expect(ctx.current.config.tempo).toBe(90);
+  });
+
   it("goes back to the shared settings when forgotten", () => {
     const ctx = setup();
     act(() => ctx.current.setSongPath("/a.mid"));
     act(() => ctx.current.saveSongSettings("/a.mid", ctx.current.config));
-    act(() => ctx.current.setConfig((c) => ({ ...c, transpose: 5 })));
+    act(() => ctx.current.updateConfig({ transpose: 5 }));
     expect(ctx.current.config.transpose).toBe(5);
     act(() => ctx.current.saveSongSettings("/a.mid", null));
     expect(ctx.current.config.transpose).toBe(0);

@@ -329,7 +329,7 @@ describe("SettingsTab > Hotkey page > Linux keyboard access", () => {
     const cards = Array.from(document.querySelectorAll(".settings-tab__display > .card")).map(
       (card) => card.querySelector(".card__title")?.textContent,
     );
-    expect(cards).toEqual(["Playback Toggle", "Save Playback", "Rewind 5 seconds", "Skip 5 seconds", "Velocity volume down", "Velocity volume up", "Tempo down 5%", "Tempo up 5%", "Previous song in playlist", "Next song in playlist", KEYBOARD_CARD_TITLE]);
+    expect(cards).toEqual(["Playback Toggle", "Save Playback", "Rewind 5 seconds", "Skip 5 seconds", "Velocity volume down", "Velocity volume up", "Tempo down 5%", "Tempo up 5%", "Previous song in playlist", "Next song in playlist", "Live delay for your typing on/off", KEYBOARD_CARD_TITLE]);
   });
 
   it("turning it off persists linux_keyboard_hotkeys and flips the switch", async () => {

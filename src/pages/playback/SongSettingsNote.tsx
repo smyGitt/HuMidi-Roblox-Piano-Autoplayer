@@ -1,8 +1,8 @@
 import { usePlaybackConfig } from "../../state/PlaybackConfigContext";
 
-/** Says where a change made on this page is going. */
+/** Warns that the loaded song does not follow everything on this page. */
 export function SongSettingsNote() {
   const { hasSongSettings } = usePlaybackConfig();
   if (!hasSongSettings) return null;
-  return <p className="song-settings__note">This song has its own settings. Changes here are saved to it only.</p>;
+  return <p className="song-settings__note">These are the global settings. The loaded song plays with its own, so edit those with its song settings button.</p>;
 }

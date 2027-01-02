@@ -141,7 +141,7 @@ const PEDAL = { pedal_intervals: [[0, 1]], curve_on: [], curve_off: [], confiden
 
 function answers(overrides: Record<string, () => unknown> = {}) {
   const table: Record<string, () => unknown> = {
-    load_app_config: () => ({}),
+    load_app_config: () => ({ ui_active_page: "playback" }),
     [SAVE_DIR_COMMAND]: () => "C:/saves",
     [LIST_SAVES_COMMAND]: () => [SUMMARY],
     [LOAD_FOR_EDIT_COMMAND]: () => PLAN,

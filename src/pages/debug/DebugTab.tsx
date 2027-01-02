@@ -1,8 +1,10 @@
 import { CopySimpleIcon } from "@phosphor-icons/react";
+import { openPath } from "@tauri-apps/plugin-opener";
 import { useEffect, useMemo, useRef } from "react";
 import { Card } from "../../components/Card";
 import { ToggleSwitch } from "../../components/ToggleSwitch";
 import { useLog, type LogLevel, type SnapshotKey } from "../../state/LogContext";
+import { getLogDir, isTauri } from "../../lib/tauri";
 import { Button } from "../../components/Button";
 import { Select } from "../../components/Field";
 import { SidePanel } from "../../components/SidePanel";
@@ -25,7 +27,7 @@ const SNAPSHOT_ROWS: { key: SnapshotKey; label: string }[] = [
 ];
 
 export function DebugTab() {
-  const { entries, clear, snapshot } = useLog();
+  const { entries, clear, snapshot, appendLog } = useLog();
   const [filter, setFilter] = usePersistedState("ui_debug_filter", "All", { parse: parseOneOf(FILTER_OPTIONS) });
   const [autoScroll, setAutoScroll] = usePersistedState("ui_debug_auto_scroll", true, { parse: parseBoolean });
   const consoleRef = useRef<HTMLDivElement>(null);
@@ -55,6 +57,14 @@ export function DebugTab() {
     URL.revokeObjectURL(url);
   }
 
+  async function openLogFolder() {
+    try {
+      await openPath(await getLogDir());
+    } catch (e) {
+      appendLog(`Failed to open the log folder: ${String(e)}`);
+    }
+  }
+
   return (
     <div className="debug-tab">
       <div className="debug-tab__main">
@@ -74,6 +84,11 @@ export function DebugTab() {
                   <CopySimpleIcon weight="fill" />
                 </Button>
                 <Button onClick={exportLog}>Export Log</Button>
+                {isTauri() && (
+                  <Button onClick={() => void openLogFolder()} title="humidi.log is kept here between sessions">
+                    Open Log Folder
+                  </Button>
+                )}
               </>
             }
           >

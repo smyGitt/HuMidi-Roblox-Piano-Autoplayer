@@ -1,0 +1,137 @@
+/* --- Sidebar --- */
+
+.sidebar {
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  bottom: 0;
+  width: var(--sidebar-width);
+  z-index: var(--z-sidebar);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg_surface);
+  border-radius: var(--radius-panel);
+  overflow-y: auto;
+  overflow-x: hidden;
+  transition: width var(--duration) var(--easing);
+}
+
+.sidebar::-webkit-scrollbar {
+  width: 4px;
+}
+
+.sidebar--expanded {
+  width: var(--sidebar-width-expanded);
+}
+
+.sidebar__logo {
+  height: var(--sidebar-width);
+  min-height: var(--sidebar-width);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+}
+
+.sidebar__wordmark {
+  font-family: Georgia, serif;
+  font-size: var(--font-size);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+}
+
+.sidebar__nav {
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar__nav-label {
+  flex: none;
+}
+
+.sidebar__spacer {
+  flex: 1;
+}
+
+.status-indicator {
+  height: var(--sidebar-width);
+  min-height: var(--sidebar-width);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-1);
+  white-space: nowrap;
+  color: var(--text_muted);
+}
+
+.status-indicator__spinner {
+  position: relative;
+  width: var(--space-4);
+  height: var(--space-4);
+  flex: none;
+  color: var(--accent_stop);
+  transition: color var(--duration) var(--easing);
+  will-change: transform;
+}
+
+.status-indicator[data-status="loaded"] .status-indicator__spinner,
+.status-indicator[data-status="loading"] .status-indicator__spinner {
+  color: var(--accent_loaded);
+}
+
+.status-indicator[data-status="ready"] .status-indicator__spinner {
+  color: var(--accent_play);
+}
+
+.status-indicator__glyph {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity var(--duration) var(--easing);
+}
+
+.status-indicator__glyph[data-active="true"] {
+  opacity: 1;
+}
+
+.hourglass-indicator {
+  width: var(--space-1);
+  text-align: center;
+  color: var(--accent);
+}
+
+/* --- Page area --- */
+
+.app-page-area {
+  flex: 1;
+  min-width: 0;
+  margin-left: calc(var(--sidebar-width) + var(--space-1));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--bg_surface) 50%, var(--bg_primary));
+}
+
+.app-page-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding: var(--space-3);
+  padding-right: calc(var(--space-3) - var(--scrollbar-width));
+}
+
+.page-placeholder__title {
+  font-family: Georgia, serif;
+  font-style: italic;
+  font-size: var(--font-size);
+  font-weight: var(--font-weight-bold);
+}
+
+.page-placeholder__hint {
+  color: var(--text_muted);
+}
+

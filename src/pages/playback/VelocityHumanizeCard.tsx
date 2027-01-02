@@ -57,6 +57,14 @@ export function VelocityHumanizeCard({ config, onChange }: VelocityHumanizeCardP
           suffix=""
           decimals={0}
           onValueChange={(v) => onChange({ velocity_variance: v })}
+          range={
+            config.random_accuracy
+              ? {
+                  low: config.velocity_variance_min,
+                  onChange: (low, high) => onChange({ velocity_variance_min: low, velocity_variance: high }),
+                }
+              : undefined
+          }
         />
         {EXTRAS.map(({ key, label, max, suffix, tip }) => (
           <div className="control-row hum-row__indent" key={key}>

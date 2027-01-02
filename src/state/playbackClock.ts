@@ -3,12 +3,13 @@ const MS_PER_SECOND = 1000;
 export const MAX_EXTRAPOLATION_SECONDS = 0.25;
 
 export interface FrameScheduler {
-  request: (callback: () => void) => number;
+  /** `frameMs` is the frame's timestamp, on the same timeline as `performance.now()`. */
+  request: (callback: (frameMs?: number) => void) => number;
   cancel: (handle: number) => void;
 }
 
 const browserFrames: FrameScheduler = {
-  request: (callback) => window.requestAnimationFrame(() => callback()),
+  request: (callback) => window.requestAnimationFrame(callback),
   cancel: (handle) => window.cancelAnimationFrame(handle),
 };
 
@@ -27,6 +28,7 @@ export class PlaybackClock {
   private durationSeconds = 0;
   private rate = 1;
   private frameHandle: number | null = null;
+  private frameMs: number | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly selfTimed: boolean;
   private readonly nowMs: () => number;
@@ -40,7 +42,7 @@ export class PlaybackClock {
   }
 
   time(): number {
-    return this.clamp(this.isAdvancing() ? this.extrapolate() : this.anchorTime);
+    return this.clamp(this.isAdvancing() ? this.extrapolate(this.frameMs ?? this.nowMs()) : this.anchorTime);
   }
 
   duration(): number {
@@ -103,8 +105,8 @@ export class PlaybackClock {
     };
   };
 
-  private extrapolate(): number {
-    const elapsed = ((this.nowMs() - this.anchorMs) / MS_PER_SECOND) * this.rate;
+  private extrapolate(atMs = this.nowMs()): number {
+    const elapsed = ((atMs - this.anchorMs) / MS_PER_SECOND) * this.rate;
     return this.anchorTime + (this.selfTimed ? elapsed : Math.min(elapsed, MAX_EXTRAPOLATION_SECONDS));
   }
 
@@ -122,9 +124,16 @@ export class PlaybackClock {
     this.frameHandle = this.frames.request(this.tick);
   }
 
-  private tick = (): void => {
+  private tick = (frameMs?: number): void => {
     this.frameHandle = null;
-    for (const listener of this.listeners) listener();
+    // Sample every listener at the frame's own timestamp. Reading the wall clock here would add
+    // however late this callback happens to run, which shows up as uneven scrolling.
+    this.frameMs = frameMs ?? null;
+    try {
+      for (const listener of this.listeners) listener();
+    } finally {
+      this.frameMs = null;
+    }
     this.schedule();
   };
 

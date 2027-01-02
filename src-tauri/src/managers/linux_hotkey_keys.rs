@@ -1,13 +1,14 @@
 use crate::core::linux_keycodes::character_for_linux_code;
 use crate::managers::hotkey_manager::{Modifier, RawKey};
 
-const NAMED_KEYS: [(u16, RawKey); 30] = [
+const NAMED_KEYS: [(u16, RawKey); 31] = [
     (1, RawKey::Named("Escape")),
     (14, RawKey::Named("Backspace")),
     (15, RawKey::Named("Tab")),
     (28, RawKey::Named("Enter")),
     (29, RawKey::ModLeft(Modifier::Ctrl)),
     (42, RawKey::ModLeft(Modifier::Shift)),
+    (53, RawKey::Char('/')),
     (54, RawKey::ModRight(Modifier::Shift)),
     (56, RawKey::ModLeft(Modifier::Alt)),
     (57, RawKey::Named("Space")),

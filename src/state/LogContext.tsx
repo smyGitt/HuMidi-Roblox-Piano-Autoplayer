@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { isTauri, loadAppConfig, saveAppConfig } from "../lib/tauri";
+import { isTauri, loadAppConfig, saveAppConfig, writeLog } from "../lib/tauri";
 
 export type LogLevel = "INFO" | "DEBUG" | "WARN" | "OK";
 
@@ -89,6 +89,20 @@ export function LogProvider({ children }: { children: ReactNode }) {
     if (isTauri()) void saveAppConfig({ redact_debug_paths: v });
   }
 
+  // Errors in the interface itself never reach appendLog.
+  useEffect(() => {
+    if (!isTauri()) return;
+    const record = (message: string) => void writeLog("ERROR", message)?.catch(() => {});
+    const onError = (e: ErrorEvent) => record(`Interface error: ${e.message} (${e.filename}:${e.lineno})`);
+    const onRejection = (e: PromiseRejectionEvent) => record(`Unhandled rejection: ${String(e.reason)}`);
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onRejection);
+    return () => {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onRejection);
+    };
+  }, []);
+
   const appendLog = useCallback(
     (message: string) => {
       const trimmed = message.trim();
@@ -97,6 +111,14 @@ export function LogProvider({ children }: { children: ReactNode }) {
       const level = classify(text);
       const line = `[${timestamp()}] ${level} ${text}`;
       setEntries((prev) => [...prev.slice(-(MAX_ENTRIES - 1)), { level, line }]);
+      // The file gets the same text, so hidden paths stay hidden there too.
+      if (!isTauri()) return;
+      // A log line that cannot be written must never break what was being logged.
+      try {
+        void writeLog(level, text)?.catch(() => {});
+      } catch {
+        // Nothing to report it to.
+      }
     },
     [redactPaths],
   );

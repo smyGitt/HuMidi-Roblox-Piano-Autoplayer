@@ -1,189 +1,102 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { formatTime } from "../components/TransportBar";
 import { usePlaybackConfig } from "./PlaybackConfigContext";
 import { useLog } from "./LogContext";
 import {
   isTauri,
-  onEvent,
   parseMidiStructure,
-  compileNotes as invokeCompileNotes,
   compileNotesFromSheet as invokeCompileNotesFromSheet,
-  compilePedal as invokeCompilePedal,
   startPlayback as invokeStartPlayback,
-  togglePause as invokeTogglePause,
-  focusSober as invokeFocusSober,
-  refreshSoberFocus as invokeRefreshSoberFocus,
-  stopPlayback as invokeStopPlayback,
   setVelocity as invokeSetVelocity,
-  type HotkeyAction,
-  showOsd,
   loadPreparedSong,
-  setSpeed as invokeSetSpeed,
-  seekPlayback as invokeSeekPlayback,
   clearLoadedSong as invokeClearLoadedSong,
-  savePlayback as invokeSavePlayback,
-  resumeFromSave as invokeResumeFromSave,
-  loadSaveForEdit as invokeLoadSaveForEdit,
-  fromBackendConfig,
   getSaveDir,
   getMidiDir,
-  blockedInputMessage,
-  type TrackSummary,
-  type SelectedTrackInfo,
-  type ParsedMidiStructure,
-  type SaveEditPlan,
-  type PedalData,
-  type BackendNote,
-  type TempoEvent,
-  type TimeSignatureEvent,
-  type MeasureBoundary,
 } from "../lib/tauri";
-import { defaultSaveName } from "../lib/saveName";
-import { activePitchesAt, buildNoteTimeline, pedalActiveAt } from "../lib/noteTimeline";
-import type { HandRole } from "../dialogs/TrackSelectionDialog";
-import type { TrackPart } from "../pages/playback/LoadedParts";
-import type { PedalAiStats } from "../pages/playback/PedalAiCard";
 import { PlaybackClock } from "./playbackClock";
 import { LiveKeys } from "./liveKeys";
-import { PREVIEW_CONFIDENCE, PREVIEW_CURVES, PREVIEW_SONG } from "./previewSong";
-import type { PedalConfidence } from "../lib/pedalPreview";
 import { hasCurves, type ThresholdCurves } from "../lib/thresholdCurve";
-import { DEFAULT_CONFIG, type PlaybackConfig } from "../pages/playback/types";
+import { useLiveEcho } from "./engine/useLiveEcho";
+import { useLiveMidi } from "./engine/useLiveMidi";
 import { NOTES_CONFIG_KEYS, PEDAL_CONFIG_KEYS, configDiffers, pickConfig } from "../pages/playback/compileConfig";
+import { NO_AI_CURVES, type PlaybackEngineValue } from "./engine/types";
+import { fileNameFromPath, formatSnapshotDuration, statsFromIntervals, toTrackPart } from "./engine/format";
+import { useSongState } from "./engine/useSongState";
+import { useHotkeyActions } from "./engine/useHotkeyActions";
+import { useSoberRefocus } from "./engine/useSoberRefocus";
+import { usePreviewKeys } from "./engine/usePreviewKeys";
+import { useEngineEvents } from "./engine/useEngineEvents";
+import { useSaveActions } from "./engine/useSaveActions";
+import { useCompileActions } from "./engine/useCompileActions";
+import { usePlaybackControls } from "./engine/usePlaybackControls";
 
-interface PlaybackEngineValue {
-  fileName: string;
-  midiFilePath: string;
-  tracks: TrackSummary[];
-  parts: TrackPart[];
-  originalBpm: number;
-  /** Sustain pedal presses written in the loaded MIDI file. */
-  midiPedals: number;
-  totalDuration: number;
-  finalNotes: BackendNote[];
-  playedNotes: BackendNote[];
-  tempoEvents: TempoEvent[];
-  timeSignatures: TimeSignatureEvent[];
-  measureBoundaries: MeasureBoundary[];
-  hasCompiledNotes: boolean;
-  hasCompiledPedal: boolean;
-  isGeneratingPedal: boolean;
-  pedalIntervals: [number, number][];
-  aiCurves: ThresholdCurves | null;
-  pedalConfidence: PedalConfidence | null;
-  configDirty: boolean;
-  defaultAiCurves: ThresholdCurves | null;
-  aiStats: PedalAiStats | null;
-  isPlaying: boolean;
-  isPaused: boolean;
-  clock: PlaybackClock;
-  liveKeys: LiveKeys;
-  saveDirConfigured: boolean;
-
-  /** Loads a single picked file; several are handed back to be queued. */
-  openFileBrowser: () => Promise<string[]>;
-  playPrepared: (path: string, start: boolean) => Promise<void>;
-  loadFile: (path: string, name: string) => Promise<void>;
-  applyConfigChanges: () => Promise<void>;
-  discardConfigChanges: () => void;
-  confirmTrackSelection: (selection: { index: number; role: HandRole }[]) => Promise<void>;
-  generatePedal: () => Promise<void>;
-  play: () => Promise<void>;
-  togglePause: () => Promise<void>;
-  stop: () => Promise<void>;
-  seek: (time: number) => Promise<void>;
-  isSaving: boolean;
-  saveCount: number;
-  save: (name?: string) => Promise<SaveResult>;
-  resumeSave: (filepath: string, label: string) => Promise<void>;
-  loadSaveForEditing: (filepath: string, label: string) => Promise<void>;
-  loadError: string | null;
-  dismissLoadError: () => void;
-  playbackError: string | null;
-  dismissPlaybackError: () => void;
-  playTranslatedSheet: (sheetText: string, bpm: number) => Promise<void>;
-  clearSong: () => Promise<void>;
-  blockedInput: string | null;
-  dismissBlockedInput: () => void;
-  legacyThresholdNotice: boolean;
-  dismissLegacyThresholdNotice: () => void;
-}
-
-export type SaveResult = { path: string } | { error: string };
-
-export const NO_AI_CURVES = {
-  pedal_curve_on: DEFAULT_CONFIG.pedal_curve_on,
-  pedal_curve_off: DEFAULT_CONFIG.pedal_curve_off,
-};
+export type { SaveResult } from "./engine/types";
+export { NO_AI_CURVES };
 
 const PlaybackEngineContext = createContext<PlaybackEngineValue | null>(null);
 
-function fileNameFromPath(path: string): string {
-  return path.split(/[\\/]/).pop() ?? path;
-}
-
-function toTrackPart(name: string, noteCount: number, role: string): TrackPart {
-  const roleLabel = role === "Auto-Detect" ? "Auto" : role === "Left Hand" ? "Left" : "Right";
-  return { name, meta: `♩ ${noteCount} · ${roleLabel}` };
-}
-
-function formatSnapshotDuration(totalDur: number): string {
-  const minutes = Math.floor(totalDur / 60);
-  const seconds = Math.floor(totalDur % 60);
-  return `${minutes}:${String(seconds).padStart(2, "0")}`;
-}
-
-const SEEK_STEP_SECONDS = 5;
-const VOLUME_STEP = 10;
-const TEMPO_STEP = 5;
-
-function statsFromIntervals(intervals: [number, number][], totalDuration: number): PedalAiStats | null {
-  if (intervals.length === 0) return null;
-  const durations = intervals.map(([s, e]) => e - s);
-  const avgDur = durations.reduce((a, b) => a + b, 0) / durations.length;
-  return {
-    avgDur,
-    minDur: Math.min(...durations),
-    maxDur: Math.max(...durations),
-    pressesPerMin: totalDuration > 0 ? (intervals.length / totalDuration) * 60 : 0,
-  };
-}
-
 export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
-  const { config, updateConfig, configFor, setSongPath } = usePlaybackConfig();
+  const { config, globalConfig, updateConfig, configFor, setSongPath, hasSongSettings, saveSongSettings } = usePlaybackConfig();
   const { appendLog, updateSnapshot, clearSnapshot } = useLog();
 
-  const [fileName, setFileName] = useState("");
-  const [midiFilePath, setMidiFilePath] = useState("");
-  const [tracks, setTracks] = useState<TrackSummary[]>([]);
-  const [parts, setParts] = useState<TrackPart[]>([]);
-  const [selectedTracksInfo, setSelectedTracksInfo] = useState<SelectedTrackInfo[]>([]);
-  const [originalBpm, setOriginalBpm] = useState(0);
-  const [midiPedals, setMidiPedals] = useState(0);
-  const [totalDuration, setTotalDuration] = useState(0);
-  const [finalNotes, setFinalNotes] = useState<BackendNote[]>([]);
-  const [playedNotes, setPlayedNotes] = useState<BackendNote[]>([]);
-  const [tempoEvents, setTempoEvents] = useState<TempoEvent[]>([]);
-  const [timeSignatures, setTimeSignatures] = useState<TimeSignatureEvent[]>([]);
-  const [measureBoundaries, setMeasureBoundaries] = useState<MeasureBoundary[]>([]);
-  const [hasCompiledNotes, setHasCompiledNotes] = useState(false);
-  const [hasCompiledPedal, setHasCompiledPedal] = useState(false);
-  const [isGeneratingPedal, setIsGeneratingPedal] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
-  const [blockedInput, setBlockedInput] = useState<string | null>(null);
-  const [legacyThresholdNotice, setLegacyThresholdNotice] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [playbackError, setPlaybackError] = useState<string | null>(null);
-  const [saveCount, setSaveCount] = useState(0);
-  const [pedalIntervals, setPedalIntervals] = useState<[number, number][]>([]);
-  const [aiCurves, setAiCurves] = useState<ThresholdCurves | null>(null);
-  const [pedalConfidence, setPedalConfidence] = useState<PedalConfidence | null>(null);
-  const [compiledNotesConfig, setCompiledNotesConfig] = useState<Partial<PlaybackConfig> | null>(null);
-  const [compiledPedalConfig, setCompiledPedalConfig] = useState<Partial<PlaybackConfig> | null>(null);
-  const [defaultAiCurves, setDefaultAiCurves] = useState<ThresholdCurves | null>(null);
-  const defaultAiCurvesRef = useRef(defaultAiCurves);
-  defaultAiCurvesRef.current = defaultAiCurves;
+  const song = useSongState();
+  const {
+    fileName,
+    setFileName,
+    midiFilePath,
+    setMidiFilePath,
+    tracks,
+    setTracks,
+    parts,
+    setParts,
+    selectedTracksInfo,
+    setSelectedTracksInfo,
+    originalBpm,
+    setOriginalBpm,
+    midiPedals,
+    setMidiPedals,
+    totalDuration,
+    setTotalDuration,
+    finalNotes,
+    setFinalNotes,
+    playedNotes,
+    setPlayedNotes,
+    echoNotes,
+    setEchoNotes,
+    tempoEvents,
+    setTempoEvents,
+    timeSignatures,
+    setTimeSignatures,
+    measureBoundaries,
+    setMeasureBoundaries,
+    hasCompiledNotes,
+    setHasCompiledNotes,
+    hasCompiledPedal,
+    setHasCompiledPedal,
+    isGeneratingPedal,
+    isSaving,
+    blockedInput,
+    setBlockedInput,
+    legacyThresholdNotice,
+    setLegacyThresholdNotice,
+    loadError,
+    setLoadError,
+    playbackError,
+    setPlaybackError,
+    saveCount,
+    pedalIntervals,
+    setPedalIntervals,
+    aiCurves,
+    setAiCurves,
+    pedalConfidence,
+    setPedalConfidence,
+    compiledNotesConfig,
+    setCompiledNotesConfig,
+    compiledPedalConfig,
+    setCompiledPedalConfig,
+    defaultAiCurves,
+    setDefaultAiCurves,
+  } = song;
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [clock] = useState(() => new PlaybackClock({ selfTimed: !isTauri() }));
@@ -198,89 +111,49 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
   configRef.current = config;
   const midiFilePathRef = useRef(midiFilePath);
   midiFilePathRef.current = midiFilePath;
-  const hotkeyActionRef = useRef<(action: HotkeyAction) => void>(() => {});
-  // Live tempo in percent of what the song was compiled at. Not saved.
-  const speedRef = useRef(100);
-  const applySpeed = (percent: number) => {
-    speedRef.current = percent;
-    clock.setRate(percent / 100);
-    if (isTauri()) void invokeSetSpeed(percent / 100);
-  };
-  // Hotkeys are pressed while the game has focus, so the feedback goes to the desktop.
-  const notify = (icon: string, text: string) => {
-    void showOsd(icon, text).catch((err) => appendLog(`Error: ${String(err)}`));
-  };
-  hotkeyActionRef.current = (action) => {
-    // Handled by the playlist.
-    if (action === "prev_song" || action === "next_song") return;
-    if (action === "rewind" || action === "skip") {
-      if (!hasCompiledNotes) return;
-      const step = action === "rewind" ? -SEEK_STEP_SECONDS : SEEK_STEP_SECONDS;
-      const from = clock.time();
-      const to = Math.min(Math.max(from + step, 0), totalDuration);
-      void seek(to);
-      const moved = Math.round(Math.abs(to - from));
-      notify(
-        step < 0 ? "media-seek-backward" : "media-seek-forward",
-        `${step < 0 ? "-" : "+"}${moved}s  ·  ${formatTime(to)} / ${formatTime(totalDuration)}`,
-      );
-      return;
-    }
-    if (action === "tempo_down" || action === "tempo_up") {
-      const change = action === "tempo_down" ? -TEMPO_STEP : TEMPO_STEP;
-      const speed = Math.min(Math.max(speedRef.current + change, 50), 200);
-      applySpeed(speed);
-      const bpm = Math.round((originalBpm * config.tempo * speed) / 10_000);
-      const text = bpm > 0 ? `Tempo ${speed}%  ·  ${bpm} BPM` : `Tempo ${speed}%`;
-      appendLog(text);
-      notify(change < 0 ? "media-seek-backward" : "media-seek-forward", text);
-      return;
-    }
-    if (!config.midi_connect && !config.velocity_keys) {
-      notify("dialog-information", "Velocity is off: enable MIDI Connect Output");
-      return;
-    }
-    const step = action === "velocity_down" ? -VOLUME_STEP : VOLUME_STEP;
-    const volume = Math.min(Math.max(config.velocity_scale + step, 10), 150);
-    updateConfig({ velocity_scale: volume });
-    appendLog(`Velocity volume ${volume}%`);
-    const cap = config.velocity_max < 127 ? `  ·  max ${config.velocity_max}` : "";
-    notify(step < 0 ? "audio-volume-low" : "audio-volume-high", `Velocity ${volume}%${cap}`);
-  };
+  const isGeneratingPedalRef = useRef(false);
+  const atEndRef = useRef(false);
+  const { play, togglePause, stop, seek, reportPlaybackStartFailure } = usePlaybackControls({
+    song,
+    configRef,
+    clock,
+    atEndRef,
+    isGeneratingPedalRef,
+    isPaused,
+    setIsPlaying,
+    setIsPaused,
+    appendLog,
+    // Declared further down; only called once a render has finished.
+    generatePedal: () => generatePedal(),
+  });
+  const { hotkeyActionRef, speedRef } = useHotkeyActions({
+    clock,
+    config,
+    updateConfig,
+    appendLog,
+    hasCompiledNotes,
+    totalDuration,
+    originalBpm,
+    seek,
+  });
   const updateConfigRef = useRef(updateConfig);
   updateConfigRef.current = updateConfig;
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
-  const isGeneratingPedalRef = useRef(false);
-  const atEndRef = useRef(false);
   const isSavingRef = useRef(false);
   const songVersionRef = useRef(0);
   const playRef = useRef(play);
   playRef.current = play;
   const stopRef = useRef(stop);
   stopRef.current = stop;
-  // After a pause, stop or the end of a song, so that Sober accepts text again.
-  // The wait lets the last key releases arrive, and skipping to another song
-  // starts playing again within it.
-  const needsRefocusRef = useRef(false);
-  useEffect(() => {
-    if (running) {
-      needsRefocusRef.current = true;
-      return;
-    }
-    if (!needsRefocusRef.current) return;
-    const timer = setTimeout(() => {
-      needsRefocusRef.current = false;
-      if (!isTauri() || !configRef.current.auto_focus_sober) return;
-      void invokeRefreshSoberFocus().catch((e) => appendLog(`Could not refocus Sober: ${String(e)}`));
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [running]);
+  useSoberRefocus(running, configRef, appendLog);
+  // What you play yourself belongs to no song, so it follows the global settings the page shows.
+  useLiveEcho(globalConfig);
+  useLiveMidi(globalConfig);
 
   const togglePauseRef = useRef(togglePause);
   togglePauseRef.current = togglePause;
-  const saveRef = useRef(save);
-  saveRef.current = save;
+  const saveRef = useRef<() => unknown>(() => {});
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -306,61 +179,22 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     clock.setDuration(totalDuration);
   }, [clock, totalDuration]);
 
-  const previewTimeline = useMemo(() => buildNoteTimeline(playedNotes), [playedNotes]);
+  usePreviewKeys(clock, liveKeys, running, playedNotes, pedalIntervals);
 
-  useEffect(() => {
-    if (isTauri()) return;
-    if (!running) {
-      liveKeys.clear();
-      return;
-    }
-    const simulateKeys = () => {
-      const time = clock.time();
-      liveKeys.setPitches(activePitchesAt(previewTimeline, time));
-      liveKeys.setPedal(pedalActiveAt(pedalIntervals, time));
-    };
-    simulateKeys();
-    return clock.subscribe(simulateKeys);
-  }, [clock, liveKeys, running, previewTimeline, pedalIntervals]);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    const unlisten: Promise<() => void>[] = [
-      onEvent("status_updated", (msg) => appendLog(msg)),
-      onEvent("progress_updated", (t) => clock.report(t)),
-      onEvent("playback_finished", () => {
-        atEndRef.current = false;
-        setIsPlaying(false);
-        setIsPaused(false);
-        appendLog("Playback finished");
-      }),
-      onEvent("visualizer_updated", (pitches) => liveKeys.setPitches(pitches)),
-      onEvent("pedal_updated", (active) => liveKeys.setPedal(active)),
-      onEvent("auto_paused", () => {
-        atEndRef.current = true;
-        setIsPaused(true);
-      }),
-      onEvent("error_occurred", (msg) => appendLog(`Error: ${msg}`)),
-      onEvent("playback_started", () => {
-        // Each playback thread starts at 100%.
-        if (speedRef.current !== 100) void invokeSetSpeed(speedRef.current / 100);
-        atEndRef.current = false;
-        setIsPlaying(true);
-      }),
-      onEvent("hotkey_toggle_requested", () => {
-        void (isPlayingRef.current ? togglePauseRef.current() : playRef.current());
-      }),
-      onEvent("hotkey_action_requested", (action) => {
-        hotkeyActionRef.current(action);
-      }),
-      onEvent("hotkey_save_requested", () => {
-        void saveRef.current();
-      }),
-    ];
-    return () => {
-      unlisten.forEach((p) => p.then((fn) => fn()));
-    };
-  }, [appendLog, clock, liveKeys]);
+  useEngineEvents({
+    appendLog,
+    clock,
+    liveKeys,
+    setIsPlaying,
+    setIsPaused,
+    atEndRef,
+    speedRef,
+    isPlayingRef,
+    togglePauseRef,
+    playRef,
+    saveRef,
+    hotkeyActionRef,
+  });
 
   const beginSong = useCallback((path: string, name: string): number => {
     const version = ++songVersionRef.current;
@@ -383,6 +217,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     setSelectedTracksInfo([]);
     setFinalNotes([]);
     setPlayedNotes([]);
+    setEchoNotes([]);
     setTempoEvents([]);
     setTimeSignatures([]);
     setMeasureBoundaries([]);
@@ -449,6 +284,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
       setTotalDuration(timeline.total_dur);
       setFinalNotes(timeline.final_notes);
       setPlayedNotes(timeline.played_notes);
+      setEchoNotes(timeline.echo_notes ?? []);
       setTempoEvents(timeline.tempo_events);
       setTimeSignatures(timeline.time_signatures);
       setMeasureBoundaries(timeline.measure_boundaries);
@@ -502,80 +338,17 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     return files.length > 1 ? files : [];
   }
 
-  async function confirmTrackSelection(selection: { index: number; role: HandRole }[]) {
-    const info: SelectedTrackInfo[] = selection.map((s) => [s.index, s.role]);
-    setSelectedTracksInfo(info);
-    setParts(
-      selection.map(({ index, role }) => {
-        const t = tracks.find((tr) => tr.index === index)!;
-        return toTrackPart(t.name, t.note_count, role);
-      }),
-    );
-    await compileNotesNow(info);
-  }
-
-  async function compileNotesNow(info: SelectedTrackInfo[], configOverride?: PlaybackConfig): Promise<boolean> {
-    const version = songVersionRef.current;
-    const configUsed = configOverride ?? configRef.current;
-    if (!isTauri()) {
-      setTotalDuration(PREVIEW_SONG.totalDuration);
-      setFinalNotes(PREVIEW_SONG.notes);
-      setPlayedNotes(PREVIEW_SONG.notes);
-      setTempoEvents(PREVIEW_SONG.tempoEvents);
-      setTimeSignatures([]);
-      setMeasureBoundaries(PREVIEW_SONG.measureBoundaries);
-      setHasCompiledNotes(true);
-      setHasCompiledPedal(false);
-      setCompiledNotesConfig(pickConfig(configUsed, NOTES_CONFIG_KEYS));
-      setCompiledPedalConfig(null);
-      setDefaultAiCurves(null);
-      updateConfig(NO_AI_CURVES);
-      appendLog("Notes compiled successful (preview mode)");
-      return true;
-    }
-    try {
-      const timeline = await invokeCompileNotes(configUsed, midiFilePathRef.current, info);
-      if (version !== songVersionRef.current) return false;
-      setTotalDuration(timeline.total_dur);
-      setFinalNotes(timeline.final_notes);
-      setPlayedNotes(timeline.played_notes);
-      setTempoEvents(timeline.tempo_events);
-      setTimeSignatures(timeline.time_signatures);
-      setMeasureBoundaries(timeline.measure_boundaries);
-      setHasCompiledNotes(true);
-      setHasCompiledPedal(false);
-      updateSnapshot({
-        tracks: info.length,
-        notes: timeline.final_notes.length,
-        duration: formatSnapshotDuration(timeline.total_dur),
-      });
-      setCompiledNotesConfig(pickConfig(configUsed, NOTES_CONFIG_KEYS));
-      setCompiledPedalConfig(null);
-      setDefaultAiCurves(null);
-      updateConfig(NO_AI_CURVES);
-      appendLog("Notes compiled successful");
-      return true;
-    } catch (e) {
-      if (version !== songVersionRef.current) return false;
-      appendLog(`Failed to compile notes: ${String(e)}`);
-      const blocked = blockedInputMessage(e);
-      if (blocked !== null) {
-        setBlockedInput(blocked);
-        await clearSong();
-      }
-      return false;
-    }
-  }
-
-  function captureDefaultCurves(curves: ThresholdCurves) {
-    if (defaultAiCurvesRef.current === null) {
-      setDefaultAiCurves(curves);
-    }
-  }
-
-  async function generatePedal() {
-    await compilePedalNow();
-  }
+  const { confirmTrackSelection, compileNotesNow, generatePedal, compilePedalNow } = useCompileActions({
+    song,
+    configRef,
+    midiFilePathRef,
+    songVersionRef,
+    isGeneratingPedalRef,
+    updateConfig,
+    appendLog,
+    updateSnapshot,
+    clearSong,
+  });
 
   const notesDirty = hasCompiledNotes && configDiffers(config, compiledNotesConfig, NOTES_CONFIG_KEYS);
   const pedalDirty = hasCompiledPedal && configDiffers(config, compiledPedalConfig, PEDAL_CONFIG_KEYS);
@@ -591,241 +364,17 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  // Whether the compiled song used its own settings. Held while there are changes waiting.
+  const compiledWithOwnRef = useRef(false);
+  useEffect(() => {
+    if (!configDirty) compiledWithOwnRef.current = hasSongSettings;
+  }, [configDirty, hasSongSettings]);
+
   function discardConfigChanges() {
-    updateConfig({ ...compiledNotesConfig, ...compiledPedalConfig });
-  }
-
-  async function compilePedalNow(configOverride?: PlaybackConfig): Promise<PedalData | null> {
-    if (!isTauri()) {
-      const previewCurves = { on: PREVIEW_CURVES.on, off: PREVIEW_CURVES.off };
-      const previewCurveConfig = { pedal_curve_on: previewCurves.on, pedal_curve_off: previewCurves.off };
-      setPedalIntervals(PREVIEW_SONG.pedalIntervals);
-      setAiCurves(previewCurves);
-      setPedalConfidence(PREVIEW_CONFIDENCE);
-      setCompiledPedalConfig({ ...pickConfig(configOverride ?? configRef.current, PEDAL_CONFIG_KEYS), ...previewCurveConfig });
-      captureDefaultCurves(previewCurves);
-      updateConfig(previewCurveConfig);
-      setHasCompiledPedal(true);
-      appendLog("Pedal compiled successful (preview mode)");
-      return null;
-    }
-    if (isGeneratingPedalRef.current) return null;
-    isGeneratingPedalRef.current = true;
-    setIsGeneratingPedal(true);
-    try {
-      const configUsed = configOverride ?? configRef.current;
-      const data = await invokeCompilePedal(configUsed, midiFilePathRef.current);
-      const curves: ThresholdCurves = { on: data.curve_on, off: data.curve_off };
-      const hasAiCurves = hasCurves(curves);
-      const curveConfig = hasAiCurves
-        ? { pedal_curve_on: curves.on, pedal_curve_off: curves.off }
-        : NO_AI_CURVES;
-      setPedalIntervals(data.pedal_intervals);
-      setAiCurves(hasAiCurves ? curves : null);
-      setPedalConfidence(
-        data.confidence.length > 0 ? { values: data.confidence, fps: data.confidence_fps } : null,
-      );
-      if (hasAiCurves) captureDefaultCurves(curves);
-      setHasCompiledPedal(true);
-      setCompiledPedalConfig({ ...pickConfig(configUsed, PEDAL_CONFIG_KEYS), ...curveConfig });
-      if (!hasAiCurves) setDefaultAiCurves(null);
-      updateConfig(curveConfig);
-      updateSnapshot({ pedal: `${data.pedal_intervals.length} presses` });
-      appendLog("Pedal compiled successful");
-      return data;
-    } catch (e) {
-      appendLog(`Failed to compile pedal: ${String(e)}`);
-      return null;
-    } finally {
-      isGeneratingPedalRef.current = false;
-      setIsGeneratingPedal(false);
-    }
-  }
-
-  function reportPlaybackStartFailure(e: unknown) {
-    appendLog(`Failed to start playback: ${String(e)}`);
-    const blocked = blockedInputMessage(e);
-    if (blocked !== null) setBlockedInput(blocked);
-    else setPlaybackError(String(e));
-  }
-
-  async function play() {
-    if (isGeneratingPedalRef.current) return;
-    setIsPaused(false);
-    if (!isTauri()) {
-      setIsPlaying((p) => !p);
-      return;
-    }
-    setPlaybackError(null);
-    try {
-      if (!hasCompiledPedal) await generatePedal();
-      await invokeStartPlayback(configRef.current, midiFilePath, clock.time());
-    } catch (e) {
-      reportPlaybackStartFailure(e);
-    }
-  }
-
-  async function togglePause() {
-    if (!isTauri()) {
-      setIsPlaying((p) => !p);
-      return;
-    }
-    if (atEndRef.current) {
-      atEndRef.current = false;
-      clock.jump(0);
-      await invokeSeekPlayback(0);
-    }
-    // Resuming types again, so the game needs the focus back first.
-    if (isPaused && configRef.current.auto_focus_sober) {
-      await invokeFocusSober().catch((e) => appendLog(`Could not focus Sober: ${String(e)}`));
-    }
-    setIsPaused((p) => !p);
-    await invokeTogglePause();
-  }
-
-  async function stop() {
-    setIsPaused(false);
-    if (!isTauri()) {
-      setIsPlaying(false);
-      clock.jump(0);
-      return;
-    }
-    atEndRef.current = false;
-    await invokeStopPlayback();
-    clock.jump(0);
-  }
-
-  async function seek(time: number) {
-    if (!isTauri()) {
-      clock.jump(time);
-      return;
-    }
-    atEndRef.current = false;
-    clock.jump(time);
-    await invokeSeekPlayback(time);
-  }
-
-  async function save(name?: string): Promise<SaveResult> {
-    if (!isTauri()) {
-      appendLog("Save unavailable outside the desktop app");
-      return { error: "Save unavailable outside the desktop app" };
-    }
-    if (isSavingRef.current) return { error: "A save is already in progress." };
-    if (isGeneratingPedalRef.current) return { error: "Pedal is still generating." };
-    isSavingRef.current = true;
-    setIsSaving(true);
-    try {
-      let saveConfig = configRef.current;
-      if (!hasCompiledPedal) {
-        const data = await compilePedalNow();
-        if (data && data.curve_on.length > 0 && data.curve_off.length > 0) {
-          saveConfig = {
-            ...saveConfig,
-            pedal_curve_on: data.curve_on,
-            pedal_curve_off: data.curve_off,
-          };
-        }
-      }
-      const path = await invokeSavePlayback(
-        saveConfig,
-        midiFilePath,
-        selectedTracksInfo,
-        fileName,
-        name ?? defaultSaveName(fileName),
-      );
-      appendLog(`Saved to ${path}`);
-      setSaveCount((c) => c + 1);
-      return { path };
-    } catch (e) {
-      appendLog(`Failed to save: ${String(e)}`);
-      return { error: String(e) };
-    } finally {
-      isSavingRef.current = false;
-      setIsSaving(false);
-    }
-  }
-
-  async function resumeSave(filepath: string, label: string) {
-    if (!isTauri()) {
-      appendLog("Resume unavailable outside the desktop app");
-      return;
-    }
-    if (isPlayingRef.current) await stop();
-    try {
-      const result = await invokeResumeFromSave(filepath);
-      setFinalNotes(result.final_notes);
-      setPlayedNotes(result.played_notes);
-      setTotalDuration(result.total_dur);
-      setTempoEvents(result.tempo_events);
-      setTimeSignatures(result.time_signatures);
-      setMeasureBoundaries(result.measure_boundaries);
-      setHasCompiledNotes(true);
-      setHasCompiledPedal(true);
-      setPedalIntervals(result.pedal_intervals);
-      setAiCurves(null);
-      setPedalConfidence(null);
-      setCompiledNotesConfig(null);
-      setCompiledPedalConfig(null);
-      setDefaultAiCurves(null);
-      updateConfig({ pedal_curve_on: result.pedal_curve_on, pedal_curve_off: result.pedal_curve_off });
-      setLegacyThresholdNotice(result.legacy_pedal_thresholds);
-      setFileName(label);
-      setMidiFilePath("");
-      setParts([]);
-      setSelectedTracksInfo([]);
-      clearSnapshot();
-      updateSnapshot({
-        file: label,
-        source: "Save file",
-        tracks: result.track_count,
-        pedal: `${result.pedal_count} presses`,
-      });
-      appendLog(`Resumed save: ${label}`);
-    } catch (e) {
-      appendLog(`Failed to resume save: ${String(e)}`);
-      const blocked = blockedInputMessage(e);
-      if (blocked !== null) setBlockedInput(blocked);
-    }
-  }
-
-  async function loadSaveForEditing(filepath: string, label: string) {
-    if (!isTauri()) {
-      appendLog("Load and Edit unavailable outside the desktop app");
-      return;
-    }
-    setLoadError(null);
-    if (isPlayingRef.current) await stop();
-    let plan: SaveEditPlan;
-    try {
-      plan = await invokeLoadSaveForEdit(filepath);
-    } catch (e) {
-      appendLog(`Failed to open ${label} for editing: ${String(e)}`);
-      setLoadError(String(e));
-      return;
-    }
-    const settings = fromBackendConfig(plan.settings);
-    const info: SelectedTrackInfo[] = plan.tracks.map((t) => [t.index, t.role]);
-    const version = beginSong(plan.midi_file, fileNameFromPath(plan.midi_file));
-    let parsed: ParsedMidiStructure;
-    try {
-      parsed = await parseMidiStructure(plan.midi_file);
-    } catch (e) {
-      if (version !== songVersionRef.current) return;
-      appendLog(`Failed to parse MIDI: ${String(e)}`);
-      setLoadError(`The MIDI file could not be read: ${String(e)}`);
-      return;
-    }
-    if (version !== songVersionRef.current) return;
-    setTracks(parsed.tracks);
-    setOriginalBpm(parsed.initial_bpm);
-    setMidiPedals(parsed.midi_pedals);
-    setSelectedTracksInfo(info);
-    setParts(plan.tracks.map((t) => toTrackPart(t.name, t.note_count, t.role)));
-    setLegacyThresholdNotice(plan.legacy_pedal_thresholds);
-    updateSnapshot({ tempo: `${Math.round(parsed.initial_bpm)} BPM` });
-    updateConfig(settings);
-    appendLog(`Opened ${label} for editing`);
-    if (await compileNotesNow(info, settings)) await compilePedalNow(settings);
+    const compiled = { ...compiledNotesConfig, ...compiledPedalConfig };
+    // Undoing "Use default settings" gives the song its own back, rather than writing them globally.
+    if (compiledWithOwnRef.current && !hasSongSettings) saveSongSettings(midiFilePath, { ...config, ...compiled });
+    updateConfig(compiled);
   }
 
   async function playTranslatedSheet(sheetText: string, bpm: number) {
@@ -837,6 +386,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
       const timeline = await invokeCompileNotesFromSheet(configRef.current, sheetText, bpm);
       setFinalNotes(timeline.final_notes);
       setPlayedNotes(timeline.played_notes);
+      setEchoNotes(timeline.echo_notes ?? []);
       setTotalDuration(timeline.total_dur);
       setTempoEvents(timeline.tempo_events);
       setTimeSignatures(timeline.time_signatures);
@@ -894,6 +444,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     setTotalDuration(0);
     setFinalNotes([]);
     setPlayedNotes([]);
+    setEchoNotes([]);
     setTempoEvents([]);
     setTimeSignatures([]);
     setMeasureBoundaries([]);
@@ -912,6 +463,25 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     appendLog("Cleared the loaded song");
   }
 
+  const { save, resumeSave, loadSaveForEditing } = useSaveActions({
+    song,
+    configRef,
+    updateConfig,
+    appendLog,
+    clearSnapshot,
+    updateSnapshot,
+    stop,
+    compileNotesNow,
+    compilePedalNow,
+    beginSong,
+    isSavingRef,
+    isGeneratingPedalRef,
+    isPlayingRef,
+    songVersionRef,
+  });
+  // The hotkey listener reaches save through a ref.
+  saveRef.current = save;
+
   const aiStats = useMemo(() => statsFromIntervals(pedalIntervals, totalDuration), [pedalIntervals, totalDuration]);
 
   const value: PlaybackEngineValue = {
@@ -924,6 +494,7 @@ export function PlaybackEngineProvider({ children }: { children: ReactNode }) {
     totalDuration,
     finalNotes,
     playedNotes,
+    echoNotes,
     tempoEvents,
     timeSignatures,
     measureBoundaries,

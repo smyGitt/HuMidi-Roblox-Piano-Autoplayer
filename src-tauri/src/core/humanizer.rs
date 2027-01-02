@@ -18,9 +18,27 @@ const RUSH_GAP_NONE: f64 = 0.2;
 const RUSH_REACH_NEAR: f64 = 4.0;
 const RUSH_REACH_FAR: f64 = 12.0;
 
+// Semitones: a chord under this spans one hand position; past this the
+// stretch between its notes already reads as a reach.
+const LIFT_REACH_NEAR: f64 = 3.0;
+const LIFT_REACH_FAR: f64 = 14.0;
+// Notes struck together: at or under this it's barely a chord; at or over
+// this it's a full-hand position that has to let go to move on.
+const LIFT_SIZE_NEAR: f64 = 1.0;
+const LIFT_SIZE_FAR: f64 = 5.0;
+// Seconds: a note shorter than this is too quick to taper; one held past
+// the second is fully free to.
+const LIFT_HOLD_SHORT: f64 = 0.12;
+const LIFT_HOLD_LONG: f64 = 0.6;
+
 /// 1 at or below `full`, 0 at or above `none`, linear between.
 fn fade(value: f64, full: f64, none: f64) -> f64 {
     ((none - value) / (none - full)).clamp(0.0, 1.0)
+}
+
+/// 0 at or below `low`, 1 at or above `high`, linear between.
+fn rise(value: f64, low: f64, high: f64) -> f64 {
+    ((value - low) / (high - low)).clamp(0.0, 1.0)
 }
 
 pub fn round_resync_key(t: f64) -> i64 {
@@ -35,6 +53,15 @@ fn sample_gaussian(rng: &mut impl Rng, mean: f64, std_dev: f64) -> f64 {
     let u2: f64 = rng.random::<f64>();
     let z0 = (-2.0 * u1.ln()).sqrt() * (2.0 * PI * u2).cos();
     mean + z0 * std_dev
+}
+
+/// With "Random Accuracy" on, a value anywhere between `low` and `high`, picked
+/// again for every chord; otherwise `high`, the plain slider.
+fn pick(rng: &mut impl Rng, random: bool, low: f64, high: f64) -> f64 {
+    if !random || low >= high {
+        return high;
+    }
+    rng.random_range(low..=high)
 }
 
 pub struct Humanizer {
@@ -63,11 +90,7 @@ impl Humanizer {
         }
 
         let groups = get_time_group_indices(notes);
-        let timing_sigma = if vary_timing {
-            self.config.timing_variance
-        } else {
-            0.0
-        };
+        let random = self.config.random_accuracy;
 
         let mut rng = rand::rng();
 
@@ -95,7 +118,8 @@ impl Humanizer {
             if vary_timing {
                 // Fast passages get less jitter: a note never moves more than a
                 // quarter of the way to its neighbour.
-                let sigma = timing_sigma.min(nearest_gap / 8.0);
+                let amount = pick(&mut rng, random, self.config.timing_variance_min, self.config.timing_variance);
+                let sigma = amount.min(nearest_gap / 8.0);
                 timing_offset = sample_gaussian(&mut rng, 0.0, sigma);
                 timing_offset = timing_offset.clamp(-2.0 * sigma, 2.0 * sigma);
             }
@@ -122,7 +146,7 @@ impl Humanizer {
             }
 
             let articulation_scale = if vary_articulation {
-                let base = self.config.articulation;
+                let base = pick(&mut rng, random, self.config.articulation_min, self.config.articulation);
                 Some(base - rng.random::<f64>() * 0.1)
             } else {
                 None
@@ -163,13 +187,55 @@ impl Humanizer {
         }
     }
 
+    /// Shortens the tail of a note or chord that looks like a hand about to
+    /// let go and move on: the more fingers are down, the wider they're
+    /// stretched, or the longer the note is held, the more it gets eaten,
+    /// and every note in a chord loses its own amount so the release comes
+    /// out staggered rather than a single flat cut.
+    pub fn apply_chord_release(&mut self, notes: &mut [Note], _hand: &str) {
+        if !self.config.vary_chord_release {
+            return;
+        }
+        let random = self.config.random_accuracy;
+        let most = self.config.chord_release.clamp(0.0, 0.9);
+        let least = self.config.chord_release_min.clamp(0.0, most);
+        if most <= 0.0 {
+            return;
+        }
+        let mut rng = rand::rng();
+
+        for group in get_time_group_indices(notes) {
+            let lo = group.iter().map(|&i| notes[i].pitch).min().unwrap_or(0);
+            let hi = group.iter().map(|&i| notes[i].pitch).max().unwrap_or(0);
+            let size_term = rise(group.len() as f64, LIFT_SIZE_NEAR, LIFT_SIZE_FAR);
+            let reach_term = rise(f64::from(hi - lo), LIFT_REACH_NEAR, LIFT_REACH_FAR);
+            // A wide or many-fingered chord already reads as a hand position
+            // about to move; a lone note only reads that way once it's held.
+            let shape = size_term.max(reach_term);
+
+            for &idx in &group {
+                let hold_term = rise(notes[idx].duration, LIFT_HOLD_SHORT, LIFT_HOLD_LONG);
+                let strength = shape.max(hold_term);
+                if rng.random::<f64>() >= strength {
+                    continue;
+                }
+                let ceiling = pick(&mut rng, random, least, most) * strength;
+                let cut_fraction = rng.random_range(0.0..=ceiling);
+                let duration = notes[idx].duration;
+                notes[idx].duration = (duration * (1.0 - cut_fraction)).max(0.03);
+            }
+        }
+    }
+
     /// Shapes loudness like a player: it wanders gently from note to note, the
     /// top of the right hand sings out and the left hand sits back.
     pub fn apply_velocity(&mut self, notes: &mut [Note], hand: &str) {
         if !self.config.vary_velocity {
             return;
         }
-        let sigma = self.config.velocity_variance.clamp(0.0, 30.0);
+        let random = self.config.random_accuracy;
+        let most = self.config.velocity_variance.clamp(0.0, 30.0);
+        let least = self.config.velocity_variance_min.clamp(0.0, 30.0);
         let smooth = self.config.velocity_smoothness.clamp(0.0, 95.0) / 100.0;
         let accent = self.config.melody_accent.clamp(0.0, 30.0);
         let softer = self.config.left_hand_softness.clamp(0.0, 30.0);
@@ -188,6 +254,7 @@ impl Humanizer {
             });
             previous = Some((start, pitch));
             tension = 0.6 * tension + 0.4 * hurried;
+            let sigma = pick(&mut rng, random, least, most);
             // Each step keeps `smooth` of the last one, at the same overall spread.
             let step = sample_gaussian(&mut rng, 0.0, sigma);
             wander = (smooth * wander + (1.0 - smooth * smooth).sqrt() * step).clamp(-2.0 * sigma, 2.0 * sigma);

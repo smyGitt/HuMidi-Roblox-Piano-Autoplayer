@@ -4,7 +4,8 @@ use rand::Rng;
 
 use crate::core::config::PlaybackConfig;
 use crate::core::humanizer::{round_resync_key, Humanizer};
-use crate::core::midi::KeyMapper;
+use crate::core::midi::{KeyMapper, TempoMap};
+use crate::core::mistakes::mistake_weights;
 use crate::core::models::{KeyEvent, MusicalSection, Note};
 use crate::core::pedal::model::PedalModel;
 use crate::core::pedal::{self, AiThresholds};
@@ -65,6 +66,59 @@ fn slip_is_clear(mapper: &KeyMapper, notes: &[Note], played: &[Note], at: usize,
     played.iter().filter(|o| together(o)).all(free)
 }
 
+/// Longest gap and most repeats the echo will produce.
+pub const MAX_DELAY_BEATS: f64 = 8.0;
+pub const MAX_DELAY_REPEATS: i32 = 4;
+
+/// Copies of what is actually played (after the humanizer), each `beats` later
+/// following the song's own tempo changes. Pitch and velocity are unchanged.
+pub fn echo_notes(config: &PlaybackConfig, tempo_map: &TempoMap, played: &[Note]) -> Vec<Note> {
+    if !config.live_delay || !config.live_delay_beats.is_finite() || config.live_delay_beats <= 0.0 {
+        return Vec::new();
+    }
+    let beats = config.live_delay_beats.min(MAX_DELAY_BEATS);
+    let mut echoes = Vec::new();
+    for repeat in 1..=config.live_delay_repeats.clamp(1, MAX_DELAY_REPEATS) {
+        let shift = |time: f64| tempo_map.beat_to_time(tempo_map.time_to_beat(time) + beats * f64::from(repeat));
+        echoes.extend(played.iter().map(|note| {
+            let start_time = shift(note.start_time);
+            Note {
+                start_time,
+                duration: shift(note.end_time()) - start_time,
+                hand: "echo".to_string(),
+                ..note.clone()
+            }
+        }));
+    }
+    echoes.sort_by(|a, b| a.start_time.total_cmp(&b.start_time));
+    echoes
+}
+
+/// Key events for the played notes together with their echoes. A repeat that
+/// lands on a note still sounding strikes it again, as a piano would.
+pub fn events_with_echoes(config: &PlaybackConfig, played: &[Note], echoes: &[Note]) -> Vec<KeyEvent> {
+    let mut all: Vec<Note> = played.iter().chain(echoes).cloned().collect();
+    all.sort_by(|a, b| a.start_time.total_cmp(&b.start_time));
+    separate_same_pitch(&mut all);
+    let mapper = KeyMapper::new(config.use_88_key_layout);
+    let mut events = Vec::with_capacity(all.len() * 2);
+    for note in &all {
+        let Some(key_data) = mapper.get_key_data(note.pitch) else {
+            continue;
+        };
+        let key = key_data.key.to_string();
+        let mut press = KeyEvent::new(note.start_time, 2, "press", &key);
+        press.pitch = Some(note.pitch);
+        press.velocity = Some(note.velocity);
+        events.push(press);
+        let mut release = KeyEvent::new(note.end_time(), 4, "release", &key);
+        release.pitch = Some(note.pitch);
+        events.push(release);
+    }
+    events.sort();
+    events
+}
+
 pub fn compile_note_events(
     config: &PlaybackConfig,
     notes: &[Note],
@@ -99,6 +153,8 @@ pub fn compile_note_events_with_played(
     humanizer.apply_velocity(&mut right_hand_notes, "right");
     humanizer.apply_to_hand(&mut left_hand_notes, "left", &resync_points);
     humanizer.apply_to_hand(&mut right_hand_notes, "right", &resync_points);
+    humanizer.apply_chord_release(&mut left_hand_notes, "left");
+    humanizer.apply_chord_release(&mut right_hand_notes, "right");
 
     let mut all_notes: Vec<Note> = left_hand_notes.into_iter().chain(right_hand_notes).collect();
     all_notes.sort_by(|a, b| a.start_time.partial_cmp(&b.start_time).unwrap());
@@ -109,6 +165,7 @@ pub fn compile_note_events_with_played(
     // With nothing humanized the file is played exactly as written.
     if config.vary_timing
         || config.vary_articulation
+        || config.vary_chord_release
         || config.enable_drift_correction
         || config.enable_chord_roll
         || config.enable_tempo_sway
@@ -120,15 +177,21 @@ pub fn compile_note_events_with_played(
     let mapper = KeyMapper::new(config.use_88_key_layout);
     let use_mistakes = config.enable_mistakes;
     let mistake_chance = config.mistake_chance / 100.0;
+    let weights = if use_mistakes { mistake_weights(config, &all_notes) } else { Vec::new() };
+    let skip_share = config.mistake_skip / 100.0;
+    let reach = config.mistake_reach.clamp(1, 4);
     let mut rng = rand::rng();
     let mut events: Vec<KeyEvent> = Vec::new();
     let mut played: Vec<Note> = Vec::new();
 
     for (index, note) in all_notes.iter().enumerate() {
         let mut scheduled = false;
-        if use_mistakes && rng.random::<f64>() < mistake_chance {
+        if use_mistakes && rng.random::<f64>() < mistake_chance * weights[index] {
+            if rng.random::<f64>() < skip_share {
+                continue;
+            }
             let slip = (0..8).find_map(|_| {
-                get_mistake_pitch(&mut rng, note.pitch)
+                get_mistake_pitch(&mut rng, note.pitch, reach)
                     .filter(|&p| slip_is_clear(&mapper, &all_notes, &played, index, p))
             });
             if let Some(mistake_pitch) = slip {
@@ -237,13 +300,11 @@ pub fn compile_events(
     (merge_compiled(&note_events, &pedal_events), ai_meta)
 }
 
-fn get_mistake_pitch(rng: &mut impl Rng, original_pitch: i32) -> Option<i32> {
-    let candidates = [
-        original_pitch - 2,
-        original_pitch - 1,
-        original_pitch + 1,
-        original_pitch + 2,
-    ];
+fn get_mistake_pitch(rng: &mut impl Rng, original_pitch: i32, reach: i32) -> Option<i32> {
+    let candidates: Vec<i32> = (-reach..=reach)
+        .filter(|&step| step != 0)
+        .map(|step| original_pitch + step)
+        .collect();
     if KeyMapper::is_black_key(original_pitch) {
         let black_pool: Vec<i32> = candidates
             .iter()

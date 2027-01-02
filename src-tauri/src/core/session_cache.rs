@@ -9,6 +9,10 @@ use crate::core::models::{KeyEvent, Note};
 pub const NOTES_CONFIG_KEYS: &[&str] = &[
     "simulate_hands",
     "hands_from_tracks",
+    "random_accuracy",
+    "timing_variance_min",
+    "articulation_min",
+    "velocity_variance_min",
     "vary_timing",
     "timing_variance",
     "vary_articulation",
@@ -21,6 +25,14 @@ pub const NOTES_CONFIG_KEYS: &[&str] = &[
     "invert_tempo_sway",
     "enable_mistakes",
     "mistake_chance",
+    "vary_tempo",
+    "tempo_vary_min",
+    "tempo_vary_max",
+    "mistake_speed",
+    "mistake_repeat",
+    "mistake_hands",
+    "mistake_skip",
+    "mistake_reach",
     "vary_velocity",
     "velocity_variance",
     "velocity_smoothness",
@@ -29,6 +41,9 @@ pub const NOTES_CONFIG_KEYS: &[&str] = &[
     "rush_accent",
     "tempo",
     "use_88_key_layout",
+    "live_delay",
+    "live_delay_beats",
+    "live_delay_repeats",
 ];
 
 pub const PEDAL_CONFIG_KEYS: &[&str] = &[

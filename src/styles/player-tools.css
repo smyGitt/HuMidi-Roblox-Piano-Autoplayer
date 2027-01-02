@@ -1,0 +1,61 @@
+/* --- Player bar tools, tucked away until hovered --- */
+
+.tool-drawer {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-1);
+}
+
+.tool-drawer__hint {
+  color: var(--text_muted);
+  transition: transform 0.2s;
+}
+
+.tool-drawer--open .tool-drawer__hint {
+  transform: rotate(180deg);
+}
+
+.tool-drawer__hidden {
+  display: flex;
+  align-items: center;
+}
+
+.tool-drawer__hidden .btn {
+  max-width: 0;
+  padding-inline: 0 !important;
+  border-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateX(12px);
+  transition: max-width 0.18s ease, opacity 0.18s ease, transform 0.18s ease, padding 0.18s ease;
+  transition-delay: var(--reveal-delay, 0s);
+}
+
+.tool-drawer--open .tool-drawer__hidden .btn,
+.tool-drawer__hidden:has(:focus-visible) .btn {
+  max-width: 48px;
+  padding-inline: calc(var(--space-1) * 0.75) !important;
+  opacity: 1;
+  transform: none;
+}
+
+/* One after another, right to left. */
+.tool-drawer__hidden > .btn:nth-last-child(2) {
+  --reveal-delay: 0.06s;
+}
+
+.tool-drawer__hidden .file-header__tools > :nth-last-child(1) {
+  --reveal-delay: 0.12s;
+}
+
+.tool-drawer__hidden .file-header__tools > :nth-last-child(2) {
+  --reveal-delay: 0.18s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tool-drawer__hidden .btn,
+  .tool-drawer__hint {
+    transition: none;
+  }
+}

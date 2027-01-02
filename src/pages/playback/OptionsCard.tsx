@@ -51,9 +51,9 @@ export function OptionsCard({ config, onChange, onReset }: OptionsCardProps) {
         <ToggleSwitch
           checked={config.auto_focus_sober}
           onChange={(v) => onChange({ auto_focus_sober: v })}
-          label="Auto Focus Sober (KDE)"
+          label="Auto Focus Game Window"
         />
-        <InfoTip text="Brings Sober to the front when playback starts or resumes, and refreshes its focus after playback stops to help text boxes work again." />
+        <InfoTip text="Brings the game to the front when playback starts or resumes: Roblox on Windows, Sober on KDE. On KDE it also refreshes Sober's focus after playback stops to help text boxes work again." />
       </div>
       <div className="control-row">
         <ToggleSwitch checked={config.countdown} onChange={(v) => onChange({ countdown: v })} label="Countdown" />
@@ -87,7 +87,7 @@ export function OptionsCard({ config, onChange, onReset }: OptionsCardProps) {
           onChange={(v) => onChange({ debug_mode: v })}
           label="Debug Output"
         />
-        <InfoTip text="Meant for extra logging. It currently has no effect on playback or logs." />
+        <InfoTip text="Writes extra detail about playback to the log file. Takes effect from the next Play." />
       </div>
     </Card>
   );

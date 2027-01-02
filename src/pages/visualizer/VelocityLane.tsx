@@ -4,7 +4,7 @@ import { shapeVelocity, type VelocityShape } from "../../lib/velocity";
 import type { PlaybackClock } from "../../state/playbackClock";
 import { useTheme } from "../../theme/ThemeProvider";
 import { horizontalWindow, horizontalX, playheadX } from "./rollGeometry";
-import { readVizStyle } from "./vizStyle";
+import { readVizStyle, type VizStyle } from "./vizStyle";
 
 interface VelocityLaneProps {
   clock: PlaybackClock;
@@ -19,15 +19,17 @@ const HEAD = 6;
 export function VelocityLane({ clock, timeline, shape, dragTime }: VelocityLaneProps) {
   const { theme } = useTheme();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // Reading styles and sizes can force a recalculation, so both are cached between frames.
+  const styleRef = useRef<VizStyle | null>(null);
+  const sizeRef = useRef<{ width: number; height: number } | null>(null);
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
-    const style = readVizStyle(canvas);
+    const style = (styleRef.current ??= readVizStyle(canvas));
     const ratio = window.devicePixelRatio;
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
+    const { width, height } = (sizeRef.current ??= { width: canvas.clientWidth, height: canvas.clientHeight });
     if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
@@ -62,13 +64,25 @@ export function VelocityLane({ clock, timeline, shape, dragTime }: VelocityLaneP
     const unsubscribe = clock.subscribe(draw);
     const canvas = canvasRef.current;
     if (!canvas || typeof ResizeObserver === "undefined") return unsubscribe;
-    const observer = new ResizeObserver(draw);
+    const observer = new ResizeObserver(() => {
+      sizeRef.current = null;
+      draw();
+    });
     observer.observe(canvas);
     return () => {
       observer.disconnect();
       unsubscribe();
     };
-  }, [clock, draw, theme]);
+  }, [clock, draw]);
+
+  // The new theme's colours are only in place after this effect, so redraw on the next frame.
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      styleRef.current = null;
+      draw();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [theme, draw]);
 
   return <canvas ref={canvasRef} className="velocity-lane" />;
 }

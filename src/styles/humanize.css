@@ -1,0 +1,91 @@
+/* --- Humanize tab --- */
+
+.check-pair {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.check-pair__inline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.hum-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.hum-row > .slider-spinbox {
+  grid-column: 2;
+}
+
+.hum-row__indent {
+  margin-left: var(--toggle-indent);
+}
+
+.hum-row__title {
+  cursor: pointer;
+}
+
+/* --- Apply toast --- */
+
+.apply-toast {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--z-raised);
+  height: var(--space-7);
+  background: var(--bg_surface);
+  border-top: var(--border-width) solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  transform: translateY(100%);
+  transition: transform var(--duration) var(--easing);
+}
+
+.apply-toast--visible {
+  transform: translateY(0);
+}
+
+.apply-toast--shake {
+  animation: apply-toast-shake var(--duration) var(--easing);
+}
+
+@keyframes apply-toast-shake {
+  10% {
+    transform: translate(calc(var(--space-1) * -1), 0);
+  }
+  30% {
+    transform: translate(var(--space-1), 0);
+  }
+  50% {
+    transform: translate(calc(var(--space-1) * -1), 0);
+  }
+  70% {
+    transform: translate(var(--space-1), 0);
+  }
+  90% {
+    transform: translate(calc(var(--space-1) * -1), 0);
+  }
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+.apply-toast__msg {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text_primary);
+}
+

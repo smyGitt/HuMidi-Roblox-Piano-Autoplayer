@@ -23,7 +23,8 @@ export function formatTime(seconds: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
-const exactTime = (time: number) => time;
+// Ten updates a second look the same on the scrubber and spare a React render on every frame.
+const tenthSeconds = (time: number) => Math.floor(time * 10) / 10;
 
 interface TransportBarProps {
   /** What is loaded, shown at the left end of the bar. */
@@ -57,7 +58,7 @@ function ScrubberRow({
   totalTime: number;
   onScrub: (time: number) => void;
 }) {
-  const time = useClockValue(clock, exactTime);
+  const time = useClockValue(clock, tenthSeconds);
   return (
     <div className="transport-bar__scrubber-row">
       <span className="transport-bar__time">{formatTime(time)}</span>

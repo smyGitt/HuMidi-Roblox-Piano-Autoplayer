@@ -13,7 +13,7 @@ describe("transport bar media controls", () => {
   it("makes each media button a square with room around its icon", () => {
     const button = ruleBody(".transport-bar__controls .btn");
     expect(button).toMatch(/border-radius:\s*var\(--radius\)/);
-    expect(button).toMatch(/padding:\s*var\(--space-1\)/);
+    expect(button).toMatch(/padding:\s*6px/);
   });
 
   it("has a named pill radius token in :root", () => {
@@ -26,14 +26,14 @@ describe("transport bar media controls", () => {
   });
 
   it("draws the skip icons smaller, at 16px, with the row centering them vertically", () => {
-    expect(ruleBody(".transport-bar__controls .transport-bar__skip")).toMatch(/--icon-size:\s*var\(--space-2\)/);
+    expect(ruleBody(".transport-bar__controls .transport-bar__skip")).toMatch(/--icon-size:\s*16px/);
     expect(controls()).toMatch(/align-items:\s*center/);
   });
 
   it("glows on hover: a round gradient from the text color fading to transparent, no solid fill", () => {
     const hover = ruleBody(".transport-bar__controls .btn--icon:hover:not(:disabled)");
     expect(hover).toMatch(
-      /background:\s*radial-gradient\(circle,\s*color-mix\(in srgb,\s*var\(--text_primary\)\s+var\(--glow-strength\),\s*transparent\),\s*transparent\s+var\(--glow-reach\)\)/,
+      /background:\s*radial-gradient\(\s*circle,\s*color-mix\(in srgb,\s*var\(--text_primary\)\s+var\(--glow-strength\),\s*transparent\),\s*transparent\s+var\(--glow-reach\)\s*\)/,
     );
     expect(hover).not.toMatch(/\d+px/);
   });
@@ -53,8 +53,8 @@ describe("transport bar media controls", () => {
     expect(note).toMatch(/color:\s*var\(--text_muted\)/);
   });
 
-  it("draws the control icons at 24px", () => {
-    expect(ruleBody(".transport-bar__controls .btn")).toMatch(/--icon-size:\s*var\(--space-3\)/);
+  it("draws the control icons at 20px", () => {
+    expect(ruleBody(".transport-bar__controls .btn")).toMatch(/--icon-size:\s*20px/);
   });
 });
 

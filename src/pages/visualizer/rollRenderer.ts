@@ -35,6 +35,7 @@ export interface RollFrame {
 }
 
 const KEY_PASSES = [false, true] as const;
+const ECHO_OPACITY = 0.4;
 const boundaryStart = (boundary: MeasureBoundary) => boundary[0];
 
 function addRect(ctx: CanvasRenderingContext2D, rect: Rect): void {
@@ -68,6 +69,7 @@ export function drawFalling(frame: RollFrame): void {
   for (const black of KEY_PASSES) {
     for (const hand of VIZ_HANDS) {
       ctx.fillStyle = style.noteColors[hand];
+      ctx.globalAlpha = hand === "echo" ? ECHO_OPACITY : 1;
       ctx.beginPath();
       forEachNoteInWindow(timeline, from, to, (note) => {
         if (note.hand !== hand) return;
@@ -100,6 +102,7 @@ export function drawHorizontal(frame: RollFrame): void {
 
   for (const hand of VIZ_HANDS) {
     ctx.fillStyle = style.noteColors[hand];
+    ctx.globalAlpha = hand === "echo" ? ECHO_OPACITY : 1;
     ctx.beginPath();
     forEachNoteInWindow(timeline, from, to, (note) => {
       if (note.hand !== hand) return;

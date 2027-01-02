@@ -13,7 +13,12 @@ import { usePersistedPatch, usePersistedState } from "./usePersistedState";
 interface PlaybackConfigContextValue {
   /** The settings in effect: the shared ones, with the loaded song's own on top. */
   config: PlaybackConfig;
+  /** The shared settings alone: what the Playback and Humanize pages show and edit. */
+  globalConfig: PlaybackConfig;
+  updateGlobalConfig: (patch: Partial<PlaybackConfig>) => void;
+  /** Replaces the shared settings; songs keep their own. */
   setConfig: (updater: PlaybackConfig | ((c: PlaybackConfig) => PlaybackConfig)) => void;
+  /** Changes the settings in effect, so a song with its own keeps the song part to itself. */
   updateConfig: (patch: Partial<PlaybackConfig>) => void;
   /** The settings a given file would play with. */
   configFor: (path: string) => PlaybackConfig;
@@ -76,18 +81,9 @@ export function PlaybackConfigProvider({ children }: { children: ReactNode }) {
     [saveSongs, setShared],
   );
 
-  const setConfig = useCallback(
-    (updater: PlaybackConfig | ((c: PlaybackConfig) => PlaybackConfig)) => {
-      if (!songsRef.current[pathRef.current]) {
-        setShared(updater);
-        return;
-      }
-      const current = configFor(pathRef.current);
-      const next = typeof updater === "function" ? updater(current) : updater;
-      const changed = Object.entries(next).filter(([key, value]) => current[key as keyof PlaybackConfig] !== value);
-      updateConfig(Object.fromEntries(changed) as Partial<PlaybackConfig>);
-    },
-    [configFor, setShared, updateConfig],
+  const updateGlobalConfig = useCallback(
+    (patch: Partial<PlaybackConfig>) => setShared((c) => ({ ...c, ...patch })),
+    [setShared],
   );
 
   const saveSongSettings = useCallback(
@@ -107,7 +103,9 @@ export function PlaybackConfigProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       config,
-      setConfig,
+      globalConfig: shared,
+      updateGlobalConfig,
+      setConfig: setShared,
       updateConfig,
       configFor,
       songPath,
@@ -116,7 +114,7 @@ export function PlaybackConfigProvider({ children }: { children: ReactNode }) {
       saveSongSettings,
       songSettings: songs,
     }),
-    [config, setConfig, updateConfig, configFor, songPath, setSongPath, own, saveSongSettings, songs],
+    [config, shared, updateGlobalConfig, setShared, updateConfig, configFor, songPath, setSongPath, own, saveSongSettings, songs],
   );
 
   return <PlaybackConfigContext.Provider value={value}>{children}</PlaybackConfigContext.Provider>;

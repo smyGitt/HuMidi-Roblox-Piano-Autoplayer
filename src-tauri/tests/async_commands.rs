@@ -40,6 +40,7 @@ fn poll_once<T>(fut: &mut BoxedFuture<T>) -> Poll<T> {
 fn hermetic_state(dir: &Path) -> AppState {
     AppState {
         pedal_model: Mutex::new(None),
+        live_echo: Mutex::new(None),
         parsed_tracks: Mutex::new(None),
         parsed_tempo_map: Mutex::new(None),
         loaded_pedal_count: Mutex::new(0),

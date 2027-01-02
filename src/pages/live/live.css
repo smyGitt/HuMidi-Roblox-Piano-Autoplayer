@@ -1,0 +1,31 @@
+.live-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: var(--space-2);
+}
+
+.live-page__stage {
+  flex: 1 0 50%;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+}
+
+.live-page__off {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  color: var(--text_muted);
+}
+
+.live-page__settings {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-2);
+  align-items: start;
+}

@@ -29,9 +29,12 @@ describe("buildNoteTimeline", () => {
     expect(timeline.notes[1].end).toBe(3);
   });
 
-  it("records the longest note duration for window lookups", () => {
-    expect(buildNoteTimeline([note(60, 0, 0.5), note(62, 1, 4)]).maxDuration).toBe(4);
-    expect(buildNoteTimeline([]).maxDuration).toBe(0);
+  it("still finds a long held note far behind the window, in start order", () => {
+    const short = Array.from({ length: 200 }, (_, i) => note(62, i + 1, 0.5));
+    const timeline = buildNoteTimeline([note(40, 0, 500), ...short]);
+    expect(collect(timeline, 150, 151).map((n) => n.start)).toEqual([0, 150, 151]);
+    expect([...activePitchesAt(timeline, 300)]).toEqual([40]);
+    expect(collect(buildNoteTimeline([]), 0, 10)).toEqual([]);
   });
 
   it("maps left and right hands through and anything else to other", () => {

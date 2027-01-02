@@ -1,0 +1,80 @@
+/* --- Visualizer tab --- */
+
+.visualizer-tab {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 100%;
+}
+
+.note-canvas {
+  display: block;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.note-canvas:active {
+  cursor: grabbing;
+}
+
+.piano-keyboard {
+  flex: none;
+}
+
+.piano-keyboard__keys {
+  position: relative;
+  height: var(--piano-keys-height);
+  overflow: hidden;
+}
+
+.piano-keyboard__key {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border: var(--border-width) solid var(--border);
+  border-top: none;
+  border-radius: var(--radius);
+}
+
+.piano-keyboard__key--white {
+  background: var(--viz_key_white);
+  border-right: none;
+}
+
+.piano-keyboard__key--white::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 100%;
+  width: var(--border-width);
+  height: 100%;
+  background: inherit;
+}
+
+.piano-keyboard__key--black {
+  height: var(--black-key-height);
+  background: var(--viz_key_black);
+  z-index: var(--z-raised);
+}
+
+.piano-keyboard__key--pressed {
+  background: var(--viz_key_pressed);
+}
+
+.piano-keyboard__pedal {
+  height: var(--piano-pedal-height);
+}
+
+.piano-keyboard__pedal-fill {
+  height: 100%;
+  width: 0;
+  background: var(--pedal_color);
+}
+
+.piano-keyboard__pedal-fill--down {
+  width: 100%;
+}
+

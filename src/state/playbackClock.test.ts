@@ -251,3 +251,23 @@ describe("PlaybackClock subscriptions", () => {
     expect(h.pendingFrames()).toBe(0);
   });
 });
+
+describe("PlaybackClock frame timestamps", () => {
+  it("gives listeners the frame's time, not the moment the callback ran", () => {
+    let nowMs = 0;
+    let tick: ((frameMs?: number) => void) | undefined;
+    const clock = new PlaybackClock({
+      selfTimed: true,
+      nowMs: () => nowMs,
+      frames: { request: (callback) => ((tick = callback), 1), cancel: () => {} },
+    });
+    clock.setDuration(100);
+    clock.setRunning(true);
+    const seen: number[] = [];
+    clock.subscribe(() => seen.push(clock.time()));
+    nowMs = 1009; // the callback runs 9 ms after its frame began
+    tick?.(1000);
+    expect(seen).toEqual([1]);
+    expect(clock.time()).toBeCloseTo(1.009);
+  });
+});

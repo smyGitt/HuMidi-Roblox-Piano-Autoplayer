@@ -1,0 +1,376 @@
+:root {
+  font-family: Arial, sans-serif;
+  font-size: var(--font-size);
+  color-scheme: dark;
+
+  --font-size: 9pt;
+  --font-size-title: 16pt;
+  --font-weight-bold: 600;
+  --line-height: 1.5;
+  --letter-spacing: 0.04em;
+  --border-width: 1px;
+  --scrollbar-width: 10px;
+  --radius: 2px;
+  --radius-panel: 2px;
+  --radius-pill: 2px;
+  --toggle-indent: calc(var(--space-4) + var(--space-1));
+  --knob-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  --glow-strength: 40%;
+  --glow-reach: 70%;
+  --rotate-expandable: 90deg;
+  --space-1: 8px;
+  --space-2: 16px;
+  --space-3: 24px;
+  --space-4: 32px;
+  --space-5: 40px;
+  --space-6: 48px;
+  --space-7: 56px;
+  --space-9: 72px;
+  --space-10: 80px;
+  --space-11: 88px;
+  --space-16: 128px;
+  --space-18: 144px;
+  --space-20: 160px;
+  --space-21: 168px;
+  --space-25: 200px;
+  --space-28: 224px;
+  --space-30: 240px;
+  --space-33: 264px;
+  --space-34: 272px;
+  --space-40: 320px;
+  --sidebar-width: var(--space-7);
+  --pedal-square-size: var(--space-16);
+  --pedal-chart-height: var(--space-25);
+  --pedal-editor-chart-height: var(--space-40);
+  --pedal-node-size: var(--space-1);
+  --pedal-node-hit-radius: var(--space-2);
+  --pedal-chart-shade-opacity: 0.25;
+  --sidebar-width-expanded: var(--space-16);
+  --duration: 200ms;
+  --duration-fast: 80ms;
+  --duration-spinner: 800ms;
+  --easing: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --opacity-disabled: 0.5;
+  --z-behind: -1;
+  --z-raised: 2;
+  --z-sidebar: 10;
+  --z-modal: 100;
+  --overlay-color: rgba(0, 0, 0, 0.5);
+  --shadow-modal: 0 var(--space-2) var(--space-5) rgba(0, 0, 0, 0.4);
+  --modal-max-width: 90vw;
+  --modal-max-height: 90vh;
+  --black-key-height: 62%;
+  --piano-keys-height: var(--space-10);
+  --piano-pedal-height: var(--space-1);
+  --viz-second-length: var(--space-20);
+  --viz-note-gap: var(--border-width);
+  --viz-playhead-fraction: 0.25;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Drawn by the page itself. The standard scrollbar-color/width properties hand
+   them to GTK, which redraws them when the window loses focus. */
+::-webkit-scrollbar {
+  width: var(--scrollbar-width);
+  height: var(--scrollbar-width);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: transparent;
+  color: var(--text_primary);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+input,
+textarea,
+.debug-tab__console {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+button {
+  font-family: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  color: inherit;
+  background: transparent;
+  border: none;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: var(--opacity-disabled);
+}
+
+.btn {
+  --icon-size: var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text_primary);
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.btn svg {
+  flex: none;
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.btn--sm {
+  --icon-size: var(--space-2);
+}
+
+.btn--md {
+  --icon-size: var(--space-3);
+}
+
+.btn--lg {
+  --icon-size: var(--space-4);
+}
+
+.btn--default:hover:not(:disabled),
+.btn--icon:hover:not(:disabled),
+.btn--item:hover:not(:disabled),
+.btn--nav:hover:not(:disabled) {
+  background: var(--btn_hover);
+}
+
+.btn--default:disabled {
+  color: var(--text_muted);
+}
+
+.btn--accent {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.btn--accent:hover:not(:disabled) {
+  background: var(--accent_tint);
+}
+
+.btn--accent:disabled {
+  border-color: var(--border);
+  color: var(--text_muted);
+}
+
+.btn--icon {
+  padding: var(--space-1);
+  border: none;
+}
+
+.btn--subtle {
+  color: var(--text_muted);
+}
+
+.btn--subtle:hover:not(:disabled) {
+  color: var(--text_primary);
+}
+
+.btn--danger:hover:not(:disabled) {
+  color: var(--accent_stop);
+}
+
+.btn--tab {
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-bottom: var(--border-width) solid transparent;
+  border-radius: 0;
+  color: var(--text_muted);
+}
+
+.btn--tab:hover:not(:disabled) {
+  color: var(--text_primary);
+}
+
+.btn--tab.btn--active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.btn--nav {
+  --icon-size: var(--space-3);
+  height: var(--sidebar-width);
+  min-height: var(--sidebar-width);
+  justify-content: flex-start;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: 0;
+  color: var(--text_muted);
+  overflow: hidden;
+}
+
+.btn--nav:hover:not(:disabled) {
+  color: var(--text_primary);
+}
+
+.btn--item {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  padding: var(--space-1);
+  border: none;
+}
+
+.btn--nav.btn--active,
+.btn--item.btn--active {
+  background: var(--accent_tint);
+  color: var(--accent);
+}
+
+.btn--bare {
+  padding: 0;
+  gap: 0;
+  border: none;
+  border-radius: 0;
+}
+
+.label {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.label__text {
+  display: inline-block;
+}
+
+.field {
+  background: var(--bg_input);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text_primary);
+  font: inherit;
+  padding: var(--space-1);
+}
+
+.card .field {
+  border-color: transparent;
+  outline: none;
+}
+
+.field--number {
+  width: var(--space-10);
+}
+
+.field:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
+}
+
+.range {
+  flex: 1;
+  height: var(--space-2);
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  outline: none;
+  border: none;
+}
+
+.range::-webkit-slider-runnable-track {
+  height: var(--space-1);
+  border: none;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(
+    to right,
+    var(--accent) var(--range-fill, 0%),
+    var(--bg_input) var(--range-fill, 0%)
+  );
+}
+
+.range::-moz-range-track {
+  height: var(--space-1);
+  border: none;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(
+    to right,
+    var(--accent) var(--range-fill, 0%),
+    var(--bg_input) var(--range-fill, 0%)
+  );
+}
+
+.range::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  margin-top: calc((var(--space-1) - var(--space-2)) / 2);
+  border: none;
+  border-radius: var(--radius);
+  background: var(--accent);
+}
+
+.range::-moz-range-thumb {
+  width: var(--space-2);
+  height: var(--space-2);
+  border: none;
+  border-radius: var(--radius);
+  background: var(--accent);
+}
+
+.range:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
+}
+
+.checkbox {
+  accent-color: var(--accent);
+}
+
+.app-window {
+  height: 100vh;
+  background: var(--bg_primary);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.app-body {
+  position: relative;
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+  padding: var(--space-1) var(--space-1) 0;
+}
+
+
+/* Drawn by the app: the system's own dropdown box is lighter than the rest. */
+select.field {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 28px;
+  background: var(--bg_input)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23aaa'/%3E%3C/svg%3E")
+    no-repeat right 10px center;
+}

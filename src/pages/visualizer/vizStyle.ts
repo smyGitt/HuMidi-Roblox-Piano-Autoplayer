@@ -20,6 +20,7 @@ export function readVizStyle(element: Element): VizStyle {
       left: text("--viz_note_left"),
       right: text("--viz_note_right"),
       other: text("--viz_note_other"),
+      echo: text("--viz_note_other"),
     },
     progressLineColor: text("--viz_progress_line"),
     measureLineColor: text("--viz_measure_line"),

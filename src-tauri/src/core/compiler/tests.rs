@@ -470,7 +470,7 @@ mod test_get_mistake_pitch {
     fn test_white_key_origin_never_returns_black_key() {
         let mut rng = rand::rng();
         for _ in 0..500 {
-            let result = get_mistake_pitch(&mut rng, 60);
+            let result = get_mistake_pitch(&mut rng, 60, 2);
             if let Some(p) = result {
                 assert!(!KeyMapper::is_black_key(p), "white-origin mistake {p} was black");
             }
@@ -481,7 +481,7 @@ mod test_get_mistake_pitch {
     fn test_black_key_origin_only_returns_black_or_white_from_candidate_set() {
         let mut rng = rand::rng();
         for _ in 0..500 {
-            if let Some(p) = get_mistake_pitch(&mut rng, 61) {
+            if let Some(p) = get_mistake_pitch(&mut rng, 61, 2) {
                 let candidates = [59, 60, 62, 63];
                 assert!(candidates.contains(&p));
             }
@@ -492,7 +492,7 @@ mod test_get_mistake_pitch {
     fn test_result_is_never_the_original_pitch() {
         let mut rng = rand::rng();
         for _ in 0..500 {
-            if let Some(p) = get_mistake_pitch(&mut rng, 60) {
+            if let Some(p) = get_mistake_pitch(&mut rng, 60, 2) {
                 assert_ne!(p, 60);
             }
         }
@@ -502,7 +502,7 @@ mod test_get_mistake_pitch {
     fn test_result_within_two_semitones() {
         let mut rng = rand::rng();
         for _ in 0..500 {
-            if let Some(p) = get_mistake_pitch(&mut rng, 60) {
+            if let Some(p) = get_mistake_pitch(&mut rng, 60, 2) {
                 assert!((p - 60).abs() <= 2);
             }
         }
@@ -513,7 +513,7 @@ mod test_get_mistake_pitch {
         let mut rng = rand::rng();
         let mut seen = HashSet::new();
         for _ in 0..500 {
-            if let Some(p) = get_mistake_pitch(&mut rng, 60) {
+            if let Some(p) = get_mistake_pitch(&mut rng, 60, 2) {
                 seen.insert(p);
             }
         }

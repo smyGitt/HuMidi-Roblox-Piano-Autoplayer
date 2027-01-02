@@ -1,3 +1,17 @@
+use std::path::Path;
+use std::sync::{mpsc, Arc};
+use std::time::Duration;
+use serde_json::Value;
+use crate::core::config::PlaybackConfig;
+use crate::core::keyboard_driver::{KeyboardDriver, Platform};
+use crate::core::midi::KeyMapper;
+use crate::core::models::{KeyEvent, MidiTrack, Note};
+use crate::core::pedal::model::{PedalModel, FEATURES};
+use crate::core::pedal::curve::ThresholdNode;
+use crate::core::player::{PlaybackEngine, PlayerEvent};
+use crate::core::session_cache;
+use crate::managers::hotkey_manager::{ HotkeyEvent, PLAYBACK_HOTKEY_CONFIG_KEY, SAVE_HOTKEY_CONFIG_KEY, };
+use crate::state::{AppState, PlaybackCommand, PlaybackSession};
 use super::*;
 
 mod test_hotkey_persistence {
@@ -3805,6 +3819,7 @@ fn hermetic_state(dir: &Path) -> AppState {
         app_config: Mutex::new(serde_json::json!({})),
         theme_manager: Mutex::new(ThemeManager::new()),
         uinput_sink: Mutex::new(None),
+        live_echo: Mutex::new(None),
     }
 }
 

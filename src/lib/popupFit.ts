@@ -14,11 +14,16 @@ export interface PopupFit {
 
 export const NO_SHIFT: PopupFit = { dx: 0, above: false };
 
-export function fitToViewport(rect: PopupRect, viewport: { width: number; height: number }): PopupFit {
+export function fitInside(rect: PopupRect, bounds: PopupRect): PopupFit {
   let dx = 0;
-  const rightLimit = viewport.width - EDGE_MARGIN;
+  const rightLimit = bounds.right - EDGE_MARGIN;
+  const leftLimit = bounds.left + EDGE_MARGIN;
   if (rect.right > rightLimit) dx = rightLimit - rect.right;
-  if (rect.left + dx < EDGE_MARGIN) dx = EDGE_MARGIN - rect.left;
-  const above = rect.bottom > viewport.height - EDGE_MARGIN;
+  if (rect.left + dx < leftLimit) dx = leftLimit - rect.left;
+  const above = rect.bottom > bounds.bottom - EDGE_MARGIN;
   return dx === 0 && !above ? NO_SHIFT : { dx, above };
+}
+
+export function fitToViewport(rect: PopupRect, viewport: { width: number; height: number }): PopupFit {
+  return fitInside(rect, { left: 0, top: 0, right: viewport.width, bottom: viewport.height });
 }

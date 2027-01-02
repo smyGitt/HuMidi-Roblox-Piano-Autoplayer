@@ -1,0 +1,118 @@
+/* --- Transport bar --- */
+
+.transport-bar {
+  position: relative;
+  z-index: 0;
+  overflow: hidden;
+  flex: none;
+  background: var(--bg_surface);
+  margin: 4px;
+  border-radius: var(--radius-panel);
+  padding: 4px var(--space-2);
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.transport-bar--collapsed {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.transport-bar__scrubber-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.transport-bar__time {
+  font-variant-numeric: tabular-nums;
+  color: var(--text_muted);
+  font-size: var(--font-size);
+}
+
+.transport-bar__controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.transport-bar__controls .btn {
+  --icon-size: 20px;
+  padding: 6px;
+  border-radius: var(--radius);
+}
+
+.transport-bar__controls .btn--icon:hover:not(:disabled) {
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--text_primary) var(--glow-strength), transparent),
+    transparent var(--glow-reach)
+  );
+}
+
+.transport-bar__controls .transport-bar__skip {
+  --icon-size: 16px;
+}
+
+.transport-bar__side {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+.transport-bar__side .status-indicator {
+  height: auto;
+  min-height: 0;
+  padding: 0;
+}
+
+.transport-bar__controls .transport-bar__play {
+  border-radius: 50%;
+}
+
+.transport-bar__controls .transport-bar__play,
+.transport-bar__controls .transport-bar__play:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--bg_primary);
+}
+
+.transport-bar__controls .transport-bar__play:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 80%, var(--text_primary));
+}
+
+.transport-bar__center {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.transport-bar__leading {
+  min-width: 0;
+}
+
+/* Collapsed: the song on top, the controls under it. */
+.transport-bar--collapsed .transport-bar__leading {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 1000px) {
+  .transport-bar:not(.transport-bar--collapsed) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
+  }
+}
+
+.transport-bar__image {
+  position: absolute;
+  z-index: var(--z-behind);
+  pointer-events: none;
+  top: 50%;
+  right: var(--space-6);
+  transform: translate(var(--image-x), calc(-50% + var(--image-y)));
+  height: calc(var(--space-5) * var(--image-zoom));
+  max-width: 100%;
+  object-fit: contain;
+}
+

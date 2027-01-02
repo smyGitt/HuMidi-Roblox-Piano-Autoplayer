@@ -12,6 +12,9 @@
 !/vite.config.ts
 !/vitest.config.ts
 !/public/
+!/tools/
+!/shell.nix
+!/build-appimage.sh
 !/src/
 !/src-tauri/
 !/.vscode/
@@ -24,3 +27,4 @@
 *.local
 *.sw?
 .DS_Store
+!/LICENSE.MIT

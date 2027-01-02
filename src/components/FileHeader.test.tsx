@@ -20,7 +20,7 @@ const engine = vi.hoisted(() => ({
   loadFile: vi.fn(),
   clearSong: vi.fn(),
 }));
-vi.mock("../state/PlaylistContext", () => ({ usePlaylist: () => ({ queueFiles: vi.fn(), clearQueued: vi.fn() }) }));
+vi.mock("../state/PlaylistContext", () => ({ usePlaylist: () => ({ playlists: [], queueFiles: vi.fn(), clearQueued: vi.fn() }) }));
 vi.mock("../state/PlaybackEngineContext", () => ({ usePlaybackEngine: () => engine }));
 
 function nameInput(): HTMLInputElement {

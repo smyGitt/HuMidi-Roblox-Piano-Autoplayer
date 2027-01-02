@@ -16,14 +16,29 @@ export interface PlaybackConfig {
   simulate_hands: boolean;
   hands_from_tracks: boolean;
   enable_chord_roll: boolean;
+  random_accuracy: boolean;
+  timing_variance_min: number;
+  articulation_min: number;
+  velocity_variance_min: number;
   vary_timing: boolean;
   timing_variance: number;
   vary_articulation: boolean;
   articulation: number;
+  vary_chord_release: boolean;
+  chord_release: number;
+  chord_release_min: number;
   enable_drift_correction: boolean;
   drift_decay_factor: number;
   enable_mistakes: boolean;
   mistake_chance: number;
+  vary_tempo: boolean;
+  tempo_vary_min: number;
+  tempo_vary_max: number;
+  mistake_speed: number;
+  mistake_repeat: number;
+  mistake_hands: number;
+  mistake_skip: number;
+  mistake_reach: number;
   vary_velocity: boolean;
   velocity_variance: number;
   velocity_smoothness: number;
@@ -36,6 +51,10 @@ export interface PlaybackConfig {
   use_midi_pedal: boolean;
   pedal_before_humanize: boolean;
   velocity_keys: boolean;
+  live_delay: boolean;
+  live_delay_beats: number;
+  live_delay_repeats: number;
+  live_delay_bpm: number;
   velocity_curve: number;
   midi_connect: boolean;
   velocity_scale: number;
@@ -69,14 +88,29 @@ export const DEFAULT_CONFIG: PlaybackConfig = {
   simulate_hands: false,
   hands_from_tracks: true,
   enable_chord_roll: false,
+  random_accuracy: false,
+  timing_variance_min: 0.001,
+  articulation_min: 90,
+  velocity_variance_min: 2,
   vary_timing: false,
   timing_variance: 0.01,
   vary_articulation: false,
   articulation: 95,
+  vary_chord_release: false,
+  chord_release: 35,
+  chord_release_min: 8,
   enable_drift_correction: false,
   drift_decay_factor: 25,
   enable_mistakes: false,
   mistake_chance: 0.5,
+  vary_tempo: false,
+  tempo_vary_min: -1,
+  tempo_vary_max: 1,
+  mistake_speed: 60,
+  mistake_repeat: 60,
+  mistake_hands: 40,
+  mistake_skip: 25,
+  mistake_reach: 2,
   vary_velocity: false,
   velocity_variance: 6,
   velocity_smoothness: 70,
@@ -89,6 +123,10 @@ export const DEFAULT_CONFIG: PlaybackConfig = {
   use_midi_pedal: true,
   pedal_before_humanize: true,
   velocity_keys: false,
+  live_delay: false,
+  live_delay_beats: 1,
+  live_delay_repeats: 1,
+  live_delay_bpm: 120,
   velocity_curve: 1,
   midi_connect: false,
   velocity_scale: 100,

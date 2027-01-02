@@ -31,10 +31,11 @@ export function TempoCard({ tempo, originalBpm, onTempoChange }: TempoCardProps)
             <span className="tempo-card__label">Previous BPM</span>
             <span className="field field--number tempo-card__value">{bpmText(originalBpm)}</span>
           </div>
-          <label className="tempo-card__stat">
+          <div className="tempo-card__stat">
             <span className="tempo-card__label">Resulting BPM</span>
             <NumberInput
               className="tempo-card__value"
+              aria-label="Resulting BPM"
               disabled={originalBpm <= 0}
               value={Number(resultBpm.toFixed(BPM_DECIMALS))}
               onChange={(e) => {
@@ -48,7 +49,7 @@ export function TempoCard({ tempo, originalBpm, onTempoChange }: TempoCardProps)
                 }
               }}
             />
-          </label>
+          </div>
         </>
       }
     >

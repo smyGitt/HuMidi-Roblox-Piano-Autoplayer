@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Button } from "../components/Button";
 import { Modal } from "../components/Modal";
 import { songName } from "../lib/playlist";
+import { LiveDelayCard } from "../pages/playback/LiveDelayCard";
 import { HumanizeControls } from "../pages/playback/HumanizeControls";
 import { PerformanceCard } from "../pages/playback/PerformanceCard";
 import { TempoCard } from "../pages/playback/TempoCard";
@@ -78,6 +79,7 @@ export function SongSettingsDialog({ path, onClose }: SongSettingsDialogProps) {
               onTempoChange={(tempo) => change({ tempo })}
             />
             <VelocityCard config={draft} onChange={change} />
+            <LiveDelayCard config={draft} onChange={change} songOnly />
           </div>
         ) : (
           <div className="playback-tab__humanize-page">
