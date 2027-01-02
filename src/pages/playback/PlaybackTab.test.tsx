@@ -1119,7 +1119,6 @@ describe("PlaybackTab humanize explanations", () => {
     fireEvent.click(within(document.querySelector(".drawer[aria-label='Humanize']") as HTMLElement).getByRole("button", { name: /^Custom/ }));
     fireEvent.click(screen.getByRole("button", { name: "Create new preset" }));
     await waitFor(() => expect(document.querySelector(".playback-tab__humanize-page")).not.toBeNull());
-    fireEvent.click(screen.getByRole("button", { name: "HANDS & IMPERFECTION" }));
     const page = document.querySelector(".playback-tab__humanize-page") as HTMLElement;
     for (const text of EXPLANATIONS) expect(screen.queryByText(text)).toBeNull();
     const tips = [...page.querySelectorAll(".info-tip")] as HTMLElement[];
@@ -1202,7 +1201,6 @@ describe("PlaybackTab humanize card reset buttons", () => {
     fireEvent.click(within(document.querySelector(".drawer[aria-label='Humanize']") as HTMLElement).getByRole("button", { name: /^Custom/ }));
     fireEvent.click(screen.getByRole("button", { name: "Create new preset" }));
     await waitFor(() => expect(screen.getByRole("switch", { name: "Vary Timing" })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "HANDS & IMPERFECTION" }));
   }
 
   function switchNamed(name: string): HTMLElement {
@@ -1287,7 +1285,6 @@ describe("PlaybackTab humanize custom controls", () => {
     fireEvent.click(within(humanizeDrawer()).getByRole("button", { name: /^Custom/ }));
     fireEvent.click(screen.getByRole("button", { name: "Create new preset" }));
     await waitFor(() => expect(screen.getByRole("switch", { name: "Vary Timing" })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "HANDS & IMPERFECTION" }));
   }
 
   function switchNamed(name: string): HTMLElement {

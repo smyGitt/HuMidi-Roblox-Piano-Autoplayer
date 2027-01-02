@@ -2081,16 +2081,6 @@ button:disabled {
   padding: 0;
 }
 
-/* Info tab: the library fills the whole tab (no card frame or outer padding) */
-.tab-page__page:has(> .playback-tab__file-page) {
-  padding: 0;
-  scrollbar-gutter: auto;
-}
-
-.saved-songs:has(> .folders-view) {
-  padding: 0;
-}
-
 .folders-view > .saved-songs__search {
   margin: 0 calc(-1 * var(--space-1));
 }

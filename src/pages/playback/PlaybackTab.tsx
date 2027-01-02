@@ -563,13 +563,6 @@ export function PlaybackTab({
             />{" "}
             <Card
               title="TIMING & FEEL"
-              accordion={{
-                summary: onCountSummary([
-                  config.vary_timing,
-                  config.vary_articulation,
-                  config.enable_tempo_sway,
-                ]),
-              }}
               titleButtons={
                 <ResetButton
                   onReset={() => updateConfig(TIMING_AND_FEEL_DEFAULTS)}
@@ -631,13 +624,6 @@ export function PlaybackTab({
             </Card>{" "}
             <Card
               title="HANDS & IMPERFECTION"
-              accordion={{
-                summary: onCountSummary([
-                  config.enable_drift_correction,
-                  config.enable_mistakes,
-                ]),
-                defaultOpen: false,
-              }}
               titleButtons={
                 <ResetButton
                   onReset={() => updateConfig(HANDS_AND_IMPERFECTION_DEFAULTS)}
@@ -697,14 +683,6 @@ export function PlaybackTab({
         onDiscard={engine.discardConfigChanges}
       />
       </LayerPortal>
-
-      {cropping && (
-        <ThumbnailCropDialog
-          source={cropping.source}
-          onConfirm={(dataUrl) => void handleCropConfirm(dataUrl)}
-          onCancel={() => setCropping(null)}
-        />
-      )}
 
       {presetDialogOpen && (
         <HumanizePresetDialog

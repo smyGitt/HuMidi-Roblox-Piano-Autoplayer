@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { ArrowsClockwiseIcon, CaretLeftIcon, GearSixIcon, MusicNoteIcon, PlusIcon, SmileyMeltingIcon, SmileyMehIcon } from "@phosphor-icons/react";
 import { Button } from "../../components/Button";
 import { Label } from "../../components/Label";
-import { Pager } from "../../components/Pager";
 import { TextInput } from "../../components/Field";
 import { EditFolderDialog } from "../../dialogs/EditFolderDialog";
 import { FolderInfoDialog } from "../../dialogs/FolderInfoDialog";

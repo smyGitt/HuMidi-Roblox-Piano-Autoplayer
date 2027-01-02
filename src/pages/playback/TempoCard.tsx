@@ -2,7 +2,6 @@ import { useState } from "react";
 import type { KeyboardEvent } from "react";
 import { Label } from "../../components/Label";
 import { NumberInput } from "../../components/Field";
-import { tempoSummary } from "./sectionSummaries";
 
 const MIN_TEMPO_PERCENT = 10;
 const MAX_TEMPO_PERCENT = 500;
