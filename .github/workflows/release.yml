@@ -99,6 +99,17 @@ jobs:
           print("Version order OK")
           EOF
 
+      - name: Make sure no release exists for this tag yet
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.tag.outputs.name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          if gh api "repos/$REPOSITORY/releases/tags/$TAG_NAME" > /dev/null 2>&1; then
+            echo "::error::A published release for $TAG_NAME already exists, and a published release cannot take new assets. Do not create or publish a release by hand. Push the tag only, and the workflow creates the draft release itself. Use the next version number."
+            exit 1
+          fi
+
   tests:
     name: Tests
     uses: ./.github/workflows/ci.yml
