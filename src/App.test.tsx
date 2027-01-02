@@ -204,12 +204,10 @@ describe("App Load and Edit", () => {
   });
 
   it("still asks which tracks to use when an ordinary MIDI file is opened", async () => {
-    answers();
+    answers({ load_app_config: () => ({ ui_collapsed: true }) });
     tauriApi.dialogOpen.mockResolvedValue(MIDI_PATH);
     render(<App />);
-    await openPlayback();
-    fireEvent.click(await screen.findByRole("button", { name: "Song menu" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Open file" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open file" }));
     expect(await screen.findByText("PARTS")).toBeTruthy();
     expect(invoked(LOAD_FOR_EDIT_COMMAND)).toHaveLength(0);
   });
@@ -342,10 +340,9 @@ describe("App theme image", () => {
 
 describe("App header", () => {
   it("has no hover frost layer and no blur, only the song image band when an image is set", async () => {
-    answers();
+    answers({ load_app_config: () => ({ ui_collapsed: true }) });
     render(<App />);
-    await openPlayback();
-    await screen.findByRole("button", { name: "Song menu" });
+    await screen.findByRole("button", { name: "Open file" });
     expect(document.querySelector(".header-frost")).toBeNull();
   });
 });

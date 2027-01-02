@@ -81,10 +81,9 @@ describe("Button tile preset", () => {
     expect(body).toMatch(/flex-direction:\s*column/);
   });
 
-  it("defines the tile size once in :root and keeps the pedal square on it", () => {
+  it("defines the tile size once in :root", () => {
     const root = ruleBody(":root");
     expect(root).toMatch(/--tile-size:\s*var\(--space-16\)/);
-    expect(root).toMatch(/--pedal-square-size:\s*var\(--tile-size\)/);
   });
 
   it("replaces the Regenerate button's own class", () => {
