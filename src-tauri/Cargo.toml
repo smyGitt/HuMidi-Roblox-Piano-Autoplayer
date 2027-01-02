@@ -1,6 +1,6 @@
 [package]
 name = "humidi-tauri"
-version = "2.1.4"
+version = "2.2.0"
 description = "Piano MIDI autoplayer for Roblox"
 authors = ["you"]
 edition = "2021"
