@@ -54,7 +54,7 @@ describe("AccessibilityPermissionDialog", () => {
     const onDismiss = vi.fn();
     render(<AccessibilityPermissionDialog onDismiss={onDismiss} />);
     fireEvent.click(screen.getByText("Close"));
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByTitle("Close"));
     expect(onDismiss).toHaveBeenCalledTimes(2);
   });
 

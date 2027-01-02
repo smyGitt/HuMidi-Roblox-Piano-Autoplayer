@@ -82,7 +82,7 @@ describe("Button tile preset", () => {
   });
 
   it("defines the tile size once in :root and keeps the pedal square on it", () => {
-    const root = appCss.slice(0, appCss.indexOf("\n}"));
+    const root = ruleBody(":root");
     expect(root).toMatch(/--tile-size:\s*var\(--space-16\)/);
     expect(root).toMatch(/--pedal-square-size:\s*var\(--tile-size\)/);
   });

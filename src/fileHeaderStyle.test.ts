@@ -55,7 +55,7 @@ describe("file header button group", () => {
   });
 
   it("has no passive glow and no hover reveal left over", () => {
-    const root = appCss.slice(0, appCss.indexOf("\n}"));
+    const root = ruleBody(":root");
     expect(root).not.toContain("--glow-passive-strength");
     expect(() => ruleBody(".file-header__actions::before")).toThrow();
     expect(appCss).not.toMatch(/glass-host:has\([^)]*\)\s+\.file-header__actions/);
@@ -69,7 +69,7 @@ describe("file header button group", () => {
 
 describe("file header tile fills the header height and is square", () => {
   it("gives the header one named height and no vertical padding, so the tile can touch the top and the bottom", () => {
-    const root = appCss.slice(0, appCss.indexOf("\n}"));
+    const root = ruleBody(":root");
     expect(root).toMatch(/--file-header-height:\s*var\(--space-7\);/);
     const header = ruleBody(".file-header");
     expect(header).toMatch(/height:\s*var\(--file-header-height\);/);
@@ -91,7 +91,7 @@ describe("file header tile fills the header height and is square", () => {
   });
 
   it("has no diagonal edge anywhere in the header: the picture is a plain square and no slant tokens remain", () => {
-    const root = appCss.slice(0, appCss.indexOf("\n}"));
+    const root = ruleBody(":root");
     expect(root).not.toContain("--tile-slant");
     expect(root).not.toContain("--slant-offset");
     expect(appCss).not.toMatch(/slant/);
@@ -131,7 +131,7 @@ describe("file header loaded parts drop-down", () => {
   });
 
   it("makes the Show parts button a 10px rounded button from the shared radius token", () => {
-    const root = appCss.slice(0, appCss.indexOf("\n}"));
+    const root = ruleBody(":root");
     expect(root).toMatch(/--radius-folders:\s*10px;/);
     expect(ruleBody(".file-header__parts-button")).toMatch(/border-radius:\s*var\(--radius-folders\);/);
     expect(ruleBody(".file-header__dropdown")).not.toMatch(/align-items/);
@@ -146,7 +146,7 @@ describe("file header loaded parts drop-down", () => {
 
 describe("file header button row", () => {
   it("is taller than the compact header, from one named height, so the tile grows with it", () => {
-    const root = appCss.slice(0, appCss.indexOf("\n}"));
+    const root = ruleBody(":root");
     expect(root).toMatch(/--file-header-expanded-height:\s*var\(--space-10\);/);
     expect(ruleBody(".file-header--expandable")).toMatch(/height:\s*var\(--file-header-expanded-height\);/);
     expect(ruleBody(".file-header")).toMatch(/height:\s*var\(--file-header-height\);/);
@@ -204,7 +204,7 @@ describe("file header blurred backdrop", () => {
   });
 
   it("blurs the picture with a named token and oversizes it so the blur has no soft edge", () => {
-    const root = appCss.slice(0, appCss.indexOf("\n}"));
+    const root = ruleBody(":root");
     expect(root).toMatch(/--backdrop-blur:\s*var\(--space-2\);/);
     expect(root).toMatch(/--backdrop-opacity:\s*0\.\d+;/);
     const body = ruleBody(".file-header__backdrop-image");
@@ -224,7 +224,7 @@ describe("file header blurred backdrop", () => {
 
 describe("file header backdrop behind the tab row", () => {
   it("names the tab row height once and gives the tab row exactly that height", () => {
-    const root = appCss.slice(0, appCss.indexOf("\n}"));
+    const root = ruleBody(":root");
     expect(root).toMatch(/--tab-row-height:\s*var\(--space-5\);/);
     expect(ruleBody(".tab-page__tabs")).toMatch(/min-height:\s*var\(--tab-row-height\);/);
   });
