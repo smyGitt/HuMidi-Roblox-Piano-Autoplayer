@@ -55,11 +55,11 @@ describe("EditFolderDialog", () => {
 
   it("shows the thumbnail, or a placeholder without one", () => {
     const withImage = dialog({ thumbnail: "data:image/png;base64,AAA" });
-    expect(withImage.container.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,AAA");
+    expect(document.querySelector(".edit-folder__image img")?.getAttribute("src")).toBe("data:image/png;base64,AAA");
     withImage.unmount();
     const without = dialog();
-    expect(without.container.querySelector("img")).toBeNull();
-    expect(without.container.querySelector(".edit-folder__placeholder")).not.toBeNull();
+    expect(document.querySelector(".edit-folder__image img")).toBeNull();
+    expect(document.querySelector(".edit-folder__placeholder")).not.toBeNull();
   });
 
   it("changing the picture is done on the thumbnail itself, with no button under it", () => {

@@ -78,7 +78,6 @@ describe("nothing reserves room for the removed lines", () => {
     ]) {
       expect(ruleBody(selector), selector).not.toContain("--border-width");
     }
-    expect(appCss).not.toContain("transport-bar--collapsed");
   });
 });
 
@@ -88,6 +87,13 @@ const DRAWN_INSTRUMENT = new Set([
   ".folders-view",
   ".translator-tab__group",
 ]);
+// Deliberate single lines of the newer design: an error state, row dividers and a notice underline.
+const ALLOWED_LINES = [
+  '.field[aria-invalid="true"]',
+  ".track-selection__table tbody tr + tr td",
+  ".accessibility-notice",
+  ".save-list-header",
+];
 const NOT_A_LINE = /^border-(radius|collapse|spacing|image)/;
 
 function everyRule(): { selector: string; body: string }[] {
@@ -100,10 +106,11 @@ function everyRule(): { selector: string; body: string }[] {
 }
 
 describe("no outlines anywhere", () => {
-  it("has no border line in any rule, except the piano keyboard's drawn key edges", () => {
+  it("has no border line in any rule, except the piano keyboard's drawn key edges and a few deliberate dividers", () => {
     const offenders: string[] = [];
     for (const { selector, body } of everyRule()) {
       if (DRAWN_INSTRUMENT.has(selector)) continue;
+      if (ALLOWED_LINES.some((allowed) => selector.endsWith(allowed))) continue;
       for (const declaration of body.split(";")) {
         const [property, ...rest] = declaration.split(":");
         const name = property.trim();

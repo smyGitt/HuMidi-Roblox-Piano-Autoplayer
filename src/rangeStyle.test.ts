@@ -14,9 +14,12 @@ describe("slider (range input) style", () => {
     for (const selector of [".range::-webkit-slider-runnable-track", ".range::-moz-range-track"]) {
       const body = ruleBody(selector);
       expect(body).toMatch(/border:\s*none/);
-      expect(body).toMatch(/var\(--accent\)\s+var\(--range-fill/);
-      expect(body).toMatch(/var\(--bg_input\)/);
+      expect(body).toMatch(/background:\s*var\(--range-track\)/);
     }
+    const track = ruleBody(".range");
+    expect(track).toMatch(/--range-track:/);
+    expect(track).toMatch(/var\(--accent\)\s+calc\(var\(--range-fill/);
+    expect(track).toMatch(/var\(--bg_input\)/);
   });
 
   it("has a round accent thumb with no border", () => {
@@ -36,7 +39,7 @@ describe("slider (range input) style", () => {
       ".range::-webkit-slider-thumb",
       ".range::-moz-range-thumb",
     ].map(ruleBody);
-    for (const body of rules) expect(body).not.toMatch(/\d+px/);
+    for (const body of rules) expect(body.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/\d+px/);
   });
 });
 
@@ -136,9 +139,9 @@ describe("card side column", () => {
     expect(side).toMatch(/padding:\s*var\(--space-1\)\s+var\(--space-2\)/);
   });
 
-  it("lets the tempo slider take the whole width of the body, vertically centered in it", () => {
-    const body = ruleBody(".tempo-card .card__body");
-    expect(body).toMatch(/justify-content:\s*center/);
+  it("spreads each tempo row's label and value across the full width", () => {
+    const stat = ruleBody(".tempo-card__stat");
+    expect(stat).toMatch(/justify-content:\s*space-between/);
     expect(appCss).not.toMatch(/\.tempo-card \.slider-spinbox/);
   });
 

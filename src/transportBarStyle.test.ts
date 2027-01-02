@@ -4,15 +4,17 @@ import { appCss as css, ruleBody } from "./test/appCss";
 describe("transport bar media controls", () => {
   const controls = () => ruleBody(".transport-bar__controls");
 
-  it("sit in a pill with a darker background than the bar and no outline", () => {
-    expect(controls()).toMatch(/border-radius:\s*var\(--radius-pill\)/);
-    expect(controls()).toMatch(/background:\s*var\(--bg_primary\)/);
+  it("sit in a plain centered row on the bar, with no pill, background or outline", () => {
+    expect(controls()).toMatch(/display:\s*flex/);
+    expect(controls()).toMatch(/align-items:\s*center/);
+    expect(controls()).not.toMatch(/background:/);
+    expect(controls()).not.toMatch(/border/);
     expect(ruleBody(".transport-bar")).toMatch(/background:\s*var\(--bg_surface\)/);
-    expect(controls()).not.toMatch(/border:/);
   });
 
-  it("has only a little horizontal padding, since each round button carries its own padding", () => {
-    expect(controls()).toMatch(/padding:\s*0\s+var\(--space-1\)/);
+  it("has no padding of its own, since each icon button carries its own padding", () => {
+    expect(controls()).not.toMatch(/padding:/);
+    expect(ruleBody(".transport-bar__controls .btn--icon")).toMatch(/padding:\s*4px/);
   });
 
   it("makes each media button a circle with room around its icon, so the highlight is round", () => {

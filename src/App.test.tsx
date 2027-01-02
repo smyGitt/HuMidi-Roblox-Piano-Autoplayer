@@ -208,7 +208,8 @@ describe("App Load and Edit", () => {
     tauriApi.dialogOpen.mockResolvedValue(MIDI_PATH);
     render(<App />);
     await openPlayback();
-    fireEvent.click(await screen.findByRole("button", { name: "Open file" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Song menu" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Open file" }));
     expect(await screen.findByText("PARTS")).toBeTruthy();
     expect(invoked(LOAD_FOR_EDIT_COMMAND)).toHaveLength(0);
   });
@@ -344,7 +345,7 @@ describe("App header", () => {
     answers();
     render(<App />);
     await openPlayback();
-    await screen.findByRole("button", { name: "Open file" });
+    await screen.findByRole("button", { name: "Song menu" });
     expect(document.querySelector(".header-frost")).toBeNull();
   });
 });
