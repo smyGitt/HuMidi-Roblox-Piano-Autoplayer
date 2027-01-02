@@ -63,5 +63,5 @@ test("tables render", () => {
 
 test("raw html in a page is escaped, not trusted", () => {
   const { html } = renderMarkdown("<script>alert(1)</script>", SLUGS);
-  assert.doesNotMatch(html, /<script>/);
+  assert.doesNotMatch(html, /<script>/i);
 });
