@@ -63,14 +63,14 @@ describe("file header button group", () => {
 
   it("leaves the buttons themselves unlit until hovered", () => {
     expect(ruleBody(".btn--subtle")).not.toMatch(/background/);
-    expect(ruleBody(".btn--glow:hover:not(:disabled)")).toMatch(/background:\s*var\(--glow\)/);
+    expect(() => ruleBody(".btn--glow:hover:not(:disabled)")).toThrow(); // no glowing background on hover
   });
 });
 
 describe("file header tile fills the header height and is square", () => {
   it("gives the header one named height and no vertical padding, so the tile can touch the top and the bottom", () => {
     const root = appCss.slice(0, appCss.indexOf("\n}"));
-    expect(root).toMatch(/--file-header-height:\s*var\(--space-6\);/);
+    expect(root).toMatch(/--file-header-height:\s*var\(--space-7\);/);
     const header = ruleBody(".file-header");
     expect(header).toMatch(/height:\s*var\(--file-header-height\);/);
     expect(header).toMatch(/padding:\s*0;/);

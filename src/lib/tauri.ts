@@ -376,10 +376,24 @@ export async function setSongThumbnailFromPngDataUrlForMidi(midiPath: string, da
   return invoke("set_song_thumbnail_from_png_data_url_for_midi", { midiPath, dataUrl });
 }
 
+export type SongSource = "midi" | "text_sheet";
+
+export interface SongOrigin {
+  url: string;
+  author: string | null;
+}
+
 export interface SongFolder {
   song_id: string;
   name: string;
   midi_path: string | null;
+  source: SongSource;
+  origin?: SongOrigin | null;
+}
+
+export interface SongSheet {
+  text: string;
+  bpm: number;
 }
 
 export async function listSongFolders(): Promise<SongFolder[]> {
@@ -388,6 +402,14 @@ export async function listSongFolders(): Promise<SongFolder[]> {
 
 export async function createSongFolder(): Promise<SongFolder> {
   return invoke("create_song_folder");
+}
+
+export async function createTextSheetSong(name: string, sheetText: string, bpm: number): Promise<SongFolder> {
+  return invoke("create_text_sheet_song", { name, sheetText, bpm });
+}
+
+export async function getSongSheet(songId: string): Promise<SongSheet> {
+  return invoke("get_song_sheet", { songId });
 }
 
 export async function setSongMidi(songId: string, midiPath: string): Promise<SongFolder> {
@@ -413,6 +435,7 @@ export async function savePlayback(
   originalFilename: string,
   saveName: string,
   overwrite: boolean,
+  textSheetSongId: string | null = null,
 ): Promise<string> {
   return invoke("save_playback", {
     config: toBackendConfig(config, midiFile),
@@ -420,6 +443,7 @@ export async function savePlayback(
     originalFilename,
     saveName,
     overwrite,
+    ...(textSheetSongId ? { textSheetSongId } : {}),
   });
 }
 
@@ -429,6 +453,11 @@ export async function checkSaveName(name: string, overwrite: boolean): Promise<s
 
 export async function loadSaveFile(filepath: string): Promise<unknown> {
   return invoke("load_save_file", { filepath });
+}
+
+/** A save's stored `metadata` as raw JSON. Read-only: it never touches the file or its last-used time. */
+export async function readSaveInfo(filepath: string): Promise<Record<string, unknown>> {
+  return invoke("read_save_info", { filepath });
 }
 
 export interface EditTrack {
@@ -507,6 +536,10 @@ export async function checkForUpdatesNow(): Promise<UpdateCheckOutcome> {
   return invoke("check_for_updates_now");
 }
 
+export async function openOnlineMidi(): Promise<void> {
+  return invoke("open_online_midi");
+}
+
 export async function getAppVersion(): Promise<string> {
   return getVersion();
 }
@@ -526,6 +559,8 @@ export type PlayerEventMap = {
   hotkey_toggle_requested: null;
   hotkey_save_requested: null;
   "update-available": { tag: string; url: string; currentVersion: string };
+  "online-midi-added": SongFolder;
+  "online-midi-failed": string;
 };
 
 export function onEvent<K extends keyof PlayerEventMap>(
@@ -533,4 +568,8 @@ export function onEvent<K extends keyof PlayerEventMap>(
   handler: (payload: PlayerEventMap[K]) => void,
 ): Promise<UnlistenFn> {
   return listen<PlayerEventMap[K]>(name, (e) => handler(e.payload));
+}
+
+export async function installAppUpdate(version: string): Promise<void> {
+  return invoke("install_app_update", { version });
 }

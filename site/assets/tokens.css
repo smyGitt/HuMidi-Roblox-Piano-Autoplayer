@@ -1,0 +1,89 @@
+@font-face {
+  font-family: "Inter";
+  src: url("Inter-Variable.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-primary: #131316;
+  --bg-surface: #1c1c21;
+  --bg-input: #26262c;
+  --text-primary: #e6edf3;
+  --text-muted: #6a6b70;
+  --border: #2f3037;
+  --accent: #58a6ff;
+  --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
+  --overlay-shadow: rgba(0, 0, 0, 0.4);
+
+  --font-family: "Inter", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+  --font-size: 1rem;
+  --font-size-small: 0.875rem;
+  --font-size-h1: 2rem;
+  --font-size-h2: 1.5rem;
+  --font-size-h3: 1.25rem;
+  --font-weight-medium: 500;
+  --font-weight-bold: 600;
+  --line-height: 1.6;
+  --line-height-tight: 1.25;
+  --tracking-caps: 0.08em;
+  --tracking-title: -0.01em;
+
+  --space-1: 8px;
+  --space-2: 16px;
+  --space-3: 24px;
+  --space-4: 32px;
+  --space-5: 40px;
+  --space-6: 48px;
+  --space-7: 56px;
+  --space-30: 240px;
+  --space-40: 320px;
+  --space-90: 720px;
+
+  --radius: 10px;
+  --border-width: 1px;
+  --duration: 200ms;
+  --easing: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --topbar-height: var(--space-7);
+  --sidebar-width: var(--space-30);
+  --outline-width: var(--space-30);
+  --content-min: var(--space-40);
+  --content-max: var(--space-90);
+  --search-width: var(--space-40);
+  --z-topbar: 20;
+  --z-results: 30;
+}
+
+:root {
+  --space-8: 64px;
+  --space-9: 72px;
+  --space-10: 80px;
+  --space-12: 96px;
+  --space-15: 120px;
+  --space-17: 136px;
+  --space-45: 360px;
+  --space-140: 1120px;
+  --radius-large: 20px;
+  --radius-pill: 9999px;
+  --font-size-hero: clamp(2.25rem, 5vw, 3.75rem);
+  --font-size-lede: 1.2rem;
+  --icon-size: 1.1em;
+  --icon-size-large: 1.5em;
+  --icon-stroke: 1.75;
+  --logo-size: var(--space-4);
+  --aspect-video: 16 / 9;
+  --card-min: var(--space-40);
+  --shot-min: var(--space-45);
+  --version-width: var(--space-9);
+  --glow-size: var(--space-140);
+  --glow-strength: 22%;
+  --card-bg: color-mix(in srgb, var(--bg-surface) 70%, transparent);
+  --card-hover-border: color-mix(in srgb, var(--accent) 50%, var(--border));
+  --glass-blur: var(--space-2);
+  --lift: calc(-1 * var(--space-1) / 2);
+  --shadow-soft: 0 var(--space-3) var(--space-6) rgba(0, 0, 0, 0.35);
+  --shadow-glow: 0 0 var(--space-8) color-mix(in srgb, var(--accent) 30%, transparent);
+}

@@ -1,0 +1,14 @@
+{
+  "name": "humidi-site",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "node src/cli.js",
+    "test": "node --test test/*.test.js",
+    "serve": "node src/serve.js"
+  },
+  "dependencies": {
+    "marked": "^18.4.5"
+  }
+}

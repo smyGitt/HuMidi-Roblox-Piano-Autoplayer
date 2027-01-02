@@ -7,8 +7,8 @@ function save(name: string, songId: string, songName: string): SavedSong {
   return { filepath: `C:\\saves\\${name}.json`, saveName: name, songName, timeStr: "10:00", songId };
 }
 
-function folder(songId: string, name: string, midiPath: string | null): SongFolder {
-  return { song_id: songId, name, midi_path: midiPath };
+function folder(songId: string, name: string, midiPath: string | null, source: SongFolder["source"] = "midi"): SongFolder {
+  return { song_id: songId, name, midi_path: midiPath, source };
 }
 
 function panel(saves: SavedSong[], thumbnails: Record<string, string> = {}, folders: SongFolder[] = []) {
@@ -45,70 +45,68 @@ describe("SavedSongsPanel", () => {
 
   it("shows one folder per song, with its save count, and no save rows yet", () => {
     const { container } = panel(SAVES);
-    expect(container.querySelectorAll(".folder-tile")).toHaveLength(2);
+    expect(container.querySelectorAll(".folder-row")).toHaveLength(2);
     expect(screen.getByRole("button", { name: "Moonlight, 2 saves" })).toBeTruthy();
-    expect(container.querySelectorAll(".save-card")).toHaveLength(0);
+    expect(container.querySelectorAll(".save-track")).toHaveLength(0);
   });
 
   it("gives a folder its song's thumbnail and the others the placeholder", () => {
     const { container } = panel(SAVES, { s1: "data:image/png;base64,AAA" });
-    const [first, second] = [...container.querySelectorAll(".folder-tile")];
+    const [first, second] = [...container.querySelectorAll(".folder-row")];
     expect(first.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,AAA");
-    expect(second.querySelector(".folder-tile__placeholder")).not.toBeNull();
+    expect(second.querySelector(".folder-row__placeholder")).not.toBeNull();
   });
 
   it("opening a folder lists only that song's saves", () => {
     const { container } = panel(SAVES);
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    expect([...container.querySelectorAll(".save-card")].map((c) => c.textContent)).toEqual([
+    expect([...container.querySelectorAll(".save-track")].map((c) => c.textContent)).toEqual([
       expect.stringContaining("one"),
       expect.stringContaining("three"),
     ]);
-    expect(container.querySelectorAll(".folder-tile")).toHaveLength(0);
+    expect(container.querySelectorAll(".folder-row")).toHaveLength(0);
   });
 
-  it("clicking a save row expands it with the save actions instead of opening a dialog", () => {
-    panel(SAVES);
+  /** Opens the vertical-dots menu of the save row with this name. */
+  function openMenu(name: string) {
+    const row = screen.getByText(name).closest(".save-track") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Save actions" }));
+  }
+
+  it("clicking a save row does nothing: there is no expand panel", () => {
+    const { container } = panel(SAVES);
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    expect(screen.queryByRole("button", { name: "Load" })).toBeNull();
     fireEvent.click(screen.getByText("three"));
+    expect(container.querySelector(".save-track__actions")).toBeNull();
+    expect(screen.queryByRole("menu")).toBeNull();
     for (const name of ["Load", "Load and Edit", "Rename", "Delete"]) {
-      expect(screen.getByRole("button", { name })).toBeTruthy();
+      expect(screen.queryByRole("button", { name })).toBeNull();
     }
   });
 
-  it("clicking the expanded row again collapses it", () => {
+  it("the vertical-dots button opens a menu with Load, Load and Edit, Rename and Delete", () => {
     panel(SAVES);
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    fireEvent.click(screen.getByText("three"));
-    fireEvent.click(screen.getByText("three"));
-    expect(screen.queryByRole("button", { name: "Load" })).toBeNull();
+    openMenu("three");
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Load", "Load and Edit", "Rename", "Delete"]);
   });
 
-  it("only one row is expanded at a time", () => {
+  it("Escape closes the menu", () => {
     panel(SAVES);
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    fireEvent.click(screen.getByText("one"));
-    fireEvent.click(screen.getByText("three"));
-    expect(screen.getAllByRole("button", { name: "Load" })).toHaveLength(1);
+    openMenu("three");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("clicking an action does not collapse the row", () => {
-    panel(SAVES);
-    fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    fireEvent.click(screen.getByText("three"));
-    const ask = vi.spyOn(window, "prompt").mockReturnValue(null);
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
-    ask.mockRestore();
-    expect(screen.getByRole("button", { name: "Load" })).toBeTruthy();
-  });
-
-  it("Load and Load and Edit report the expanded save's path", () => {
+  it("Load and Load and Edit report the save's path and close the menu", () => {
     const { onLoad, onLoadAndEdit } = panel(SAVES);
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    fireEvent.click(screen.getByText("three"));
-    fireEvent.click(screen.getByRole("button", { name: "Load" }));
-    fireEvent.click(screen.getByRole("button", { name: "Load and Edit" }));
+    openMenu("three");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Load" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    openMenu("three");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Load and Edit" }));
     expect(onLoad).toHaveBeenCalledWith(SAVES[2].filepath);
     expect(onLoadAndEdit).toHaveBeenCalledWith(SAVES[2].filepath);
   });
@@ -117,8 +115,8 @@ describe("SavedSongsPanel", () => {
     const { onRename } = panel(SAVES);
     const ask = vi.spyOn(window, "prompt").mockReturnValue("renamed");
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    fireEvent.click(screen.getByText("three"));
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    openMenu("three");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
     expect(ask).toHaveBeenCalledWith("New name", "three");
     expect(onRename).toHaveBeenCalledWith(SAVES[2].filepath, "renamed");
     ask.mockRestore();
@@ -128,13 +126,11 @@ describe("SavedSongsPanel", () => {
     const { onRename } = panel(SAVES);
     const ask = vi.spyOn(window, "prompt");
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    fireEvent.click(screen.getByText("three"));
-    ask.mockReturnValueOnce(null);
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
-    ask.mockReturnValueOnce("three");
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
-    ask.mockReturnValueOnce("   ");
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    for (const answer of [null, "three", "   "]) {
+      ask.mockReturnValueOnce(answer);
+      openMenu("three");
+      fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    }
     expect(onRename).not.toHaveBeenCalled();
     ask.mockRestore();
   });
@@ -143,50 +139,24 @@ describe("SavedSongsPanel", () => {
     const { onDelete } = panel(SAVES);
     const confirm = vi.spyOn(window, "confirm");
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    fireEvent.click(screen.getByText("three"));
     confirm.mockReturnValueOnce(false);
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    openMenu("three");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     expect(onDelete).not.toHaveBeenCalled();
     confirm.mockReturnValueOnce(true);
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    openMenu("three");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     expect(confirm).toHaveBeenLastCalledWith('Delete "three"? This cannot be undone.');
     expect(onDelete).toHaveBeenCalledWith(SAVES[2].filepath);
     confirm.mockRestore();
-  });
-
-  it("collapses when the expanded save disappears", () => {
-    const handlers = panel(SAVES);
-    fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-    fireEvent.click(screen.getByText("three"));
-    const { rerender, onRefresh, onOpenAll, onChangeImage, onRemoveImage, onLoad, onLoadAndEdit, onRename, onDelete, onAddMidi, onRenameFolder, onReplaceMidi, onLoadMidi } = handlers;
-    rerender(
-      <SavedSongsPanel
-        saves={[SAVES[0], SAVES[1]]}
-        thumbnails={{}}
-        folders={[]}
-        onAddMidi={onAddMidi}
-        onRenameFolder={onRenameFolder}
-        onReplaceMidi={onReplaceMidi}
-        onLoadMidi={onLoadMidi}
-        onRefresh={onRefresh}
-        onOpenAll={onOpenAll}
-        onChangeImage={onChangeImage}
-        onRemoveImage={onRemoveImage}
-        onLoad={onLoad}
-        onLoadAndEdit={onLoadAndEdit}
-        onRename={onRename}
-        onDelete={onDelete}
-      />,
-    );
-    expect(screen.queryByRole("button", { name: "Load" })).toBeNull();
   });
 
   it("the back button returns to the folders", () => {
     const { container } = panel(SAVES);
     fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
     fireEvent.click(screen.getByTitle("Back to folders"));
-    expect(container.querySelectorAll(".folder-tile")).toHaveLength(2);
-    expect(container.querySelectorAll(".save-card")).toHaveLength(0);
+    expect(container.querySelectorAll(".folder-row")).toHaveLength(2);
+    expect(container.querySelectorAll(".save-track")).toHaveLength(0);
   });
 
   it("returns to the folders when the open folder's saves are gone", () => {
@@ -211,8 +181,8 @@ describe("SavedSongsPanel", () => {
         onDelete={onDelete}
       />,
     );
-    expect(container.querySelectorAll(".folder-tile")).toHaveLength(1);
-    expect(container.querySelectorAll(".save-card")).toHaveLength(0);
+    expect(container.querySelectorAll(".folder-row")).toHaveLength(1);
+    expect(container.querySelectorAll(".save-track")).toHaveLength(0);
   });
 
   it("has no title", () => {
@@ -221,23 +191,14 @@ describe("SavedSongsPanel", () => {
   });
 
   describe("the view all button", () => {
-    it("shows the text View over All on two lines and no icon, still named All saves", () => {
-      panel(SAVES);
-      const tile = screen.getByRole("button", { name: "All saves" });
-      expect(tile.querySelector("svg")).toBeNull();
-      const lines = [...tile.querySelectorAll(".all-saves-tile__line")].map((l) => l.textContent);
-      expect(lines).toEqual(["View", "All"]);
-    });
-
     it("still opens all saves when clicked", () => {
       const { onOpenAll } = panel(SAVES);
       fireEvent.click(screen.getByTitle("All saves"));
       expect(onOpenAll).toHaveBeenCalledTimes(1);
     });
 
-    it("in list view it is a row reading View All with no icon", () => {
+    it("is a row reading View All with no icon, still named All saves", () => {
       panel(SAVES);
-      fireEvent.click(screen.getByRole("button", { name: "List view" }));
       const row = screen.getByRole("button", { name: "All saves" });
       expect(row.querySelector("svg")).toBeNull();
       expect(row.textContent).toBe("View All");
@@ -287,16 +248,13 @@ describe("SavedSongsPanel", () => {
       expect(panelElement.children[1].classList.contains("saved-songs__search")).toBe(true);
     });
 
-    it("is a full row: the field, then Refresh list, then the grid and list buttons, all in the same row", () => {
+    it("is a full row: the field, then Refresh list, in the same row", () => {
       const { container } = panel(SAVES);
       const row = container.querySelector(".saved-songs__search") as HTMLElement;
       const children = [...row.children];
       expect(children[0]).toBe(search());
       expect(children[1].textContent).toContain("Refresh list");
-      expect(children[2].classList.contains("saved-songs__views")).toBe(true);
-      expect(within(children[2] as HTMLElement).getByRole("button", { name: "Grid view" })).toBeTruthy();
-      expect(within(children[2] as HTMLElement).getByRole("button", { name: "List view" })).toBeTruthy();
-      expect(children).toHaveLength(3);
+      expect(children).toHaveLength(2);
     });
 
     it("inside a folder the row is the field and Refresh list, under the Back to folders toolbar", () => {
@@ -312,7 +270,7 @@ describe("SavedSongsPanel", () => {
     it("filters the folders by name without caring about case", () => {
       const { container } = panel(SAVES);
       type("moon");
-      expect([...container.querySelectorAll(".folder-tile")].map((t) => t.getAttribute("aria-label"))).toEqual([
+      expect([...container.querySelectorAll(".folder-row")].map((t) => t.getAttribute("aria-label"))).toEqual([
         "Moonlight, 2 saves",
       ]);
     });
@@ -327,16 +285,15 @@ describe("SavedSongsPanel", () => {
     it("says so when no folder matches, and clearing the search brings them back", () => {
       const { container } = panel(SAVES);
       type("zzz");
-      expect(container.querySelectorAll(".folder-tile")).toHaveLength(0);
+      expect(container.querySelectorAll(".folder-row")).toHaveLength(0);
       expect(screen.getByText("No folders match your search.")).toBeTruthy();
       type("");
-      expect(container.querySelectorAll(".folder-tile")).toHaveLength(2);
+      expect(container.querySelectorAll(".folder-row")).toHaveLength(2);
       expect(screen.queryByText("No folders match your search.")).toBeNull();
     });
 
     it("filters the list view the same way", () => {
       const { container } = panel(SAVES);
-      fireEvent.click(screen.getByRole("button", { name: "List view" }));
       type("etu");
       expect([...container.querySelectorAll(".folder-row")].map((r) => r.getAttribute("aria-label"))).toEqual([
         "Etude, 1 save",
@@ -353,7 +310,7 @@ describe("SavedSongsPanel", () => {
       const { container } = panel(SAVES);
       fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
       type("thr");
-      expect([...container.querySelectorAll(".save-row .save-card__name")].map((n) => n.textContent)).toEqual(["three"]);
+      expect([...container.querySelectorAll(".save-track__name")].map((n) => n.textContent)).toEqual(["three"]);
     });
 
     it("inside a folder it says so when no save matches, but not for an empty folder", () => {
@@ -375,42 +332,41 @@ describe("SavedSongsPanel", () => {
     });
   });
 
-  describe("grid and list view of the folders", () => {
+  describe("the folder list", () => {
     const THUMBS = { s1: "data:image/png;base64,AAA" };
 
-    function toggle(name: string): HTMLElement {
-      return screen.getByRole("button", { name });
-    }
-
-    it("has a grid view and a list view button, grid pressed first, each with an icon", () => {
+    it("has no grid or list toggle: the list is the only view", () => {
       panel(SAVES);
-      expect(toggle("Grid view").getAttribute("aria-pressed")).toBe("true");
-      expect(toggle("List view").getAttribute("aria-pressed")).toBe("false");
-      expect(toggle("Grid view").querySelector("svg")).not.toBeNull();
-      expect(toggle("List view").querySelector("svg")).not.toBeNull();
+      expect(screen.queryByRole("button", { name: "Grid view" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "List view" })).toBeNull();
     });
 
-    it("starts as the square tiles", () => {
+    it("shows one row per folder with its name and save count", () => {
       const { container } = panel(SAVES);
-      expect(container.querySelectorAll(".folder-tile")).toHaveLength(2);
-      expect(container.querySelectorAll(".folder-row")).toHaveLength(0);
-    });
-
-    it("List view shows one row per folder with its name and save count instead of tiles", () => {
-      const { container } = panel(SAVES);
-      fireEvent.click(toggle("List view"));
-      expect(toggle("List view").getAttribute("aria-pressed")).toBe("true");
-      expect(toggle("Grid view").getAttribute("aria-pressed")).toBe("false");
-      expect(container.querySelectorAll(".folder-tile")).toHaveLength(0);
       const rows = [...container.querySelectorAll(".folder-row[aria-label]")];
       expect(rows.map((r) => r.getAttribute("aria-label"))).toEqual(["Moonlight, 2 saves", "Etude, 1 save"]);
       expect(rows[0].textContent).toContain("Moonlight");
       expect(rows[0].textContent).toContain("2");
     });
 
+    it("list rows are numbered from 1 with a bold title and the save count under it, and have no header row", () => {
+      const { container } = panel(SAVES);
+      const rows = [...container.querySelectorAll(".folder-row[aria-label]")];
+      expect(rows.map((r) => r.querySelector(".folder-row__number")?.textContent)).toEqual(["1", "2"]);
+      expect(rows.map((r) => r.querySelector(".folder-row__name")?.textContent)).toEqual(["Moonlight", "Etude"]);
+      expect(rows.map((r) => r.querySelector(".folder-row__subtitle")?.textContent)).toEqual(["2 saves", "1 save"]);
+      expect(rows[0].querySelector(".folder-row__count")).toBeNull();
+      expect(container.querySelector(".folder-row-header, [role='columnheader']")).toBeNull();
+    });
+
+    it("a search renumbers the list rows from 1", () => {
+      const { container } = panel(SAVES);
+      fireEvent.change(screen.getByRole("textbox", { name: "Search" }), { target: { value: "etu" } });
+      expect([...container.querySelectorAll(".folder-row__number")].map((n) => n.textContent)).toEqual(["1"]);
+    });
+
     it("a list row shows the folder thumbnail, or a placeholder without one", () => {
       const { container } = panel(SAVES, THUMBS);
-      fireEvent.click(toggle("List view"));
       const [first, second] = [...container.querySelectorAll(".folder-row[aria-label]")];
       expect(first.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,AAA");
       expect(second.querySelector("img")).toBeNull();
@@ -419,7 +375,6 @@ describe("SavedSongsPanel", () => {
 
     it("clicking a list row opens that folder", () => {
       panel(SAVES);
-      fireEvent.click(toggle("List view"));
       fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
       expect(screen.getByTitle("Back to folders")).toBeTruthy();
       expect(screen.getByText("three")).toBeTruthy();
@@ -427,7 +382,6 @@ describe("SavedSongsPanel", () => {
 
     it("keeps All saves and Add MIDI files in list view, in the same places", () => {
       const { container, onOpenAll, onAddMidi } = panel(SAVES);
-      fireEvent.click(toggle("List view"));
       const items = [...container.querySelector(".saved-songs__folders")!.children];
       expect(items[0].getAttribute("title")).toBe("All saves");
       expect(items[items.length - 1].getAttribute("title")).toBe("Add MIDI files");
@@ -437,33 +391,8 @@ describe("SavedSongsPanel", () => {
       expect(onAddMidi).toHaveBeenCalledTimes(1);
     });
 
-    it("Grid view brings the tiles back", () => {
-      const { container } = panel(SAVES);
-      fireEvent.click(toggle("List view"));
-      fireEvent.click(toggle("Grid view"));
-      expect(container.querySelectorAll(".folder-tile")).toHaveLength(2);
-      expect(container.querySelectorAll(".folder-row")).toHaveLength(0);
-    });
-
-    it("the toggle is only above the folders, not inside a folder", () => {
-      panel(SAVES);
-      fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-      expect(screen.queryByRole("button", { name: "Grid view" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "List view" })).toBeNull();
-    });
-
-    it("remembers the list view after opening a folder and going back", () => {
-      const { container } = panel(SAVES);
-      fireEvent.click(toggle("List view"));
-      fireEvent.click(screen.getByRole("button", { name: "Moonlight, 2 saves" }));
-      fireEvent.click(screen.getByTitle("Back to folders"));
-      expect(container.querySelectorAll(".folder-tile")).toHaveLength(0);
-      expect(toggle("List view").getAttribute("aria-pressed")).toBe("true");
-    });
-
     it("an empty library still shows the placeholder text in list view", () => {
       panel([]);
-      fireEvent.click(toggle("List view"));
       expect(screen.getByText("No saved songs.")).toBeTruthy();
     });
   });
@@ -485,7 +414,7 @@ describe("SavedSongsPanel", () => {
     const { container, onOpenAll } = panel(SAVES);
     const first = container.querySelector(".saved-songs__folders")!.firstElementChild!;
     expect(first.getAttribute("title")).toBe("All saves");
-    expect(first.classList.contains("folder-tile")).toBe(false);
+    expect(first.classList.contains("folder-row")).toBe(false);
     fireEvent.click(first);
     expect(onOpenAll).toHaveBeenCalledTimes(1);
   });
@@ -494,7 +423,7 @@ describe("SavedSongsPanel", () => {
     const { container } = panel(SAVES);
     const last = container.querySelector(".saved-songs__folders")!.lastElementChild!;
     expect(last.getAttribute("title")).toBe("Add MIDI files");
-    expect(last.classList.contains("folder-tile")).toBe(false);
+    expect(last.classList.contains("folder-row")).toBe(false);
   });
 
   it("has one add tile only, no separate bulk add tile", () => {
@@ -509,23 +438,18 @@ describe("SavedSongsPanel", () => {
     expect(onAddMidi).toHaveBeenCalledTimes(1);
   });
 
-  it("the add tile shrinks on hover like the other tiles", () => {
-    panel([]);
-    expect(screen.getByTitle("Add MIDI files").classList.contains("all-saves-tile")).toBe(true);
-  });
-
   it("shows a folder with no saves from the folder list, before the add tile", () => {
     const { container } = panel(SAVES, {}, [folder("f1", "New folder", null)]);
     const tiles = [...container.querySelector(".saved-songs__folders")!.children];
     expect(tiles[tiles.length - 1].getAttribute("title")).toBe("Add MIDI files");
     const empty = screen.getByRole("button", { name: "New folder, 0 saves" });
-    expect(empty.querySelector(".folder-tile__placeholder")).not.toBeNull();
-    expect(container.querySelectorAll(".folder-tile")).toHaveLength(3);
+    expect(empty.querySelector(".folder-row__placeholder")).not.toBeNull();
+    expect(container.querySelectorAll(".folder-row")).toHaveLength(3);
   });
 
   it("does not show a folder twice when it also has saves", () => {
     const { container } = panel(SAVES, {}, [folder("s1", "Moonlight.mid", "C:\\midi\\Moonlight.mid")]);
-    expect(container.querySelectorAll(".folder-tile")).toHaveLength(2);
+    expect(container.querySelectorAll(".folder-row")).toHaveLength(2);
   });
 
   it("takes the folder name from the folder list, not from its saves", () => {
@@ -560,6 +484,23 @@ describe("SavedSongsPanel", () => {
     expect(load.disabled).toBe(true);
     fireEvent.click(load);
     expect(onLoadMidi).not.toHaveBeenCalled();
+  });
+
+  it("a text sheet song shows Load sheet, enabled without a MIDI path, and loads through the same handler", () => {
+    const { onLoadMidi } = panel([], {}, [folder("t1", "Nocturne", null, "text_sheet")]);
+    fireEvent.click(screen.getByRole("button", { name: "Nocturne, 0 saves" }));
+    expect(screen.queryByRole("button", { name: "Load MIDI" })).toBeNull();
+    const load = screen.getByRole("button", { name: "Load sheet" }) as HTMLButtonElement;
+    expect(load.disabled).toBe(false);
+    fireEvent.click(load);
+    expect(onLoadMidi).toHaveBeenCalledWith("t1");
+  });
+
+  it("the edit dialog of a text sheet song has no MIDI location, and a MIDI folder's still does", () => {
+    panel([], {}, [folder("t1", "Nocturne", null, "text_sheet")]);
+    fireEvent.click(screen.getByRole("button", { name: "Nocturne, 0 saves" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.queryByLabelText("MIDI location")).toBeNull();
   });
 
   it("Load MIDI is disabled for a folder known only from saves, with no stored MIDI path", () => {

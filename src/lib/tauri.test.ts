@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { checkAccessibilityPermission, openAccessibilitySettings, requestAccessibilityPermission, checkSaveName, forwardKey, getSongThumbnail, setSongThumbnail, setSongThumbnailFromPngDataUrl, setSongThumbnailFromPngDataUrlForMidi, fromBackendConfig, loadSaveForEdit, readImageDataUrl, renameSong, savePlayback, startPlayback, toBackendConfig, writeTextFile, type SaveEditPlan } from "./tauri";
+import { checkAccessibilityPermission, installAppUpdate, openAccessibilitySettings, requestAccessibilityPermission, checkSaveName, createTextSheetSong, getSongSheet, forwardKey, getSongThumbnail, setSongThumbnail, setSongThumbnailFromPngDataUrl, setSongThumbnailFromPngDataUrlForMidi, fromBackendConfig, loadSaveForEdit, readImageDataUrl, renameSong, savePlayback, startPlayback, toBackendConfig, writeTextFile, type SaveEditPlan } from "./tauri";
 import { DEFAULT_CONFIG, type PlaybackConfig } from "../pages/playback/types";
 
 const coreMocks = vi.hoisted(() => ({
@@ -221,6 +221,28 @@ describe("savePlayback and checkSaveName overwrite flag", () => {
     expect(coreMocks.invoke.mock.calls[0][1]).toMatchObject({ overwrite: false });
   });
 
+  it("savePlayback sends the text sheet song id only when there is one", async () => {
+    await savePlayback(DEFAULT_CONFIG, "", [], "Translated sheet", "x", false, "sheet-1");
+    expect(coreMocks.invoke.mock.calls[0][1]).toMatchObject({ textSheetSongId: "sheet-1" });
+    coreMocks.invoke.mockClear();
+    await savePlayback(DEFAULT_CONFIG, "a.mid", [], "a.mid", "x", false);
+    expect(coreMocks.invoke.mock.calls[0][1]).not.toHaveProperty("textSheetSongId");
+  });
+
+  it("createTextSheetSong sends the name, the sheet text and the bpm", async () => {
+    await createTextSheetSong("Nocturne", "[tu] w e", 96);
+    expect(coreMocks.invoke).toHaveBeenCalledWith("create_text_sheet_song", {
+      name: "Nocturne",
+      sheetText: "[tu] w e",
+      bpm: 96,
+    });
+  });
+
+  it("getSongSheet sends the song id", async () => {
+    await getSongSheet("s1");
+    expect(coreMocks.invoke).toHaveBeenCalledWith("get_song_sheet", { songId: "s1" });
+  });
+
   it("checkSaveName sends the name and the overwrite flag", async () => {
     await checkSaveName("taken", true);
     expect(coreMocks.invoke).toHaveBeenCalledWith("check_save_name", { name: "taken", overwrite: true });
@@ -340,5 +362,18 @@ describe("accessibility permission commands", () => {
   it("openAccessibilitySettings passes a backend failure on", async () => {
     coreMocks.invoke.mockRejectedValueOnce("open exited with status 1");
     await expect(openAccessibilitySettings()).rejects.toBe("open exited with status 1");
+  });
+});
+
+describe("installAppUpdate", () => {
+  it("sends the confirmed version to the install_app_update command", async () => {
+    await installAppUpdate("v2.2.0");
+    expect(coreMocks.invoke).toHaveBeenCalledTimes(1);
+    expect(coreMocks.invoke).toHaveBeenCalledWith("install_app_update", { version: "v2.2.0" });
+  });
+
+  it("passes a refusal through", async () => {
+    coreMocks.invoke.mockRejectedValueOnce("The update on the server is not the one you confirmed.");
+    await expect(installAppUpdate("v2.2.0")).rejects.toBe("The update on the server is not the one you confirmed.");
   });
 });

@@ -12,6 +12,17 @@ const TICKS_PER_BEAT: u16 = 480;
 const NOTE_PITCH: u8 = 60;
 const NOTE_VELOCITY: u8 = 64;
 const SAVED_TEMPO: f64 = 0.8;
+const UPDATER_PLUGIN: &str = "updater";
+const UPDATER_TEST_PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJFOTNFQzlENTVEMUQ1MDAKUldRQTFkRlZuZXlUdnJRRi8wam82YlFjc3hEbHo5Y21QNnZHV2xGWkUyNCtmM09NYkVEVFF0WHYK";
+
+fn context_with_updater() -> tauri::Context<tauri::test::MockRuntime> {
+    let mut context = mock_context(noop_assets());
+    context.config_mut().plugins.0.insert(
+        UPDATER_PLUGIN.to_string(),
+        json!({ "pubkey": UPDATER_TEST_PUBKEY, "endpoints": [] }),
+    );
+    context
+}
 
 struct Harness {
     _app: App<tauri::test::MockRuntime>,
@@ -24,13 +35,14 @@ impl Harness {
         let dir = tempfile::tempdir().unwrap();
         let app = mock_builder()
             .invoke_handler(invoke_handler())
+            .plugin(tauri_plugin_updater::Builder::new().build())
             .manage(AppState::from_config_manager(ConfigManager {
                 save_dir: dir.path().join("saves"),
                 midi_dir: std::path::PathBuf::new(),
                 config_dir: dir.path().to_path_buf(),
                 config_path: dir.path().join("config.json"),
             }))
-            .build(mock_context(noop_assets()))
+            .build(context_with_updater())
             .unwrap();
         let window = WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
@@ -428,6 +440,7 @@ fn song_folder_commands_are_registered_and_use_the_frontend_argument_names() {
     let song_id = created["song_id"].as_str().unwrap().to_string();
     assert_eq!(created["name"], "New folder");
     assert!(created["midi_path"].is_null());
+    assert_eq!(created["source"], "midi");
     let listed = harness.invoke("list_song_folders", json!({})).unwrap();
     assert!(listed.as_array().unwrap().iter().any(|s| s["song_id"] == song_id.as_str()));
     let error = harness
@@ -441,6 +454,23 @@ fn song_folder_commands_are_registered_and_use_the_frontend_argument_names() {
     assert!(!after.as_array().unwrap().iter().any(|s| s["song_id"] == song_id.as_str()));
 }
 
+#[test]
+fn text_sheet_song_commands_are_registered_and_use_the_frontend_argument_names() {
+    let harness = Harness::new();
+    let created = harness
+        .invoke("create_text_sheet_song", json!({ "name": "Sheet", "sheetText": "[tu] w e", "bpm": 90.0 }))
+        .unwrap();
+    let song_id = created["song_id"].as_str().unwrap().to_string();
+    assert_eq!(created["source"], "text_sheet");
+    assert!(created["midi_path"].is_null());
+    let sheet = harness.invoke("get_song_sheet", json!({ "songId": song_id })).unwrap();
+    assert_eq!(sheet["text"], "[tu] w e");
+    assert_eq!(sheet["bpm"], 90.0);
+    let listed = harness.invoke("list_song_folders", json!({})).unwrap();
+    let entry = listed.as_array().unwrap().iter().find(|s| s["song_id"] == song_id.as_str()).unwrap();
+    assert_eq!(entry["source"], "text_sheet");
+}
+
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn accessibility_commands_are_registered_and_report_granted_off_macos() {
@@ -448,4 +478,39 @@ fn accessibility_commands_are_registered_and_report_granted_off_macos() {
     assert_eq!(harness.invoke("check_accessibility_permission", json!({})).unwrap(), json!("granted"));
     assert_eq!(harness.invoke("request_accessibility_permission", json!({})).unwrap(), json!("granted"));
     assert_eq!(harness.invoke("open_accessibility_settings", json!({})).unwrap(), Value::Null);
+}
+
+#[test]
+fn open_online_midi_is_registered_and_wants_a_midi_folder_first() {
+    let harness = Harness::new();
+    let error = harness.invoke("open_online_midi", json!({})).unwrap_err();
+    assert!(!is_not_found(&error), "{error}");
+    assert!(error.to_string().contains("Choose a MIDI folder in Settings"), "{error}");
+}
+
+#[test]
+fn open_online_midi_reports_a_missing_bundled_script_once_the_folder_is_set() {
+    let harness = Harness::new();
+    let midi_dir = harness.dir().join("midi");
+    std::fs::create_dir_all(&midi_dir).unwrap();
+    harness
+        .invoke("set_midi_dir", json!({ "path": midi_dir.to_string_lossy() }))
+        .unwrap();
+    let missing = harness.invoke("open_online_midi", json!({})).unwrap_err();
+    assert!(missing.to_string().contains("download script"), "{missing}");
+}
+
+#[test]
+fn install_app_update_is_registered_and_needs_the_confirmed_version() {
+    let harness = Harness::new();
+    let error = harness.invoke("install_app_update", json!({})).unwrap_err();
+    assert!(!is_not_found(&error), "{error}");
+    assert!(error.to_string().contains("version"), "{error}");
+}
+
+#[test]
+fn install_app_update_refuses_instead_of_installing_when_no_update_source_is_configured() {
+    let harness = Harness::new();
+    let error = harness.invoke("install_app_update", json!({ "version": "v9.9.9" })).unwrap_err();
+    assert!(!error.to_string().is_empty());
 }

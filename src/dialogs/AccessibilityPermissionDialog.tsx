@@ -1,13 +1,11 @@
 import { MessageModal } from "../components/MessageModal";
+import { ACCESSIBILITY_NEEDED, ACCESSIBILITY_REAPPLY_TIP, ACCESSIBILITY_STEPS } from "../lib/accessibilityText";
 import { openAccessibilitySettings, requestAccessibilityPermission } from "../lib/tauri";
 
 const DIALOG_WIDTH = 520;
-const DIALOG_HEIGHT = 340;
+const DIALOG_HEIGHT = 380;
 
-const BODY =
-  "HuMidi needs Accessibility permission to press keys for you, and macOS has not granted it yet. " +
-  "Open System Settings > Privacy & Security > Accessibility, add HuMidi with the + button if it is not listed, " +
-  "and turn its switch on. If playback still does not start afterwards, restart HuMidi and press Play again.";
+const BODY = `${ACCESSIBILITY_NEEDED} macOS has not granted it yet. ${ACCESSIBILITY_STEPS} ${ACCESSIBILITY_REAPPLY_TIP}`;
 
 interface AccessibilityPermissionDialogProps {
   onDismiss: () => void;

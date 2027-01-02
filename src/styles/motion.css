@@ -1,0 +1,69 @@
+.app-page-content {
+  overflow-x: hidden;
+}
+
+.tab-page__page > *,
+.app-page-content > * {
+  animation: page-in var(--duration-page) var(--easing) backwards;
+}
+
+.app-page-content[data-transition="forward"] > * {
+  animation-name: page-forward;
+}
+
+.app-page-content[data-transition="back"] > * {
+  animation-name: page-back;
+}
+
+.app-page-content[data-transition="swap"] > * {
+  animation-name: page-swap;
+}
+
+.app-topbar,
+.app-body,
+.app-locked-wrap {
+  animation: window-in var(--duration-page) var(--easing) backwards;
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--enter-distance));
+  }
+}
+
+@keyframes page-forward {
+  from {
+    opacity: 0;
+    transform: translateX(var(--slide-distance));
+  }
+}
+
+@keyframes page-back {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--slide-distance) * -1));
+  }
+}
+
+@keyframes page-swap {
+  from {
+    opacity: 0;
+    transform: scale(var(--swap-scale));
+  }
+}
+
+@keyframes window-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: var(--duration-instant) !important;
+    transition-duration: var(--duration-instant) !important;
+  }
+}

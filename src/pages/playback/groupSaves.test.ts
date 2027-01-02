@@ -26,7 +26,12 @@ describe("groupSavesBySong", () => {
 });
 
 describe("withSongFolders", () => {
-  const folder = (song_id: string, name: string, midi_path: string | null) => ({ song_id, name, midi_path });
+  const folder = (song_id: string, name: string, midi_path: string | null, source: "midi" | "text_sheet" = "midi") => ({
+    song_id,
+    name,
+    midi_path,
+    source,
+  });
 
   it("keeps save groups as they are when there are no song folders", () => {
     const groups = withSongFolders(groupSavesBySong([save("a", "s1", "Song")]), []);
@@ -47,8 +52,43 @@ describe("withSongFolders", () => {
     expect(groups[0].midiPath).toBe("C:\New.mid");
   });
 
+  it("carries the source of a folder, and treats a group with no folder as midi", () => {
+    const groups = withSongFolders(groupSavesBySong([save("a", "s1"), save("b", "s2")]), [
+      folder("s1", "Sheet", null, "text_sheet"),
+      folder("f1", "Empty sheet", null, "text_sheet"),
+      folder("f2", "Empty midi", null),
+    ]);
+    expect(groups.map((g) => [g.songId, g.source])).toEqual([
+      ["s1", "text_sheet"],
+      ["s2", "midi"],
+      ["f1", "text_sheet"],
+      ["f2", "midi"],
+    ]);
+  });
+
   it("keeps the order of the song folders for the ones without saves", () => {
     const groups = withSongFolders([], [folder("b", "B", null), folder("a", "A", null)]);
     expect(groups.map((g) => g.songId)).toEqual(["b", "a"]);
+  });
+
+  it("carries the origin of a song folder so the song page can credit the author", () => {
+    const origin = { url: "https://musescore.com/user/1/scores/2", author: "Jane" };
+    const groups = withSongFolders(groupSavesBySong([save("a", "s1", "Song")]), [
+      { song_id: "s1", name: "Song", midi_path: null, source: "midi", origin },
+      { song_id: "s2", name: "Empty", midi_path: null, source: "midi", origin: { url: "https://musescore.com/user/3/scores/4", author: null } },
+    ]);
+    expect(groups.map((g) => g.origin)).toEqual([origin, { url: "https://musescore.com/user/3/scores/4", author: null }]);
+  });
+
+  it("has no origin for a song folder without one", () => {
+    const groups = withSongFolders(groupSavesBySong([save("a", "s1", "Song")]), [
+      { song_id: "s1", name: "Song", midi_path: null, source: "midi" },
+      { song_id: "s2", name: "Empty", midi_path: null, source: "midi" },
+    ]);
+    expect(groups.map((g) => g.origin)).toEqual([null, null]);
+  });
+
+  it("has no origin for a save group with no folder", () => {
+    expect(withSongFolders(groupSavesBySong([save("a", "s1", "Song")]), [])[0].origin).toBeNull();
   });
 });

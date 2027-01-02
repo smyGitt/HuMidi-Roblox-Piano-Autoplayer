@@ -1,4 +1,5 @@
 import hatsuneMikuImage from "./images/hatsune-miku.webp?inline";
+import { accentContrast } from "./contrast";
 import kasaneTetoImage from "./images/kasane-teto.webp?inline";
 
 export interface ThemeTokens {
@@ -238,7 +239,9 @@ export function applyThemeToRoot(theme: Theme, root: HTMLElement = document.docu
   for (const [key, value] of Object.entries(theme.tokens)) {
     root.style.setProperty(`--${key}`, value);
   }
-  root.style.setProperty("--btn_hover", `color-mix(in srgb, var(--accent) 16%, var(--bg_surface))`);
+  // Hover highlights are neutral (the surface nudged toward the text colour), never an accent tint.
+  root.style.setProperty("--btn_hover", `color-mix(in srgb, var(--text_primary) 10%, var(--bg_surface))`);
+  root.style.setProperty("--accent_contrast", accentContrast(theme.tokens.accent, theme.tokens.text_primary, theme.tokens.bg_primary));
   root.style.setProperty("--accent_tint", `color-mix(in srgb, var(--accent) 12%, transparent)`);
-  root.style.setProperty("--save_card_hover", `color-mix(in srgb, var(--accent) 10%, var(--bg_surface))`);
+  root.style.setProperty("--save_card_hover", `color-mix(in srgb, var(--text_primary) 8%, var(--bg_surface))`);
 }

@@ -1,29 +1,16 @@
-import { Card } from "../../components/Card";
-import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
 import { ToggleSwitch } from "../../components/ToggleSwitch";
+import { Label } from "../../components/Label";
 import type { PlaybackConfig } from "./types";
-import { Button } from "../../components/Button";
-import { optionsSummary } from "./sectionSummaries";
 
 interface OptionsCardProps {
   config: PlaybackConfig;
   onChange: (patch: Partial<PlaybackConfig>) => void;
-  onReset: () => void;
-  defaultOpen?: boolean;
 }
 
-export function OptionsCard({ config, onChange, onReset, defaultOpen }: OptionsCardProps) {
+export function OptionsCard({ config, onChange }: OptionsCardProps) {
   return (
-    <Card
-      title="OPTIONS"
-      titleButtons={
-        <Button variant="icon" subtle danger onClick={onReset} title="Reset">
-          <ArrowCounterClockwiseIcon weight="fill" />
-        </Button>
-      }
-      className="options-card"
-      accordion={{ summary: optionsSummary(config), defaultOpen }}
-    >
+    <section className="pedal-section">
+      <Label className="pedal-section__title">OPTIONS</Label>
       <div className="control-row">
         <ToggleSwitch
           checked={config.use_88_key_layout}
@@ -36,18 +23,11 @@ export function OptionsCard({ config, onChange, onReset, defaultOpen }: OptionsC
       </div>
       <div className="control-row">
         <ToggleSwitch
-          checked={config.release_pedal_on_start}
-          onChange={(v) => onChange({ release_pedal_on_start: v })}
-          label="Release Spacebar at Start"
-        />
-      </div>
-      <div className="control-row">
-        <ToggleSwitch
           checked={config.debug_mode}
           onChange={(v) => onChange({ debug_mode: v })}
           label="Debug Output"
         />
       </div>
-    </Card>
+    </section>
   );
 }

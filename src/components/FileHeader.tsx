@@ -7,23 +7,24 @@ import {
 } from "@phosphor-icons/react";
 import { Button } from "./Button";
 import { usePlaybackEngine } from "../state/PlaybackEngineContext";
-import { checkSaveName, isTauri } from "../lib/tauri";
 import { useOpenMidiFile } from "../lib/useOpenMidiFile";
-import { defaultSaveName } from "../lib/saveName";
-import { SaveDialog } from "../dialogs/SaveDialog";
-import { SavingDialog } from "../dialogs/SavingDialog";
+import { useSaveFlow } from "../lib/useSaveFlow";
 import { SongImageFailedDialog } from "../dialogs/SongImageFailedDialog";
 import { Label } from "./Label";
-import { useAppSettings } from "../state/AppSettingsContext";
 import { useSongImage } from "../state/SongImageContext";
 import { LoadedParts } from "../pages/playback/LoadedParts";
+import { useAppSettings } from "../state/AppSettingsContext";
+import { displayMidiName } from "../lib/midiName";
 
 interface FileHeaderProps {
   onEditTrackSelection?: () => void;
+  /** Song block that sits in the main window's content (no header chrome or actions). */
+  content?: boolean;
 }
 
-export function FileHeader({ onEditTrackSelection }: FileHeaderProps) {
+export function FileHeader({ onEditTrackSelection, content }: FileHeaderProps) {
   const engine = usePlaybackEngine();
+  const { hideMidiExtension } = useAppSettings();
   const rootRef = useRef<HTMLDivElement>(null);
   const [partsOpen, setPartsOpen] = useState(false);
   const showParts = onEditTrackSelection !== undefined && partsOpen;
@@ -47,38 +48,49 @@ export function FileHeader({ onEditTrackSelection }: FileHeaderProps) {
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [showParts]);
-  const { allowOverwriteSaves } = useAppSettings();
-  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
-  const [saveDialogName, setSaveDialogName] = useState("");
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const { openSaveDialog, dialogs: saveDialogs } = useSaveFlow();
   const songImage = useSongImage();
   const openFile = useOpenMidiFile();
   const image = songImage.image;
   const meta = engine.fileName ? `${engine.parts.length} track(s)` : "";
 
-  function openSaveDialog() {
-    setSaveDialogName(defaultSaveName(engine.fileName));
-    setSaveError(null);
-    setSaveDialogOpen(true);
-  }
-
-  async function handleSave(name: string) {
-    let finalName = name;
-    if (isTauri()) {
-      try {
-        finalName = await checkSaveName(name, allowOverwriteSaves);
-      } catch (e) {
-        setSaveError(String(e));
-        return;
-      }
-    }
-    setSaveDialogOpen(false);
-    const result = await engine.save(finalName, allowOverwriteSaves);
-    if ("error" in result) {
-      setSaveDialogName(finalName);
-      setSaveError(result.error);
-      setSaveDialogOpen(true);
-    }
+  if (content) {
+    if (!engine.fileName) return null;
+    // The loaded song as the top of the main card: the old header's look, without its action icons.
+    return (
+      <div className="file-header">
+        {image && (
+          <div className="file-header__backdrop" aria-hidden="true">
+            <img className="file-header__backdrop-image" src={image} alt="" onError={songImage.clearImage} />
+          </div>
+        )}
+        <Button
+          variant="bare"
+          className="file-header__tile"
+          onClick={() => void songImage.choose()}
+          disabled={!songImage.canChoose}
+          aria-label="Choose song image"
+          title="Choose song image"
+        >
+          {image ? (
+            <img className="file-header__image" src={image} alt="" onError={songImage.clearImage} />
+          ) : (
+            <MusicNoteIcon weight="fill" />
+          )}
+        </Button>
+        <div className="file-header__main">
+          <div className="file-header__info">
+            <Label className="file-header__name" slide>
+              {displayMidiName(engine.fileName, hideMidiExtension)}
+            </Label>
+            {meta && <Label className="file-header__meta">{meta}</Label>}
+          </div>
+        </div>
+        {songImage.error && (
+          <SongImageFailedDialog message={songImage.error} onDismiss={songImage.dismissError} />
+        )}
+      </div>
+    );
   }
 
   return (
@@ -110,7 +122,7 @@ export function FileHeader({ onEditTrackSelection }: FileHeaderProps) {
       <div className="file-header__main">
         <div className="file-header__info">
           <Label className="file-header__name" slide>
-            {engine.fileName || "No file loaded"}
+            {displayMidiName(engine.fileName, hideMidiExtension) || "No file loaded"}
           </Label>
           {meta && !onEditTrackSelection && <Label className="file-header__meta">{meta}</Label>}
         </div>
@@ -161,7 +173,7 @@ export function FileHeader({ onEditTrackSelection }: FileHeaderProps) {
           onClick={() => void engine.clearSong()}
           aria-label="Clear"
         >
-          <XSquareIcon weight="fill" />
+          <XSquareIcon weight="regular" />
         </Button>
       </div>
       {showParts && (
@@ -177,15 +189,7 @@ export function FileHeader({ onEditTrackSelection }: FileHeaderProps) {
           />
         </div>
       )}
-      {saveDialogOpen && (
-        <SaveDialog
-          initialName={saveDialogName}
-          error={saveError}
-          onCancel={() => setSaveDialogOpen(false)}
-          onSave={(name) => void handleSave(name)}
-        />
-      )}
-      {engine.isSaving && <SavingDialog />}
+      {saveDialogs}
       {songImage.error && (
         <SongImageFailedDialog
           message={songImage.error}

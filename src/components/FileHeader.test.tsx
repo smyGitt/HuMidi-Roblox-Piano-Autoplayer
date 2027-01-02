@@ -36,7 +36,7 @@ const engine = vi.hoisted(() => ({
 }));
 vi.mock("../state/PlaybackEngineContext", () => ({ usePlaybackEngine: () => engine }));
 
-const appSettings = vi.hoisted(() => ({ allowOverwriteSaves: false }));
+const appSettings = vi.hoisted(() => ({ allowOverwriteSaves: false, hideMidiExtension: false }));
 vi.mock("../state/AppSettingsContext", () => ({ useAppSettings: () => appSettings }));
 
 function nameInput(): HTMLInputElement {
@@ -55,6 +55,7 @@ beforeEach(() => {
   songImage.clearImage.mockReset();
   songImage.dismissError.mockReset();
   appSettings.allowOverwriteSaves = false;
+  appSettings.hideMidiExtension = false;
   tauriMocks.checkSaveName.mockReset().mockImplementation((name) => Promise.resolve(name.trim()));
   engine.fileName = "song.mid";
   engine.parts = [{ name: "a", meta: "b" }];
@@ -484,6 +485,31 @@ describe("FileHeader Show parts button row", () => {
     expect(screen.queryByRole("button", { name: /^Show parts/ })).toBeNull();
     expect(container.querySelector(".file-header__buttons")).toBeNull();
     expect((container.firstElementChild as HTMLElement).className).not.toContain("file-header--expandable");
+    expect(screen.getByText("song.mid")).toBeTruthy();
+  });
+});
+
+describe("FileHeader hidden MIDI extension", () => {
+  it("shows the loaded file name without .mid when hiding is on, in the header and the content block", () => {
+    appSettings.hideMidiExtension = true;
+    const { unmount } = render(<FileHeader />);
+    expect(screen.getByText("song")).toBeTruthy();
+    expect(screen.queryByText("song.mid")).toBeNull();
+    unmount();
+    render(<FileHeader content />);
+    expect(screen.getByText("song")).toBeTruthy();
+    expect(screen.queryByText("song.mid")).toBeNull();
+  });
+
+  it("strips .midi in any case", () => {
+    appSettings.hideMidiExtension = true;
+    engine.fileName = "Tune.MIDI";
+    render(<FileHeader />);
+    expect(screen.getByText("Tune")).toBeTruthy();
+  });
+
+  it("shows the full file name when hiding is off", () => {
+    render(<FileHeader />);
     expect(screen.getByText("song.mid")).toBeTruthy();
   });
 });

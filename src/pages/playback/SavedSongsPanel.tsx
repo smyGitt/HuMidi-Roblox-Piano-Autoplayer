@@ -1,5 +1,5 @@
-import { useCallback, useState } from "react";
-import { ArrowsClockwiseIcon, CaretLeftIcon, RowsIcon, SquaresFourIcon, GearSixIcon, MusicNoteIcon, PlusIcon, SmileyMeltingIcon } from "@phosphor-icons/react";
+import { useEffect, useState } from "react";
+import { ArrowsClockwiseIcon, CaretLeftIcon, GearSixIcon, MusicNoteIcon, PlusIcon, SmileyMeltingIcon, SmileyMehIcon } from "@phosphor-icons/react";
 import { Button } from "../../components/Button";
 import { Label } from "../../components/Label";
 import { Pager } from "../../components/Pager";
@@ -7,12 +7,12 @@ import { TextInput } from "../../components/Field";
 import { EditFolderDialog } from "../../dialogs/EditFolderDialog";
 import { FolderInfoDialog } from "../../dialogs/FolderInfoDialog";
 import { FolderRow } from "./FolderRow";
-import { FolderTile } from "./FolderTile";
-import { SaveRow } from "./SaveRow";
+import { SaveTrackRow } from "./SaveTrackRow";
+import { sortSaves } from "./sortSaves";
+import { useSaveMarks } from "../../state/useSaveMarks";
+import { usePlayFrom } from "../../state/usePlayFrom";
 import type { SongFolder } from "../../lib/tauri";
-import { paginate } from "../../lib/pagination";
-import { useGridCapacity } from "../../lib/useGridCapacity";
-import { usePageKeys } from "../../lib/usePageKeys";
+import { useWindowedList } from "../../lib/useWindowedList";
 import { groupSavesBySong, withSongFolders } from "./groupSaves";
 
 export interface SavedSong {
@@ -24,6 +24,12 @@ export interface SavedSong {
 }
 
 interface SavedSongsPanelProps {
+  /** Text typed in the app's top search bar: while set, the folder grid is shown, filtered by it. */
+  searchQuery?: string;
+  /** Called when a folder is opened from the grid, so the top search can be dismissed. */
+  onFolderOpened?: (songId: string) => void;
+  /** A song picked elsewhere (the sidebar): its folder is opened here. */
+  selection?: { songId: string } | null;
   saves: SavedSong[];
   thumbnails: Record<string, string>;
   folders: SongFolder[];
@@ -45,8 +51,16 @@ const ADD_MIDI_LABEL = "Add MIDI files";
 const NO_FOLDERS_MATCH_TEXT = "No folders match your search.";
 const NO_SAVES_MATCH_TEXT = "No saves match your search.";
 const NO_SAVES_TEXT = "Uhh.. not seeing any saves here";
+const NOT_FOUND_TEXT = "Hmm.. I can't find that song here..";
+
+function spacer(key: string, height: number) {
+  return height > 0 ? [<div key={key} className="saved-songs__spacer" style={{ height }} aria-hidden="true" />] : [];
+}
 
 export function SavedSongsPanel({
+  searchQuery,
+  onFolderOpened,
+  selection,
   saves,
   thumbnails,
   folders,
@@ -64,59 +78,57 @@ export function SavedSongsPanel({
   onDelete,
 }: SavedSongsPanelProps) {
   const [openSongId, setOpenSongId] = useState<string | null>(null);
-  const [expandedPath, setExpandedPath] = useState<string | null>(null);
+  const marks = useSaveMarks();
+  const playFrom = usePlayFrom();
   const [editing, setEditing] = useState(false);
   const [showingInfo, setShowingInfo] = useState(false);
-  const [listView, setListView] = useState(false);
   const [query, setQuery] = useState("");
-  const [firstIndex, setFirstIndex] = useState(0);
+
+  useEffect(() => {
+    if (!selection) return;
+    setEditing(false);
+    setShowingInfo(false);
+    setQuery("");
+    setOpenSongId(selection.songId);
+  }, [selection]);
   const groups = withSongFolders(groupSavesBySong(saves), folders);
-  const openGroup = groups.find((g) => g.songId === openSongId) ?? null;
-  const needle = query.trim().toLowerCase();
+  const topSearch = (searchQuery ?? "").trim() !== "";
+  const openGroup = topSearch ? null : (groups.find((g) => g.songId === openSongId) ?? null);
+  const needle = (topSearch ? (searchQuery ?? "") : query).trim().toLowerCase();
   const matches = (name: string) => name.toLowerCase().includes(needle);
   const visibleGroups = groups.filter((g) => matches(g.songName));
   const visibleSaves = openGroup ? openGroup.saves.filter((s) => matches(s.saveName)) : [];
 
-  const { areaRef, capacity } = useGridCapacity(`${listView} ${visibleGroups.length}`);
-  const allItems = [
-    listView ? (
-      <Button key="all" variant="bare" className="folder-action-row" onClick={onOpenAll} title="All saves" aria-label="All saves">
-        <Label>View All</Label>
-      </Button>
-    ) : (
-      <Button key="all" variant="bare" className="all-saves-tile" onClick={onOpenAll} title="All saves" aria-label="All saves">
-        <span className="all-saves-tile__line">View</span>
-        <span className="all-saves-tile__line">All</span>
-      </Button>
-    ),
-    ...visibleGroups.map((g) => {
-      const Folder = listView ? FolderRow : FolderTile;
-      return (
-        <Folder
-          key={g.songId}
-          name={g.songName}
-          count={g.saves.length}
-          thumbnail={thumbnails[g.songId] ?? null}
-          onOpen={() => openFolder(g.songId)}
-        />
-      );
-    }),
-    listView ? (
-      <Button key="add" variant="bare" className="folder-action-row" onClick={onAddMidi} title={ADD_MIDI_LABEL} aria-label={ADD_MIDI_LABEL}>
-        <PlusIcon />
-        <Label>{ADD_MIDI_LABEL}</Label>
-      </Button>
-    ) : (
-      <Button key="add" variant="bare" className="all-saves-tile" onClick={onAddMidi} title={ADD_MIDI_LABEL} aria-label={ADD_MIDI_LABEL}>
-        <PlusIcon />
-      </Button>
-    ),
+  const windowed = useWindowedList(visibleGroups.length, !openGroup, `${topSearch}`);
+  const folderRows = [
+    ...spacer("before", windowed.beforeSpace),
+    ...visibleGroups.slice(windowed.start, windowed.end).map((g, offset) => (
+      <FolderRow
+        key={g.songId}
+        number={windowed.start + offset + 1}
+        name={g.songName}
+        count={g.saves.length}
+        thumbnail={thumbnails[g.songId] ?? null}
+        onOpen={() => openFolder(g.songId)}
+      />
+    )),
+    ...spacer("after", windowed.afterSpace),
   ];
-  const { page, pageCount, pageSize, items } = paginate(allItems, capacity, firstIndex);
-  const showPage = useCallback((next: number) => setFirstIndex(next * pageSize), [pageSize]);
-  usePageKeys(!openGroup, page, pageCount, showPage);
+  const items = topSearch
+    ? folderRows
+    : [
+        <Button key="all" variant="bare" className="folder-action-row" onClick={onOpenAll} title="All saves" aria-label="All saves">
+          <Label>View All</Label>
+        </Button>,
+        ...folderRows,
+        <Button key="add" variant="bare" className="folder-action-row" onClick={onAddMidi} title={ADD_MIDI_LABEL} aria-label={ADD_MIDI_LABEL}>
+          <PlusIcon weight="regular" />
+          <Label>{ADD_MIDI_LABEL}</Label>
+        </Button>,
+      ];
 
   function openFolder(songId: string) {
+    onFolderOpened?.(songId);
     setEditing(false);
     setShowingInfo(false);
     setQuery("");
@@ -132,24 +144,14 @@ export function SavedSongsPanel({
 
   const searchRow = (
         <div className="saved-songs__search">
-          <TextInput aria-label="Search" placeholder="Search" value={query} onChange={(e) => {
-            setQuery(e.target.value);
-            setFirstIndex(0);
-          }} />
+          {/* The top bar is the search while it has text, so the panel's own input steps aside. */}
+          {!topSearch && (
+            <TextInput aria-label="Search" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+          )}
           <Button subtle onClick={onRefresh} title="Refresh list">
             <ArrowsClockwiseIcon weight="fill" />
             Refresh list
           </Button>
-          {!openGroup && (
-            <div className="saved-songs__views">
-              <Button variant="icon" subtle aria-label="Grid view" title="Grid view" aria-pressed={!listView} onClick={() => setListView(false)}>
-                <SquaresFourIcon weight="fill" />
-              </Button>
-              <Button variant="icon" subtle aria-label="List view" title="List view" aria-pressed={listView} onClick={() => setListView(true)}>
-                <RowsIcon weight="fill" />
-              </Button>
-            </div>
-          )}
         </div>
   );
 
@@ -182,8 +184,12 @@ export function SavedSongsPanel({
                 <Button variant="icon" aria-label="Edit" title="Edit" onClick={() => setEditing(true)}>
                   <GearSixIcon weight="fill" />
                 </Button>
-                <Button variant="accent" disabled={!openGroup.midiPath} onClick={() => onLoadMidi(openGroup.songId)}>
-                  Load MIDI
+                <Button
+                  variant="accent"
+                  disabled={openGroup.source !== "text_sheet" && !openGroup.midiPath}
+                  onClick={() => onLoadMidi(openGroup.songId)}
+                >
+                  {openGroup.source === "text_sheet" ? "Load sheet" : "Load MIDI"}
                 </Button>
                 <Button onClick={() => setShowingInfo(true)}>
                   More info
@@ -192,18 +198,27 @@ export function SavedSongsPanel({
             </div>
           </div>
           <div className="saved-songs__list" role="table">
-            {visibleSaves.map((s) => (
-              <SaveRow
-                key={s.filepath}
-                save={s}
-                expanded={s.filepath === expandedPath}
-                onToggle={() => setExpandedPath(s.filepath === expandedPath ? null : s.filepath)}
-                onLoad={onLoad}
-                onLoadAndEdit={onLoadAndEdit}
-                onRename={onRename}
-                onDelete={onDelete}
-              />
-            ))}
+            {(() => {
+              const { pinned, unpinned } = sortSaves(visibleSaves, marks.isPinned);
+              const playFromEntry = playFrom.get(openGroup.songId);
+              return [...pinned, ...unpinned].map((s, i) => (
+                <SaveTrackRow
+                  key={s.filepath}
+                  save={s}
+                  index={i + 1}
+                  hearted={marks.isHearted(s.filepath)}
+                  pinned={marks.isPinned(s.filepath)}
+                  checked={playFromEntry.saves.includes(s.filepath)}
+                  onToggleChecked={() => playFrom.toggle(openGroup.songId, s.filepath)}
+                  onToggleHeart={() => marks.toggleHeart(s.filepath)}
+                  onTogglePin={() => marks.togglePin(s.filepath)}
+                  onLoad={onLoad}
+                  onLoadAndEdit={onLoadAndEdit}
+                  onRename={onRename}
+                  onDelete={onDelete}
+                />
+              ));
+            })()}
             {openGroup.saves.length > 0 && visibleSaves.length === 0 && (
               <Label className="saved-songs__placeholder">{NO_SAVES_MATCH_TEXT}</Label>
             )}
@@ -229,6 +244,7 @@ export function SavedSongsPanel({
             <EditFolderDialog
               name={openGroup.songName}
               midiPath={openGroup.midiPath}
+              showMidi={openGroup.source !== "text_sheet"}
               thumbnail={thumbnails[openGroup.songId] ?? null}
               onChangeImage={() => onChangeImage(openGroup.songId)}
               onRemoveImage={() => onRemoveImage(openGroup.songId)}
@@ -241,16 +257,28 @@ export function SavedSongsPanel({
       ) : (
         <div className="folders-view">
           {searchRow}
-          <div className="folders-view__pages" ref={areaRef}>
-            <div className={listView ? "saved-songs__folders saved-songs__folders--list" : "saved-songs__folders"}>
+          <div
+            className={`folders-view__pages folders-view__pages--scroll${topSearch ? " folders-view__pages--search" : ""}`}
+            ref={windowed.areaRef}
+            onScroll={windowed.onScroll}
+          >
+            <div className="saved-songs__folders">
               {items}
             </div>
-            {groups.length === 0 && <Label className="saved-songs__placeholder">No saved songs.</Label>}
-            {groups.length > 0 && visibleGroups.length === 0 && (
-              <Label className="saved-songs__placeholder">{NO_FOLDERS_MATCH_TEXT}</Label>
+            {topSearch ? (
+              <div className="saved-songs__empty">
+                <SmileyMehIcon weight="regular" />
+                <Label className="saved-songs__placeholder">{NOT_FOUND_TEXT}</Label>
+              </div>
+            ) : (
+              <>
+                {groups.length === 0 && <Label className="saved-songs__placeholder">No saved songs.</Label>}
+                {groups.length > 0 && visibleGroups.length === 0 && (
+                  <Label className="saved-songs__placeholder">{NO_FOLDERS_MATCH_TEXT}</Label>
+                )}
+              </>
             )}
           </div>
-          {pageCount > 1 && <Pager page={page} pageCount={pageCount} onPage={showPage} />}
         </div>
       )}
     </div>

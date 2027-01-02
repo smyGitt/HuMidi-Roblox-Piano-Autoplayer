@@ -1,6 +1,7 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { DotsThreeOutlineVerticalIcon } from "@phosphor-icons/react";
 import { toBackendConfig } from "./lib/tauri";
 import { DEFAULT_CONFIG } from "./pages/playback/types";
 
@@ -156,11 +157,17 @@ function invoked(command: string) {
   return tauriApi.invoke.mock.calls.filter(([name]) => name === command);
 }
 
+async function openPlayback() {
+  fireEvent.click(await screen.findByRole("button", { name: "Browse library" }));
+}
+
 async function openSavedSong() {
   render(<App />);
+  await openPlayback();
   fireEvent.click(await screen.findByRole("button", { name: /, 1 save$/ }));
-  fireEvent.click(await screen.findByText("first"));
-  return screen.findByRole("button", { name: "Load and Edit" });
+  const row = (await screen.findByText("first")).closest(".save-track") as HTMLElement;
+  fireEvent.click(within(row).getByRole("button", { name: "Save actions" }));
+  return screen.findByRole("menuitem", { name: "Load and Edit" });
 }
 
 describe("App Load and Edit", () => {
@@ -175,7 +182,7 @@ describe("App Load and Edit", () => {
     fireEvent.click(await openSavedSong());
     await waitFor(() => expect(invoked(COMPILE_PEDAL_COMMAND)).toHaveLength(1));
     expect(screen.queryByText("Load Save")).toBeNull();
-    expect(screen.queryByText("Select Tracks")).toBeNull();
+    expect(screen.queryByText("PARTS")).toBeNull();
     expect((invoked(COMPILE_NOTES_COMMAND)[0][1] as { selectedTracksInfo: unknown }).selectedTracksInfo).toEqual([
       [1, "Right Hand"],
     ]);
@@ -200,8 +207,9 @@ describe("App Load and Edit", () => {
     answers();
     tauriApi.dialogOpen.mockResolvedValue(MIDI_PATH);
     render(<App />);
+    await openPlayback();
     fireEvent.click(await screen.findByRole("button", { name: "Open file" }));
-    expect(await screen.findByText("Select Tracks")).toBeTruthy();
+    expect(await screen.findByText("PARTS")).toBeTruthy();
     expect(invoked(LOAD_FOR_EDIT_COMMAND)).toHaveLength(0);
   });
 
@@ -223,6 +231,24 @@ describe("App Load and Edit", () => {
     expect(screen.queryByText("Cannot start playback")).toBeNull();
   });
 
+  it("shows the Accessibility notice at startup when permission is missing, and Dismiss hides it", async () => {
+    answers({ check_accessibility_permission: () => "denied" });
+    render(<App />);
+    expect(await screen.findByText(/HuMidi needs Accessibility permission/)).toBeTruthy();
+    expect(screen.getByText(/remove it with the - button, add it again with the \+ button/)).toBeTruthy();
+    fireEvent.click(screen.getByText("Open System Settings"));
+    await waitFor(() => expect(invoked("open_accessibility_settings")).toHaveLength(1));
+    fireEvent.click(screen.getByText("Dismiss"));
+    expect(screen.queryByText(/HuMidi needs Accessibility permission/)).toBeNull();
+  });
+
+  it("shows no Accessibility notice when permission is granted", async () => {
+    answers({ check_accessibility_permission: () => "granted" });
+    render(<App />);
+    await waitFor(() => expect(invoked("check_accessibility_permission")).toHaveLength(1));
+    expect(screen.queryByText(/HuMidi needs Accessibility permission/)).toBeNull();
+  });
+
   it("explains how to enable Accessibility when macOS has not granted it, and starts nothing", async () => {
     answers({ check_accessibility_permission: () => "denied" });
     fireEvent.click(await openSavedSong());
@@ -232,7 +258,8 @@ describe("App Load and Edit", () => {
     fireEvent.click(play);
     expect(await screen.findByText("Accessibility permission needed")).toBeTruthy();
     expect(invoked("start_playback")).toHaveLength(0);
-    fireEvent.click(screen.getByText("Open System Settings"));
+    const settingsButtons = screen.getAllByText("Open System Settings");
+    fireEvent.click(settingsButtons[settingsButtons.length - 1]);
     await waitFor(() => expect(invoked("open_accessibility_settings")).toHaveLength(1));
     fireEvent.click(screen.getByText("Close"));
     expect(screen.queryByText("Accessibility permission needed")).toBeNull();
@@ -316,7 +343,329 @@ describe("App header", () => {
   it("has no hover frost layer and no blur, only the song image band when an image is set", async () => {
     answers();
     render(<App />);
+    await openPlayback();
     await screen.findByRole("button", { name: "Open file" });
     expect(document.querySelector(".header-frost")).toBeNull();
+  });
+});
+
+describe("App home button", () => {
+  it("leaves the settings page for Playback and clears the song search", async () => {
+    render(<App />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
+    expect(screen.getByRole("button", { name: "Display" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Search songs"), { target: { value: "abc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    expect(screen.queryByRole("button", { name: "Display" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Search songs")).toHaveValue("");
+  });
+});
+
+describe("App startup page", () => {
+  it("opens on Home even when the saved config names another page or song", async () => {
+    answers({ load_app_config: () => ({ ui_active_page: "playback", ui_selected_song: "song.mid" }) });
+    render(<App />);
+    expect(await screen.findByText("Recently played")).toBeInTheDocument();
+    expect(document.querySelector(".song-page")).toBeNull();
+  });
+
+  it("saves neither the open page nor the picked song", async () => {
+    answers();
+    render(<App />);
+    await openPlayback();
+    fireEvent.click(await screen.findByRole("button", { name: /, 1 save$/ }));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    const keys = tauriApi.invoke.mock.calls
+      .filter(([c]) => c === "save_app_config")
+      .flatMap(([, a]) => Object.keys((a as { patch: Record<string, unknown> }).patch));
+    expect(keys).not.toContain("ui_active_page");
+    expect(keys).not.toContain("ui_selected_song");
+  });
+});
+
+describe("App visualizer side panel", () => {
+  async function renderApp(config: Record<string, unknown> = {}) {
+    answers({ load_app_config: () => config });
+    render(<App />);
+    await openPlayback();
+    fireEvent.click(await screen.findByRole("button", { name: /, 1 save$/ }));
+    await screen.findByRole("button", { name: "Refresh saves" });
+  }
+
+  function panel() {
+    return screen.queryByRole("complementary", { name: "Visualizer" });
+  }
+
+  it("is closed at first, with a Show visualizer button in the song header", async () => {
+    await renderApp();
+    expect(panel()).toBeNull();
+    expect(screen.getByTitle("Show visualizer").closest(".file-header__buttons")).not.toBeNull();
+    expect(document.querySelector(".transport-bar")?.querySelector("[title='Show visualizer']")).toBeNull();
+  });
+
+  it("opens a card to the right of the main content, and the page area stays on screen", async () => {
+    await renderApp();
+    fireEvent.click(screen.getByTitle("Show visualizer"));
+    const side = panel() as HTMLElement;
+    const pageArea = document.querySelector(".app-page-area") as HTMLElement;
+    expect(pageArea.nextElementSibling).toBe(side);
+    expect(side.parentElement).toBe(pageArea.parentElement);
+    expect(document.querySelector(".song-page")).not.toBeNull();
+  });
+
+  it("has no title text, only the visualizer and a Close visualizer button", async () => {
+    await renderApp();
+    fireEvent.click(screen.getByTitle("Show visualizer"));
+    const side = panel() as HTMLElement;
+    expect(within(side).queryByText("Visualizer")).toBeNull();
+    expect(side.querySelector(".visualizer-panel__title")).toBeNull();
+    expect(within(side).getByRole("button", { name: "Close visualizer" })).toBeInTheDocument();
+  });
+
+  it("closes from the X button in the panel, and the header button goes back to Show visualizer", async () => {
+    await renderApp();
+    fireEvent.click(screen.getByTitle("Show visualizer"));
+    fireEvent.click(within(panel() as HTMLElement).getByRole("button", { name: "Close visualizer" }));
+    expect(panel()).toBeNull();
+    expect(screen.getByTitle("Show visualizer")).toBeInTheDocument();
+  });
+
+  it("saves the closed state after closing with the X", async () => {
+    await renderApp({ ui_visualizer_panel: true });
+    await waitFor(() => expect(panel()).not.toBeNull());
+    fireEvent.click(within(panel() as HTMLElement).getByRole("button", { name: "Close visualizer" }));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    const patches = tauriApi.invoke.mock.calls
+      .filter(([c]) => c === "save_app_config")
+      .map(([, a]) => (a as { patch: Record<string, unknown> }).patch);
+    expect(patches).toContainEqual({ ui_visualizer_panel: false });
+  });
+
+  it("has a three-dot Visualizer options button in the panel that opens the settings dropdown", async () => {
+    await renderApp();
+    fireEvent.click(screen.getByTitle("Show visualizer"));
+    const side = panel() as HTMLElement;
+    const more = within(side).getByRole("button", { name: "Visualizer options" });
+    expect(more.querySelector("svg")).not.toBeNull();
+    fireEvent.click(more);
+    expect(within(side).getByRole("group", { name: "Visualizer settings" })).toBeInTheDocument();
+    expect(panel()).not.toBeNull();
+  });
+
+  it("draws the filled vertical Dots Three Outline icon", async () => {
+    await renderApp();
+    fireEvent.click(screen.getByTitle("Show visualizer"));
+    const more = within(panel() as HTMLElement).getByRole("button", { name: "Visualizer options" });
+    const paths = (html: string) => [...html.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]);
+    const expected = render(<DotsThreeOutlineVerticalIcon weight="fill" />);
+    const expectedPaths = paths(expected.container.innerHTML);
+    expected.unmount();
+    expect(paths(more.innerHTML)).toEqual(expectedPaths);
+  });
+
+  it("hosts the visualizer inside the panel", async () => {
+    await renderApp();
+    fireEvent.click(screen.getByTitle("Show visualizer"));
+    expect((panel() as HTMLElement).querySelector(".visualizer-tab")).not.toBeNull();
+  });
+
+  it("closes when the same button is pressed again", async () => {
+    await renderApp();
+    fireEvent.click(screen.getByTitle("Show visualizer"));
+    fireEvent.click(screen.getByTitle("Hide visualizer"));
+    expect(panel()).toBeNull();
+    expect(screen.getByTitle("Show visualizer")).toBeInTheDocument();
+  });
+
+  it("starts open when the saved config says so", async () => {
+    await renderApp({ ui_visualizer_panel: true });
+    await waitFor(() => expect(panel()).not.toBeNull());
+    expect(screen.getByTitle("Hide visualizer")).toBeInTheDocument();
+  });
+
+  it("saves the open state under ui_visualizer_panel", async () => {
+    await renderApp();
+    fireEvent.click(screen.getByTitle("Show visualizer"));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    const patches = tauriApi.invoke.mock.calls
+      .filter(([c]) => c === "save_app_config")
+      .map(([, a]) => (a as { patch: Record<string, unknown> }).patch);
+    expect(patches).toContainEqual({ ui_visualizer_panel: true });
+  });
+});
+
+describe("App visualizer extend modes", () => {
+  async function renderPanel(config: Record<string, unknown> = {}) {
+    answers({ load_app_config: () => ({ ui_visualizer_panel: true, ...config }) });
+    render(<App />);
+    await screen.findByText("Recently played");
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Visualizer" })).not.toBeNull());
+    return screen.getByRole("complementary", { name: "Visualizer" });
+  }
+
+  const body = () => document.querySelector(".app-body") as HTMLElement;
+
+  function savedPatches() {
+    return tauriApi.invoke.mock.calls
+      .filter(([c]) => c === "save_app_config")
+      .map(([, a]) => (a as { patch: Record<string, unknown> }).patch);
+  }
+
+  const openMenu = (side: HTMLElement) => fireEvent.click(within(side).getByRole("button", { name: "Visualizer options" }));
+
+  it("has an icon-only extend button in the panel and starts at the original size", async () => {
+    const side = await renderPanel();
+    expect(within(side).getByRole("button", { name: "Extend visualizer left" })).toBeInTheDocument();
+    expect(body().classList.contains("app-body--visualizer-extended")).toBe(false);
+  });
+
+  it("toggles between extended over the main window and the original size with the one button", async () => {
+    const side = await renderPanel();
+    fireEvent.click(within(side).getByRole("button", { name: "Extend visualizer left" }));
+    expect(body().classList.contains("app-body--visualizer-extended")).toBe(true);
+    fireEvent.click(within(side).getByRole("button", { name: "Retract visualizer" }));
+    expect(body().classList.contains("app-body--visualizer-extended")).toBe(false);
+    expect(within(side).getByRole("button", { name: "Extend visualizer left" })).toBeInTheDocument();
+  });
+
+  it("restores a saved extended state, and saves changes", async () => {
+    const side = await renderPanel({ ui_visualizer_extended: true });
+    await waitFor(() => expect(body().classList.contains("app-body--visualizer-extended")).toBe(true));
+    fireEvent.click(within(side).getByRole("button", { name: "Retract visualizer" }));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    expect(savedPatches()).toContainEqual({ ui_visualizer_extended: false });
+  });
+
+  it("turns AUTO on from the three-dot menu: toggle pressed, extend button unchanged, retracted while nothing plays, mode saved", async () => {
+    const side = await renderPanel({ ui_visualizer_extended: true });
+    openMenu(side);
+    fireEvent.click(within(side).getByRole("button", { name: "Auto extend" }));
+    expect(within(side).getByRole("button", { name: "Auto extend" }).getAttribute("aria-pressed")).toBe("true");
+    expect(side.querySelector(".auto-badge")).toBeNull();
+    expect(side.querySelectorAll(".visualizer-extend svg")).toHaveLength(1);
+    expect(body().classList.contains("app-body--visualizer-extended")).toBe(false);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    expect(savedPatches()).toContainEqual({ ui_visualizer_extend_mode: "auto" });
+  });
+
+  it("leaves AUTO when the extend button is pressed by hand", async () => {
+    const side = await renderPanel({ ui_visualizer_extend_mode: "auto" });
+    fireEvent.click(within(side).getByRole("button", { name: "Extend visualizer left" }));
+    expect(side.querySelector(".auto-badge")).toBeNull();
+    expect(body().classList.contains("app-body--visualizer-extended")).toBe(true);
+  });
+
+  it("is not extended when the panel is closed", async () => {
+    answers({ load_app_config: () => ({ ui_visualizer_extended: true }) });
+    render(<App />);
+    await screen.findByText("Recently played");
+    expect(body().classList.contains("app-body--visualizer-extended")).toBe(false);
+  });
+});
+
+describe("App visualizer panel and the sidebar", () => {
+  const REQUIRED = 992;
+  const offsetWidthOriginal = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+  const innerWidthOriginal = Object.getOwnPropertyDescriptor(window, "innerWidth");
+
+  function setWindowWidth(width: number) {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: width });
+  }
+
+  beforeEach(() => {
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+      configurable: true,
+      get() {
+        return (this as HTMLElement).hasAttribute("data-layout-probe") ? REQUIRED : 0;
+      },
+    });
+  });
+
+  afterEach(() => {
+    if (offsetWidthOriginal) Object.defineProperty(HTMLElement.prototype, "offsetWidth", offsetWidthOriginal);
+    if (innerWidthOriginal) Object.defineProperty(window, "innerWidth", innerWidthOriginal);
+  });
+
+  async function renderOpenPanel(config: Record<string, unknown>) {
+    answers({ load_app_config: () => ({ ui_visualizer_panel: true, ...config }) });
+    render(<App />);
+    await screen.findByText("Recently played");
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Visualizer" })).not.toBeNull());
+  }
+
+  function panelOpen() {
+    return screen.queryByRole("complementary", { name: "Visualizer" }) !== null;
+  }
+
+  function savedPanelStates() {
+    return tauriApi.invoke.mock.calls
+      .filter(([c]) => c === "save_app_config")
+      .map(([, a]) => (a as { patch: Record<string, unknown> }).patch)
+      .filter((patch) => "ui_visualizer_panel" in patch)
+      .map((patch) => patch.ui_visualizer_panel);
+  }
+
+  async function settle() {
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 400));
+    });
+  }
+
+  it("closes the panel when the sidebar is expanded in a window too narrow for both", async () => {
+    setWindowWidth(REQUIRED - 1);
+    await renderOpenPanel({ ui_sidebar_collapsed: true });
+    fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    expect(panelOpen()).toBe(false);
+    await settle();
+    expect(savedPanelStates()).toContain(false);
+  });
+
+  it("does not close the panel when the window is wide enough for both", async () => {
+    setWindowWidth(REQUIRED);
+    await renderOpenPanel({ ui_sidebar_collapsed: true });
+    fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    expect(panelOpen()).toBe(true);
+    await settle();
+    expect(savedPanelStates()).not.toContain(false);
+  });
+
+  it("leaves the panel alone when the sidebar is collapsed in a narrow window", async () => {
+    setWindowWidth(REQUIRED - 1);
+    await renderOpenPanel({ ui_sidebar_collapsed: false });
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(panelOpen()).toBe(true);
+  });
+
+  it("does not reopen the panel when the sidebar collapses again", async () => {
+    setWindowWidth(REQUIRED - 1);
+    await renderOpenPanel({ ui_sidebar_collapsed: true });
+    fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(panelOpen()).toBe(false);
+  });
+
+  it("does nothing to a panel that is already closed", async () => {
+    setWindowWidth(REQUIRED - 1);
+    answers({ load_app_config: () => ({ ui_sidebar_collapsed: true }) });
+    render(<App />);
+    await screen.findByText("Recently played");
+    fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    await settle();
+    expect(panelOpen()).toBe(false);
+    expect(savedPanelStates()).toEqual([]);
   });
 });

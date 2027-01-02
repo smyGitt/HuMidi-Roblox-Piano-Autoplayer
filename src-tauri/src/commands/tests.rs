@@ -2092,6 +2092,62 @@ mod test_save_edit_plan_logic {
     }
 }
 
+mod test_read_save_info_logic {
+    use super::*;
+
+    fn save_json() -> Value {
+        serde_json::json!({
+            "metadata": {
+                "source_midi_filename": "Etude.mid",
+                "last_accessed": "old-value",
+                "playback_settings": { "tempo": 1.25, "transpose": 2 },
+                "track_details": [{ "index": 0, "name": "Piano", "note_count": 10, "role": "Right Hand" }],
+            },
+            "compiled_events": [{"time": 0.0, "priority": 0, "action": "press", "key_char": "a"}],
+        })
+    }
+
+    #[test]
+    fn test_returns_only_the_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("save.json");
+        std::fs::write(&path, save_json().to_string()).unwrap();
+
+        let info = read_save_info_logic(&path).unwrap();
+        assert_eq!(info["source_midi_filename"], "Etude.mid");
+        assert_eq!(info["playback_settings"]["transpose"], 2);
+        assert_eq!(info["track_details"][0]["name"], "Piano");
+        assert!(info.get("compiled_events").is_none());
+    }
+
+    #[test]
+    fn test_reading_does_not_change_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("save.json");
+        std::fs::write(&path, save_json().to_string()).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+
+        read_save_info_logic(&path).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), modified);
+    }
+
+    #[test]
+    fn test_refuses_files_that_are_not_saves() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = dir.path().join("notes.txt");
+        std::fs::write(&text, "x").unwrap();
+        assert!(read_save_info_logic(&text).is_err());
+        let no_metadata = dir.path().join("empty.json");
+        std::fs::write(&no_metadata, "{}").unwrap();
+        assert!(read_save_info_logic(&no_metadata).is_err());
+        assert!(read_save_info_logic(&dir.path().join("missing.json")).is_err());
+    }
+}
+
 mod test_load_save_file_logic {
     use super::*;
 
@@ -5045,7 +5101,7 @@ mod test_song_folders {
         let midi = f.file("Etude.midi", b"x");
         let updated = set_song_midi_logic(&f.library, &folder.song_id, &midi).unwrap();
         assert_eq!(updated.song_id, folder.song_id);
-        assert_eq!(updated.name, "Etude.midi");
+        assert_eq!(updated.name, "Etude");
         assert_eq!(updated.midi_path, Some(midi.to_string_lossy().to_string()));
     }
 
@@ -5198,5 +5254,284 @@ mod test_saving_into_folders {
         f.save("first", false);
         assert_eq!(delete_song_folder_logic(&f.library, &folder).unwrap_err(), "That folder still has saves.");
         assert_eq!(f.library.saves_for_song(&folder).unwrap().len(), 1);
+    }
+}
+
+mod test_text_sheet_songs {
+    use super::*;
+    use crate::managers::library::Library;
+    use crate::state::PlaybackSession;
+
+    const SHEET: &str = "[tu] w e";
+    const SHEET_BPM: f64 = 120.0;
+    const RIGHT_HAND: &str = "Right Hand";
+
+    fn library() -> Library {
+        Library::open_in_memory().unwrap()
+    }
+
+    fn compiled_session(config: &PlaybackConfig) -> PlaybackSession {
+        let selected = [(0, RIGHT_HAND.to_string())];
+        let mut session = PlaybackSession::default();
+        compile_notes_logic(config, &selected, &mut session).unwrap();
+        compile_pedal_logic(config, None, &mut session).unwrap();
+        session
+    }
+
+    fn save_sheet_session(song_id: Option<&str>) -> (tempfile::TempDir, String) {
+        let midi = write_temp_midi_single_note();
+        let mut config = PlaybackConfig::default();
+        config.midi_file = midi.to_string_lossy().to_string();
+        let session = compiled_session(&config);
+        config.midi_file = String::new();
+        let save_dir = tempfile::tempdir().unwrap();
+        let path = save_playback_for_song_logic(
+            &config,
+            &session,
+            &[],
+            &[],
+            save_dir.path(),
+            "Translated sheet",
+            "sheet save",
+            false,
+            song_id,
+        )
+        .unwrap();
+        (save_dir, path)
+    }
+
+    #[test]
+    fn test_creating_a_text_sheet_song_returns_a_folder_with_the_text_sheet_source() {
+        let lib = library();
+        let folder = create_text_sheet_song_logic(&lib, "Nocturne", SHEET, SHEET_BPM).unwrap();
+        assert_eq!(folder.name, "Nocturne");
+        assert_eq!(folder.source, SOURCE_TEXT_SHEET);
+        assert_eq!(folder.midi_path, None);
+    }
+
+    #[test]
+    fn test_the_name_is_trimmed_and_a_blank_name_becomes_the_default() {
+        let lib = library();
+        assert_eq!(create_text_sheet_song_logic(&lib, "  Etude  ", SHEET, SHEET_BPM).unwrap().name, "Etude");
+        assert_eq!(create_text_sheet_song_logic(&lib, "   ", SHEET, SHEET_BPM).unwrap().name, "Text sheet");
+    }
+
+    #[test]
+    fn test_an_empty_or_blank_sheet_is_rejected_and_nothing_is_created() {
+        let lib = library();
+        assert_eq!(create_text_sheet_song_logic(&lib, "A", "", SHEET_BPM).unwrap_err(), "The sheet is empty.");
+        assert_eq!(create_text_sheet_song_logic(&lib, "A", " \n\t", SHEET_BPM).unwrap_err(), "The sheet is empty.");
+        assert!(list_song_folders_logic(&lib).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_a_bpm_that_is_not_positive_and_finite_is_rejected() {
+        let lib = library();
+        for bpm in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(
+                create_text_sheet_song_logic(&lib, "A", SHEET, bpm).unwrap_err(),
+                "The BPM must be a positive number."
+            );
+        }
+        assert!(list_song_folders_logic(&lib).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_the_stored_sheet_reads_back_with_its_bpm() {
+        let lib = library();
+        let folder = create_text_sheet_song_logic(&lib, "A", SHEET, SHEET_BPM).unwrap();
+        assert_eq!(
+            get_song_sheet_logic(&lib, &folder.song_id).unwrap(),
+            SongSheetData { text: SHEET.to_string(), bpm: SHEET_BPM }
+        );
+    }
+
+    #[test]
+    fn test_reading_the_sheet_of_an_unknown_song_or_a_midi_folder_is_an_error() {
+        let lib = library();
+        assert_eq!(get_song_sheet_logic(&lib, "nope").unwrap_err(), "That song is not in the library.");
+        let folder = create_song_folder_logic(&lib).unwrap();
+        assert_eq!(get_song_sheet_logic(&lib, &folder.song_id).unwrap_err(), "That song has no stored sheet.");
+    }
+
+    #[test]
+    fn test_listing_reports_each_folders_source() {
+        let lib = library();
+        let midi = create_song_folder_logic(&lib).unwrap();
+        let sheet = create_text_sheet_song_logic(&lib, "Sheet", SHEET, SHEET_BPM).unwrap();
+        let listed = list_song_folders_logic(&lib).unwrap();
+        let source_of = |id: &str| listed.iter().find(|f| f.song_id == id).unwrap().source.clone();
+        assert_eq!(source_of(&midi.song_id), SOURCE_MIDI);
+        assert_eq!(source_of(&sheet.song_id), SOURCE_TEXT_SHEET);
+    }
+
+    #[test]
+    fn test_a_folder_serializes_its_source_next_to_the_existing_keys() {
+        let lib = library();
+        let folder = create_song_folder_logic(&lib).unwrap();
+        let value = serde_json::to_value(&folder).unwrap();
+        assert_eq!(value["source"], "midi");
+        assert!(value["midi_path"].is_null());
+        assert_eq!(value["name"], "New folder");
+    }
+
+    #[test]
+    fn test_renaming_keeps_the_source() {
+        let lib = library();
+        let folder = create_text_sheet_song_logic(&lib, "A", SHEET, SHEET_BPM).unwrap();
+        let renamed = rename_song_logic(&lib, &folder.song_id, "B").unwrap();
+        assert_eq!(renamed.source, SOURCE_TEXT_SHEET);
+    }
+
+    #[test]
+    fn test_a_text_sheet_song_cannot_be_given_a_midi_file() {
+        let lib = library();
+        let folder = create_text_sheet_song_logic(&lib, "A", SHEET, SHEET_BPM).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let midi = dir.path().join("a.mid");
+        std::fs::write(&midi, b"x").unwrap();
+        assert_eq!(
+            set_song_midi_logic(&lib, &folder.song_id, &midi).unwrap_err(),
+            "A text sheet song cannot have a MIDI file."
+        );
+        assert_eq!(list_song_folders_logic(&lib).unwrap()[0].midi_path, None);
+    }
+
+    #[test]
+    fn test_a_save_made_for_a_text_sheet_song_records_its_id_and_lands_in_that_song() {
+        let lib = library();
+        let folder = create_text_sheet_song_logic(&lib, "Sheet", SHEET, SHEET_BPM).unwrap();
+        let (_dir, path) = save_sheet_session(Some(&folder.song_id));
+        let data: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(data["metadata"]["text_sheet_song_id"], folder.song_id.as_str());
+        let ids = lib.index_file(std::path::Path::new(&path)).unwrap();
+        assert_eq!(ids.song_id, folder.song_id);
+        assert_eq!(lib.saves_for_song(&folder.song_id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_a_save_made_without_a_text_sheet_song_has_no_such_key() {
+        let (_dir, path) = save_sheet_session(None);
+        let data: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(data["metadata"].get("text_sheet_song_id").is_none());
+    }
+}
+
+mod test_compile_notes_from_sheet_long_dash_run {
+    use super::*;
+    use crate::state::PlaybackSession;
+
+    const LONG_DASH_RUN: usize = 1_000_000;
+    const MAX_MEASURE_BOUNDARIES: usize = 1000;
+
+    #[test]
+    fn test_long_dash_run_does_not_crash_or_exhaust_memory() {
+        let mapper = KeyMapper::new(false);
+        let ch = mapper.get_key_for_pitch(60).unwrap();
+        let sheet = format!("{ch}{}", "-".repeat(LONG_DASH_RUN));
+        let mut session = PlaybackSession::default();
+        let config = PlaybackConfig::default();
+        let result = compile_notes_from_sheet_logic(&config, &sheet, 120.0, &mut session);
+        let timeline = result.unwrap();
+        assert!(timeline.measure_boundaries.len() < MAX_MEASURE_BOUNDARIES);
+    }
+}
+
+mod test_online_midi_songs {
+    use super::*;
+    use crate::managers::library::{Library, SongOrigin};
+
+    const SCORE_URL: &str = "https://musescore.com/user/123/scores/456";
+
+    fn origin(author: Option<&str>) -> SongOrigin {
+        SongOrigin { url: SCORE_URL.to_string(), author: author.map(str::to_string) }
+    }
+
+    fn midi(dir: &Path, name: &str) -> std::path::PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, b"MThd").unwrap();
+        path
+    }
+
+    #[test]
+    fn test_a_downloaded_midi_becomes_a_song_with_its_file_its_name_and_its_origin() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open_in_memory().unwrap();
+        let path = midi(dir.path(), "Canon in D.mid");
+        let folder = add_downloaded_midi_logic(&library, &path, &origin(Some("Jane"))).unwrap();
+        assert_eq!(folder.midi_path.as_deref(), Some(path.to_string_lossy().as_ref()));
+        assert_eq!(folder.name, "Canon in D");
+        assert_eq!(folder.source, "midi");
+        assert_eq!(folder.origin, Some(origin(Some("Jane"))));
+        assert_eq!(list_song_folders_logic(&library).unwrap(), vec![folder]);
+    }
+
+    #[test]
+    fn test_a_downloaded_midi_without_an_author_keeps_the_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open_in_memory().unwrap();
+        let folder = add_downloaded_midi_logic(&library, &midi(dir.path(), "A.mid"), &origin(None)).unwrap();
+        assert_eq!(folder.origin, Some(origin(None)));
+    }
+
+    #[test]
+    fn test_two_downloads_make_two_songs() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open_in_memory().unwrap();
+        add_downloaded_midi_logic(&library, &midi(dir.path(), "A.mid"), &origin(None)).unwrap();
+        add_downloaded_midi_logic(&library, &midi(dir.path(), "B.mid"), &origin(None)).unwrap();
+        assert_eq!(list_song_folders_logic(&library).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn test_a_file_that_is_not_a_midi_is_refused_and_leaves_no_song_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open_in_memory().unwrap();
+        let error = add_downloaded_midi_logic(&library, &midi(dir.path(), "a.txt"), &origin(None)).unwrap_err();
+        assert_eq!(error, "That file is not a MIDI file.");
+        assert!(list_song_folders_logic(&library).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_a_missing_file_is_refused_and_leaves_no_song_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open_in_memory().unwrap();
+        assert!(add_downloaded_midi_logic(&library, &dir.path().join("gone.mid"), &origin(None)).is_err());
+        assert!(list_song_folders_logic(&library).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_songs_without_an_origin_list_none() {
+        let library = Library::open_in_memory().unwrap();
+        create_song_folder_logic(&library).unwrap();
+        assert_eq!(list_song_folders_logic(&library).unwrap()[0].origin, None);
+    }
+
+    #[test]
+    fn test_the_origin_of_a_folder_is_sent_to_the_page_as_link_and_author() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open_in_memory().unwrap();
+        let folder = add_downloaded_midi_logic(&library, &midi(dir.path(), "A.mid"), &origin(Some("Jane"))).unwrap();
+        let json = serde_json::to_value(&folder).unwrap();
+        assert_eq!(json["origin"], serde_json::json!({ "url": SCORE_URL, "author": "Jane" }));
+    }
+
+    #[test]
+    fn test_opening_musescore_needs_a_midi_folder_that_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            online_start_url_logic(&dir.path().join("gone")).unwrap_err(),
+            "Choose a MIDI folder in Settings before downloading MIDI."
+        );
+        assert_eq!(
+            online_start_url_logic(Path::new("")).unwrap_err(),
+            "Choose a MIDI folder in Settings before downloading MIDI."
+        );
+    }
+
+    #[test]
+    fn test_opening_musescore_starts_on_the_search_page_with_no_search_term() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(online_start_url_logic(dir.path()).unwrap(), "https://musescore.com/sheetmusic");
     }
 }

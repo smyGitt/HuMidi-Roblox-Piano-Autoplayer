@@ -80,38 +80,22 @@ function DisplayPage() {
           <ToggleSwitch checked={settings.showStatusText} onChange={settings.setShowStatusText} label="Show Status Text" />
           <Platforms id="showStatusText" />
         </div>
+        <div className="control-row">
+          <ToggleSwitch
+            checked={settings.hideMidiExtension}
+            onChange={settings.setHideMidiExtension}
+            label="Hide .mid in Song Titles"
+          />
+          <Platforms id="hideMidiExtension" />
+        </div>
       </Card>
 
       <Card title="Visualizer">
         <div className="control-row">
-          <ToggleSwitch checked={settings.showTimeline} onChange={settings.setShowTimeline} label="Show Timeline" />
-          <Platforms id="showTimeline" />
-        </div>
-        <div className="control-row">
-          <ToggleSwitch
-            checked={settings.visualizerHorizontal}
-            onChange={settings.setVisualizerHorizontal}
-            label="Horizontal Scrolling"
-          />
-          <Platforms id="visualizerHorizontal" />
-        </div>
-        <div className="control-row">
-          <ToggleSwitch checked={settings.showPiano} onChange={settings.setShowPiano} label="Show Piano" />
-          <Platforms id="showPiano" />
-        </div>
-        <div className="control-row">
-          <ToggleSwitch
-            checked={settings.showPianoPedal}
-            onChange={settings.setShowPianoPedal}
-            label="Show Piano Pedal"
-          />
-          <Platforms id="showPianoPedal" />
-        </div>
-        <div className="control-row">
           <ToggleSwitch
             checked={settings.switchToVisualizerOnPlay}
             onChange={settings.setSwitchToVisualizerOnPlay}
-            label="Switch to Visualizer on Play"
+            label="Open Visualizer on Play"
           />
           <Platforms id="switchToVisualizerOnPlay" />
         </div>

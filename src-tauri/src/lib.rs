@@ -48,12 +48,15 @@ pub fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> 
         commands::set_song_thumbnail_from_png_data_url_for_midi,
         commands::list_song_folders,
         commands::create_song_folder,
+        commands::create_text_sheet_song,
+        commands::get_song_sheet,
         commands::set_song_midi,
         commands::rename_song,
         commands::delete_song_folder,
         commands::save_playback,
         commands::check_save_name,
         commands::load_save_file,
+        commands::read_save_info,
         commands::list_saves,
         commands::resume_from_save,
         commands::load_save_for_edit,
@@ -65,6 +68,8 @@ pub fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> 
         commands::start_save_binding,
         commands::forward_key,
         commands::check_for_updates_now,
+        commands::install_app_update,
+        commands::open_online_midi,
     ]
 }
 
@@ -75,6 +80,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::default())
         .on_page_load(|webview, payload| core::window_nudge::nudge_after_load(webview, payload.event()))
         .setup(|app| {

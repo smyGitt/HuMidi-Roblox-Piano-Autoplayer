@@ -14,15 +14,18 @@ describe("Button tab variant carries its whole look", () => {
   it("has the top corners, centered label and positioning in the variant itself, with no outline", () => {
     const body = ruleBody(".btn--tab");
     expect(body).toMatch(/border:\s*none/);
-    expect(body).toMatch(/border-radius:\s*var\(--tab-flare\)\s+var\(--tab-flare\)\s+0\s+0/);
+    expect(body).toMatch(/border-radius:\s*0/);
+    expect(body).toMatch(/background:\s*transparent/);
     expect(body).toMatch(/position:\s*relative/);
     expect(body).toMatch(/text-align:\s*center/);
   });
 
-  it("paints the active tab in the page color, inside the variant", () => {
+  it("shows the active tab as an accent underline that extends from the centre, with no fill", () => {
     const body = ruleBody(".btn--tab.btn--active");
-    expect(body).toMatch(/color:\s*var\(--accent\)/);
-    expect(body).toMatch(/background:\s*var\(--bg_primary\)/);
+    expect(body).toMatch(/background:\s*transparent/);
+    expect(ruleBody(".btn--tab::after")).toMatch(/background:\s*var\(--accent\)/);
+    expect(ruleBody(".btn--tab::after")).toMatch(/transform-origin:\s*center/);
+    expect(ruleBody(".btn--tab.btn--active::after")).toMatch(/scaleX\(1\)/);
   });
 
   it("no longer needs rules scoped under the tab row", () => {

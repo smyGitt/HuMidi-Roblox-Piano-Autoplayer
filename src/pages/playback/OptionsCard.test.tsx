@@ -3,29 +3,29 @@ import { describe, expect, it, vi } from "vitest";
 import { OptionsCard } from "./OptionsCard";
 import { DEFAULT_CONFIG } from "./types";
 
-const SPACEBAR_LABEL = "Release Spacebar at Start";
-
-function renderCard(overrides: Partial<typeof DEFAULT_CONFIG> = {}) {
+function renderCard() {
   const onChange = vi.fn();
-  render(<OptionsCard config={{ ...DEFAULT_CONFIG, ...overrides }} onChange={onChange} onReset={vi.fn()} />);
+  render(<OptionsCard config={DEFAULT_CONFIG} onChange={onChange} />);
   return onChange;
 }
 
-describe("OptionsCard release spacebar toggle", () => {
-  it("is off with the default config", () => {
+describe("OptionsCard", () => {
+  it("keeps the 88-key, countdown and debug toggles", () => {
     renderCard();
-    expect(screen.getByRole("switch", { name: SPACEBAR_LABEL })).toHaveAttribute("aria-checked", "false");
+    for (const name of ["88-Key Layout", "Countdown", "Debug Output"]) {
+      expect(screen.getByRole("switch", { name })).toBeTruthy();
+    }
   });
 
-  it("shows on when the setting is on", () => {
-    renderCard({ release_pedal_on_start: true });
-    expect(screen.getByRole("switch", { name: SPACEBAR_LABEL })).toHaveAttribute("aria-checked", "true");
+  it("no longer holds the release spacebar toggle, which moved to the Pedal drawer", () => {
+    renderCard();
+    expect(screen.queryByRole("switch", { name: "Release Spacebar at Start" })).toBeNull();
   });
 
-  it("turns the setting on when clicked and changes nothing else", () => {
+  it("changes only the setting that was clicked", () => {
     const onChange = renderCard();
-    fireEvent.click(screen.getByRole("switch", { name: SPACEBAR_LABEL }));
+    fireEvent.click(screen.getByRole("switch", { name: "Debug Output" }));
     expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange).toHaveBeenCalledWith({ release_pedal_on_start: true });
+    expect(onChange).toHaveBeenCalledWith({ debug_mode: !DEFAULT_CONFIG.debug_mode });
   });
 });

@@ -4,13 +4,14 @@ import { Button } from "../../components/Button";
 import { Label } from "../../components/Label";
 
 interface FolderRowProps {
+  number: number;
   name: string;
   count: number;
   thumbnail: string | null;
   onOpen: () => void;
 }
 
-export function FolderRow({ name, count, thumbnail, onOpen }: FolderRowProps) {
+export function FolderRow({ number, name, count, thumbnail, onOpen }: FolderRowProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const shown = thumbnail && thumbnail !== failedSrc ? thumbnail : null;
 
@@ -22,6 +23,7 @@ export function FolderRow({ name, count, thumbnail, onOpen }: FolderRowProps) {
       aria-label={`${name}, ${count} ${count === 1 ? "save" : "saves"}`}
       title={name}
     >
+      <span className="folder-row__number">{number}</span>
       <span className="folder-row__image">
         {shown ? (
           <img src={shown} alt="" onError={() => setFailedSrc(shown)} />
@@ -31,8 +33,10 @@ export function FolderRow({ name, count, thumbnail, onOpen }: FolderRowProps) {
           </span>
         )}
       </span>
-      <Label className="folder-row__name">{name}</Label>
-      <span className="folder-row__count">{count}</span>
+      <span className="folder-row__text">
+        <Label className="folder-row__name">{name}</Label>
+        <Label className="folder-row__subtitle">{`${count} ${count === 1 ? "save" : "saves"}`}</Label>
+      </span>
     </Button>
   );
 }

@@ -10,6 +10,7 @@ const EDIT_DIALOG_WIDTH = 520;
 interface EditFolderDialogProps {
   name: string;
   midiPath: string | null;
+  showMidi?: boolean;
   thumbnail: string | null;
   onChangeImage: () => void;
   onRemoveImage: () => void;
@@ -21,6 +22,7 @@ interface EditFolderDialogProps {
 export function EditFolderDialog({
   name,
   midiPath,
+  showMidi = true,
   thumbnail,
   onChangeImage,
   onRemoveImage,
@@ -106,13 +108,15 @@ export function EditFolderDialog({
           />
           {error && <span className="save-dialog__error">{error}</span>}
         </div>
-        <div className="edit-folder__field">
-          <Label>MIDI location</Label>
-          <div className="edit-folder__location">
-            <TextInput aria-label="MIDI location" readOnly value={midiPath ?? ""} placeholder="No MIDI chosen" />
-            <Button onClick={onChangeMidi}>Browse</Button>
+        {showMidi && (
+          <div className="edit-folder__field">
+            <Label>MIDI location</Label>
+            <div className="edit-folder__location">
+              <TextInput aria-label="MIDI location" readOnly value={midiPath ?? ""} placeholder="No MIDI chosen" />
+              <Button onClick={onChangeMidi}>Browse</Button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </Modal>
   );

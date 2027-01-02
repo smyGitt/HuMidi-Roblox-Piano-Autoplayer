@@ -1,0 +1,1379 @@
+.anim {
+  overflow: hidden;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--viz-teto-bg);
+  color: var(--viz-teto-text);
+}
+
+.anim svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.c-bg {
+  fill: var(--viz-teto-bg);
+}
+
+.c-left {
+  fill: var(--viz-teto-left);
+}
+
+.c-right {
+  fill: var(--viz-teto-right);
+}
+
+.c-measure {
+  fill: var(--viz-teto-measure);
+}
+
+.c-white {
+  fill: var(--viz-teto-white);
+}
+
+.c-black {
+  fill: var(--viz-teto-black);
+}
+
+.c-pressed {
+  fill: var(--viz-teto-pressed);
+}
+
+.c-pedal {
+  fill: var(--viz-teto-pedal);
+}
+
+.c-progress {
+  fill: var(--viz-teto-progress);
+}
+
+.c-text {
+  fill: var(--viz-teto-text);
+}
+
+.c-bg-text {
+  fill: var(--viz-teto-bg);
+}
+
+.sr {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.anim-controls {
+  margin-top: var(--space-1);
+}
+
+.pause {
+  position: relative;
+}
+
+.pause .t-play {
+  display: none;
+}
+
+.demo:has(.pause input:checked) .t-play {
+  display: inline;
+}
+
+.demo:has(.pause input:checked) .t-pause {
+  display: none;
+}
+
+.demo:has(.pause input:checked) .anim *,
+.demo:has(.pause input:checked) .anim {
+  animation-play-state: paused !important;
+}
+
+.demo:has(.pause input:focus-visible) .pause {
+  outline: var(--border-width) solid var(--accent);
+}
+
+.key {
+  stroke: none;
+}
+
+.note {
+  animation: fall var(--loop-fall) linear infinite;
+}
+
+@keyframes fall {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(var(--travel));
+  }
+}
+
+.pedal-strip {
+  animation: strip var(--loop) steps(1, end) infinite;
+}
+
+@keyframes strip {
+  0%, 40% {
+    opacity: 1;
+  }
+  41%, 55% {
+    opacity: var(--opacity-faint);
+  }
+  56%, 90% {
+    opacity: 1;
+  }
+  91%, 100% {
+    opacity: var(--opacity-faint);
+  }
+}
+
+.pedal-strip-edge {
+  animation: strip var(--loop) steps(1, end) infinite;
+}
+
+.scrubber {
+  height: var(--space-1);
+  background: var(--viz-teto-measure);
+}
+
+.scrub-fill {
+  display: block;
+  height: 100%;
+  background: var(--viz-teto-progress);
+  animation: fill var(--loop) linear infinite;
+}
+
+.conf {
+  stroke: var(--viz-teto-right);
+  stroke-width: calc(var(--border-width) * 2);
+}
+
+.on-line,
+.on-node {
+  stroke: var(--viz-teto-on);
+  fill: var(--viz-teto-on);
+  stroke-width: calc(var(--border-width) * 2);
+}
+
+.off-line,
+.off-node {
+  stroke: var(--viz-teto-off);
+  fill: var(--viz-teto-off);
+  stroke-width: calc(var(--border-width) * 2);
+}
+
+.shade {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+
+.ghost {
+  fill: none;
+  stroke: var(--viz-teto-white);
+  stroke-opacity: 0.35;
+}
+
+.wrong {
+  stroke: var(--viz-teto-progress);
+  stroke-width: calc(var(--border-width) * 2);
+}
+
+.layer {
+  transform-box: fill-box;
+}
+
+.translator .tr {
+  padding: var(--space-2);
+}
+
+.translator .letters {
+  padding: 0;
+}
+
+.translator .letter {
+  color: var(--viz-teto-text);
+  border-color: var(--viz-teto-measure);
+}
+
+.flowbox .flow {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.flow-drop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: var(--border-width) dashed var(--viz-teto-measure);
+  border-radius: var(--radius);
+}
+
+.flow-file {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  background: var(--viz-teto-left);
+  color: var(--viz-teto-text);
+}
+
+.flow-bar {
+  flex: 1;
+  height: var(--space-1);
+  background: var(--viz-teto-measure);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.flow-bar i {
+  display: block;
+  height: 100%;
+  background: var(--viz-teto-progress);
+}
+
+.flow-tracks {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.flow-track {
+  display: flex;
+  justify-content: space-between;
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--viz-teto-measure);
+  border-radius: var(--radius);
+}
+
+.flow-track b {
+  color: var(--viz-teto-pressed);
+}
+
+.flow-drawers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.flow-drawer {
+  padding: calc(var(--space-1) / 2) var(--space-2);
+  border-radius: var(--radius);
+  background: var(--viz-teto-pressed);
+  color: var(--viz-teto-bg);
+}
+
+.flow-play {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-weight: var(--font-weight-bold);
+}
+
+.eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: calc(var(--space-1) / 2);
+  height: var(--space-2);
+}
+
+.eq i {
+  width: calc(var(--space-1) / 2);
+  height: 100%;
+  background: var(--viz-teto-pressed);
+  transform-origin: bottom;
+}
+
+@keyframes ld-file {
+  0%, 1% {
+    opacity: 0;
+    transform: translateX(-4rem);
+  }
+  2%, 90% {
+    opacity: 1;
+    transform: none;
+  }
+  91%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.ld-file {
+  animation: ld-file var(--loop) var(--easing) infinite;
+}
+@keyframes ld-bar {
+  0%, 11% {
+    opacity: 0;
+    transform: none;
+  }
+  12%, 90% {
+    opacity: 1;
+    transform: none;
+  }
+  91%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.ld-bar {
+  animation: ld-bar var(--loop) var(--easing) infinite;
+}
+@keyframes ld-row0 {
+  0%, 23% {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+  24%, 90% {
+    opacity: 1;
+    transform: none;
+  }
+  91%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.ld-row0 {
+  animation: ld-row0 var(--loop) var(--easing) infinite;
+}
+@keyframes ld-row1 {
+  0%, 27% {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+  28%, 90% {
+    opacity: 1;
+    transform: none;
+  }
+  91%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.ld-row1 {
+  animation: ld-row1 var(--loop) var(--easing) infinite;
+}
+@keyframes ld-row2 {
+  0%, 31% {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+  32%, 90% {
+    opacity: 1;
+    transform: none;
+  }
+  91%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.ld-row2 {
+  animation: ld-row2 var(--loop) var(--easing) infinite;
+}
+@keyframes ld-role0 {
+  0%, 39% {
+    opacity: 0;
+    transform: translateX(-1rem);
+  }
+  40%, 90% {
+    opacity: 1;
+    transform: none;
+  }
+  91%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.ld-role0 {
+  animation: ld-role0 var(--loop) var(--easing) infinite;
+}
+@keyframes ld-role1 {
+  0%, 42% {
+    opacity: 0;
+    transform: translateX(-1rem);
+  }
+  43%, 90% {
+    opacity: 1;
+    transform: none;
+  }
+  91%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.ld-role1 {
+  animation: ld-role1 var(--loop) var(--easing) infinite;
+}
+@keyframes ld-role2 {
+  0%, 45% {
+    opacity: 0;
+    transform: translateX(-1rem);
+  }
+  46%, 90% {
+    opacity: 1;
+    transform: none;
+  }
+  91%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.ld-role2 {
+  animation: ld-role2 var(--loop) var(--easing) infinite;
+}
+@keyframes ld-dr0 {
+  0%, 55% {
+    opacity: 0;
+    transform: none;
+  }
+  56%, 90% {
+    opacity: 1;
+    transform: none;
+  }
+  91%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.ld-dr0 {
+  animation: ld-dr0 var(--loop) var(--easing) infinite;
+}
+@keyframes ld-dr1 {
+  0%, 61% {
+    opacity: 0;
+    transform: none;
+  }
+  62%, 90% {
+    opacity: 1;
+    transform: none;
+  }
+  91%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.ld-dr1 {
+  animation: ld-dr1 var(--loop) var(--easing) infinite;
+}
+@keyframes ld-dr2 {
+  0%, 67% {
+    opacity: 0;
+    transform: none;
+  }
+  68%, 90% {
+    opacity: 1;
+    transform: none;
+  }
+  91%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.ld-dr2 {
+  animation: ld-dr2 var(--loop) var(--easing) infinite;
+}
+@keyframes ld-dr3 {
+  0%, 73% {
+    opacity: 0;
+    transform: none;
+  }
+  74%, 90% {
+    opacity: 1;
+    transform: none;
+  }
+  91%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.ld-dr3 {
+  animation: ld-dr3 var(--loop) var(--easing) infinite;
+}
+@keyframes ld-play {
+  0%, 79% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  80%, 96% {
+    opacity: 1;
+    transform: none;
+  }
+  97%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.ld-play {
+  animation: ld-play var(--loop) var(--easing) infinite;
+}
+@keyframes fill {
+  0%, 12% {
+    width: 0;
+  }
+  22%, 100% {
+    width: 100%;
+  }
+}
+.ld-bar i {
+  animation: fill var(--loop) linear infinite;
+}
+@keyframes eq {
+  0%, 100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.eq i {
+  animation: eq var(--duration-eq) ease-in-out infinite;
+}
+.eq i:nth-child(2) {
+  animation-delay: calc(var(--duration-eq) / 3);
+}
+.eq i:nth-child(3) {
+  animation-delay: calc(var(--duration-eq) / 3 * 2);
+}
+@keyframes shift {
+  0%, 34% {
+    transform: translateY(0);
+  }
+  40%, 66% {
+    transform: translateY(-36px);
+  }
+  72%, 100% {
+    transform: translateY(0);
+  }
+}
+.roll-shift {
+  animation: shift var(--loop) var(--easing) infinite;
+}
+@keyframes speed {
+  0% {
+    transform: translateX(0);
+  }
+  33% {
+    transform: translateX(126px);
+  }
+  66% {
+    transform: translateX(536px);
+  }
+  100% {
+    transform: translateX(630px);
+  }
+}
+.pb-head {
+  animation: speed var(--loop) linear infinite;
+}
+@keyframes pk1 {
+  0%, 0% {
+    opacity: 0;
+    transform: none;
+  }
+  1%, 31% {
+    opacity: 1;
+    transform: none;
+  }
+  32%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pk1 {
+  animation: pk1 var(--loop) var(--easing) infinite;
+}
+@keyframes pk2 {
+  0%, 34% {
+    opacity: 0;
+    transform: none;
+  }
+  35%, 64% {
+    opacity: 1;
+    transform: none;
+  }
+  65%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pk2 {
+  animation: pk2 var(--loop) var(--easing) infinite;
+}
+@keyframes pk3 {
+  0%, 67% {
+    opacity: 0;
+    transform: none;
+  }
+  68%, 97% {
+    opacity: 1;
+    transform: none;
+  }
+  98%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pk3 {
+  animation: pk3 var(--loop) var(--easing) infinite;
+}
+@keyframes drift {
+  0%, 12% {
+    transform: translate(0, 0);
+  }
+  38%, 70% {
+    transform: translate(var(--dx), var(--dy));
+  }
+  96%, 100% {
+    transform: translate(0, 0);
+  }
+}
+.hum {
+  animation: drift var(--loop) var(--easing) infinite;
+}
+@keyframes txt-score {
+  0%, 0% {
+    opacity: 0;
+    transform: none;
+  }
+  1%, 14% {
+    opacity: 1;
+    transform: none;
+  }
+  15%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.txt-score {
+  animation: txt-score var(--loop) var(--easing) infinite;
+}
+@keyframes txt-played {
+  0%, 39% {
+    opacity: 0;
+    transform: none;
+  }
+  40%, 68% {
+    opacity: 1;
+    transform: none;
+  }
+  69%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.txt-played {
+  animation: txt-played var(--loop) var(--easing) infinite;
+}
+@keyframes pa0 {
+  0%, 1% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  2%, 42% {
+    opacity: 1;
+    transform: none;
+  }
+  43%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pa0 {
+  animation: pa0 var(--loop) var(--easing) infinite;
+}
+@keyframes pa1 {
+  0%, 3% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  4%, 42% {
+    opacity: 1;
+    transform: none;
+  }
+  43%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pa1 {
+  animation: pa1 var(--loop) var(--easing) infinite;
+}
+@keyframes pa2 {
+  0%, 5% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  6%, 42% {
+    opacity: 1;
+    transform: none;
+  }
+  43%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pa2 {
+  animation: pa2 var(--loop) var(--easing) infinite;
+}
+@keyframes pa3 {
+  0%, 7% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  8%, 42% {
+    opacity: 1;
+    transform: none;
+  }
+  43%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pa3 {
+  animation: pa3 var(--loop) var(--easing) infinite;
+}
+@keyframes pa4 {
+  0%, 9% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  10%, 42% {
+    opacity: 1;
+    transform: none;
+  }
+  43%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pa4 {
+  animation: pa4 var(--loop) var(--easing) infinite;
+}
+@keyframes pa5 {
+  0%, 11% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  12%, 42% {
+    opacity: 1;
+    transform: none;
+  }
+  43%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pa5 {
+  animation: pa5 var(--loop) var(--easing) infinite;
+}
+@keyframes pb0 {
+  0%, 55% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  56%, 92% {
+    opacity: 1;
+    transform: none;
+  }
+  93%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pb0 {
+  animation: pb0 var(--loop) var(--easing) infinite;
+}
+@keyframes pb1 {
+  0%, 57.5% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  58.5%, 92% {
+    opacity: 1;
+    transform: none;
+  }
+  93%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pb1 {
+  animation: pb1 var(--loop) var(--easing) infinite;
+}
+@keyframes pb2 {
+  0%, 60% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  61%, 92% {
+    opacity: 1;
+    transform: none;
+  }
+  93%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pb2 {
+  animation: pb2 var(--loop) var(--easing) infinite;
+}
+@keyframes pb3 {
+  0%, 62.5% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  63.5%, 92% {
+    opacity: 1;
+    transform: none;
+  }
+  93%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pb3 {
+  animation: pb3 var(--loop) var(--easing) infinite;
+}
+@keyframes pb4 {
+  0%, 65% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  66%, 92% {
+    opacity: 1;
+    transform: none;
+  }
+  93%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pb4 {
+  animation: pb4 var(--loop) var(--easing) infinite;
+}
+@keyframes pb5 {
+  0%, 67.5% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  68.5%, 92% {
+    opacity: 1;
+    transform: none;
+  }
+  93%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pb5 {
+  animation: pb5 var(--loop) var(--easing) infinite;
+}
+@keyframes pb6 {
+  0%, 70% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  71%, 92% {
+    opacity: 1;
+    transform: none;
+  }
+  93%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pb6 {
+  animation: pb6 var(--loop) var(--easing) infinite;
+}
+@keyframes pb7 {
+  0%, 72.5% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  73.5%, 92% {
+    opacity: 1;
+    transform: none;
+  }
+  93%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pb7 {
+  animation: pb7 var(--loop) var(--easing) infinite;
+}
+@keyframes pb8 {
+  0%, 75% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  76%, 92% {
+    opacity: 1;
+    transform: none;
+  }
+  93%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pb8 {
+  animation: pb8 var(--loop) var(--easing) infinite;
+}
+@keyframes pb9 {
+  0%, 77.5% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  78.5%, 92% {
+    opacity: 1;
+    transform: none;
+  }
+  93%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pb9 {
+  animation: pb9 var(--loop) var(--easing) infinite;
+}
+@keyframes pb10 {
+  0%, 80% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  81%, 92% {
+    opacity: 1;
+    transform: none;
+  }
+  93%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pb10 {
+  animation: pb10 var(--loop) var(--easing) infinite;
+}
+@keyframes pb11 {
+  0%, 82.5% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  83.5%, 92% {
+    opacity: 1;
+    transform: none;
+  }
+  93%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.pb11 {
+  animation: pb11 var(--loop) var(--easing) infinite;
+}
+@keyframes off-raise {
+  0%, 44% {
+    transform: translateY(0);
+  }
+  50%, 92% {
+    transform: translateY(-48px);
+  }
+  98%, 100% {
+    transform: translateY(0);
+  }
+}
+.off-group {
+  animation: off-raise var(--loop) var(--easing) infinite;
+}
+@keyframes play-x {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(630px);
+  }
+}
+.pd-head {
+  animation: play-x var(--loop) linear infinite;
+}
+@keyframes txt-a {
+  0%, 0% {
+    opacity: 0;
+    transform: none;
+  }
+  1%, 46% {
+    opacity: 1;
+    transform: none;
+  }
+  47%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.txt-a {
+  animation: txt-a var(--loop) var(--easing) infinite;
+}
+@keyframes txt-b {
+  0%, 51% {
+    opacity: 0;
+    transform: none;
+  }
+  52%, 93% {
+    opacity: 1;
+    transform: none;
+  }
+  94%, 100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.txt-b {
+  animation: txt-b var(--loop) var(--easing) infinite;
+}
+.v-k0 {
+  animation: v-lit0 var(--loop-fall) linear infinite;
+  animation-delay: -0s;
+}
+@keyframes v-lit0 {
+  0%, 73.57% {
+    fill: var(--viz-teto-white);
+  }
+  74.07%, 82.07% {
+    fill: var(--viz-teto-pressed);
+  }
+  83.07%, 100% {
+    fill: var(--viz-teto-white);
+  }
+}
+.v-k1 {
+  animation: v-lit1 var(--loop-fall) linear infinite;
+  animation-delay: -0.4s;
+}
+@keyframes v-lit1 {
+  0%, 84.25% {
+    fill: var(--viz-teto-white);
+  }
+  84.75%, 92.75% {
+    fill: var(--viz-teto-pressed);
+  }
+  93.75%, 100% {
+    fill: var(--viz-teto-white);
+  }
+}
+.v-k2 {
+  animation: v-lit2 var(--loop-fall) linear infinite;
+  animation-delay: -0.9s;
+}
+@keyframes v-lit2 {
+  0%, 84.25% {
+    fill: var(--viz-teto-white);
+  }
+  84.75%, 92.75% {
+    fill: var(--viz-teto-pressed);
+  }
+  93.75%, 100% {
+    fill: var(--viz-teto-white);
+  }
+}
+.v-k3 {
+  animation: v-lit3 var(--loop-fall) linear infinite;
+  animation-delay: -1.4s;
+}
+@keyframes v-lit3 {
+  0%, 68.47% {
+    fill: var(--viz-teto-white);
+  }
+  68.97%, 76.97% {
+    fill: var(--viz-teto-pressed);
+  }
+  77.97%, 100% {
+    fill: var(--viz-teto-white);
+  }
+}
+.v-k4 {
+  animation: v-lit4 var(--loop-fall) linear infinite;
+  animation-delay: -1.7s;
+}
+@keyframes v-lit4 {
+  0%, 84.25% {
+    fill: var(--viz-teto-white);
+  }
+  84.75%, 92.75% {
+    fill: var(--viz-teto-pressed);
+  }
+  93.75%, 100% {
+    fill: var(--viz-teto-white);
+  }
+}
+.v-k5 {
+  animation: v-lit5 var(--loop-fall) linear infinite;
+  animation-delay: -2.2s;
+}
+@keyframes v-lit5 {
+  0%, 78.24% {
+    fill: var(--viz-teto-white);
+  }
+  78.74%, 86.74% {
+    fill: var(--viz-teto-pressed);
+  }
+  87.74%, 100% {
+    fill: var(--viz-teto-white);
+  }
+}
+.v-k6 {
+  animation: v-lit6 var(--loop-fall) linear infinite;
+  animation-delay: -2.6s;
+}
+@keyframes v-lit6 {
+  0%, 84.25% {
+    fill: var(--viz-teto-white);
+  }
+  84.75%, 92.75% {
+    fill: var(--viz-teto-pressed);
+  }
+  93.75%, 100% {
+    fill: var(--viz-teto-white);
+  }
+}
+.v-k7 {
+  animation: v-lit7 var(--loop-fall) linear infinite;
+  animation-delay: -3.1s;
+}
+@keyframes v-lit7 {
+  0%, 73.57% {
+    fill: var(--viz-teto-white);
+  }
+  74.07%, 82.07% {
+    fill: var(--viz-teto-pressed);
+  }
+  83.07%, 100% {
+    fill: var(--viz-teto-white);
+  }
+}
+.v-k8 {
+  animation: v-lit8 var(--loop-fall) linear infinite;
+  animation-delay: -3.4s;
+}
+@keyframes v-lit8 {
+  0%, 84.25% {
+    fill: var(--viz-teto-white);
+  }
+  84.75%, 92.75% {
+    fill: var(--viz-teto-pressed);
+  }
+  93.75%, 100% {
+    fill: var(--viz-teto-white);
+  }
+}
+.v-k9 {
+  animation: v-lit9 var(--loop-fall) linear infinite;
+  animation-delay: -3.9s;
+}
+@keyframes v-lit9 {
+  0%, 78.24% {
+    fill: var(--viz-teto-white);
+  }
+  78.74%, 86.74% {
+    fill: var(--viz-teto-pressed);
+  }
+  87.74%, 100% {
+    fill: var(--viz-teto-white);
+  }
+}
+.v-k10 {
+  animation: v-lit10 var(--loop-fall) linear infinite;
+  animation-delay: -4.3s;
+}
+@keyframes v-lit10 {
+  0%, 84.25% {
+    fill: var(--viz-teto-white);
+  }
+  84.75%, 92.75% {
+    fill: var(--viz-teto-pressed);
+  }
+  93.75%, 100% {
+    fill: var(--viz-teto-white);
+  }
+}
+.v-k11 {
+  animation: v-lit11 var(--loop-fall) linear infinite;
+  animation-delay: -4.8s;
+}
+@keyframes v-lit11 {
+  0%, 68.47% {
+    fill: var(--viz-teto-white);
+  }
+  68.97%, 76.97% {
+    fill: var(--viz-teto-pressed);
+  }
+  77.97%, 100% {
+    fill: var(--viz-teto-white);
+  }
+}
+.v-k12 {
+  animation: v-lit12 var(--loop-fall) linear infinite;
+  animation-delay: -5.2s;
+}
+@keyframes v-lit12 {
+  0%, 84.25% {
+    fill: var(--viz-teto-white);
+  }
+  84.75%, 92.75% {
+    fill: var(--viz-teto-pressed);
+  }
+  93.75%, 100% {
+    fill: var(--viz-teto-white);
+  }
+}
+.v-k13 {
+  animation: v-lit13 var(--loop-fall) linear infinite;
+  animation-delay: -5.6s;
+}
+@keyframes v-lit13 {
+  0%, 78.24% {
+    fill: var(--viz-teto-white);
+  }
+  78.74%, 86.74% {
+    fill: var(--viz-teto-pressed);
+  }
+  87.74%, 100% {
+    fill: var(--viz-teto-white);
+  }
+}
+:root {
+  --tr-loop: 7.2s;
+}
+@keyframes tok {
+  0% {
+    background: var(--viz-teto-pressed);
+    color: var(--viz-teto-bg);
+  }
+  8.33% {
+    background: transparent;
+    color: var(--viz-teto-text);
+  }
+  100% {
+    background: transparent;
+    color: var(--viz-teto-text);
+  }
+}
+@keyframes keyon {
+  0% {
+    background: var(--viz-teto-pressed);
+    color: var(--viz-teto-bg);
+    transform: scale(1.15);
+  }
+  8.33% {
+    background: transparent;
+    color: var(--viz-teto-text);
+    transform: none;
+  }
+  100% {
+    background: transparent;
+    color: var(--viz-teto-text);
+    transform: none;
+  }
+}
+.tk0 {
+  animation: tok var(--tr-loop) linear infinite;
+  animation-delay: 0.00s;
+}
+.tk1 {
+  animation: tok var(--tr-loop) linear infinite;
+  animation-delay: 0.60s;
+}
+.tk2 {
+  animation: tok var(--tr-loop) linear infinite;
+  animation-delay: 1.20s;
+}
+.tk3 {
+  animation: tok var(--tr-loop) linear infinite;
+  animation-delay: 1.80s;
+}
+.tk4 {
+  animation: tok var(--tr-loop) linear infinite;
+  animation-delay: 2.40s;
+}
+.tk5 {
+  animation: tok var(--tr-loop) linear infinite;
+  animation-delay: 3.00s;
+}
+.tk6 {
+  animation: tok var(--tr-loop) linear infinite;
+  animation-delay: 3.60s;
+}
+.tk7 {
+  animation: tok var(--tr-loop) linear infinite;
+  animation-delay: 4.20s;
+}
+.tk8 {
+  animation: tok var(--tr-loop) linear infinite;
+  animation-delay: 4.80s;
+}
+.tk9 {
+  animation: tok var(--tr-loop) linear infinite;
+  animation-delay: 5.40s;
+}
+.lt-t {
+  animation: keyon var(--tr-loop) linear infinite 0.00s, keyon var(--tr-loop) linear infinite 3.60s;
+}
+.lt-y {
+  animation: keyon var(--tr-loop) linear infinite 0.60s, keyon var(--tr-loop) linear infinite 4.20s;
+}
+.lt-u {
+  animation: keyon var(--tr-loop) linear infinite 1.20s, keyon var(--tr-loop) linear infinite 3.60s;
+}
+.lt-i {
+  animation: keyon var(--tr-loop) linear infinite 1.80s, keyon var(--tr-loop) linear infinite 4.20s;
+}
+.lt-o {
+  animation: keyon var(--tr-loop) linear infinite 2.40s, keyon var(--tr-loop) linear infinite 4.80s;
+}
+.lt-p {
+  animation: keyon var(--tr-loop) linear infinite 3.00s, keyon var(--tr-loop) linear infinite 5.40s;
+}
+@keyframes layer {
+  0% {
+    opacity: 0;
+  }
+  3%, 23% {
+    opacity: 1;
+  }
+  27%, 100% {
+    opacity: 0;
+  }
+}
+.layer {
+  opacity: 0;
+  animation: layer var(--loop-theme) linear infinite;
+}
+.layer:first-of-type {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .anim *,
+  .anim *::before,
+  .anim *::after {
+    animation: none !important;
+  }
+  .txt-b,
+  .txt-played,
+  .pk2,
+  .pk3,
+  .t-play,
+  .pb0,
+  .pb1,
+  .pb2,
+  .pb3,
+  .pb4,
+  .pb5,
+  .pb6,
+  .pb7,
+  .pb8,
+  .pb9,
+  .pb10,
+  .pb11 {
+    display: none;
+  }
+}

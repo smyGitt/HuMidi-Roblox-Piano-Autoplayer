@@ -1,0 +1,62 @@
+.sidebar,
+.app-page-area {
+  box-shadow: var(--shadow-card);
+}
+
+.card__title {
+  letter-spacing: var(--tracking-caps);
+}
+
+.sidebar__title {
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--tracking-title);
+}
+
+.tab-page__title,
+.modal__title {
+  letter-spacing: var(--tracking-title);
+}
+
+.transport-bar__time,
+.status-indicator {
+  font-variant-numeric: tabular-nums;
+}
+
+.transport-bar {
+  box-shadow: var(--shadow-bar);
+}
+
+.sidebar__song-image,
+.file-header__tile {
+  transition: box-shadow var(--duration) var(--easing);
+}
+
+.sidebar__song:hover .sidebar__song-image {
+  box-shadow: var(--shadow-thumb);
+}
+
+.info-tip__text,
+.apply-toast {
+  box-shadow: var(--shadow-menu);
+}
+
+.info-tip__text {
+  background: var(--bg_input);
+}
+
+.card__title {
+  color: var(--title-color);
+}
+
+.card__toggle:hover .card__title,
+.card__toggle:hover svg {
+  color: var(--text_primary);
+}
+
+.card__toggle svg {
+  transition: color var(--duration) var(--easing), transform var(--duration) var(--easing-spring);
+}
+
+.sidebar {
+  background: var(--sidebar-sheen);
+}

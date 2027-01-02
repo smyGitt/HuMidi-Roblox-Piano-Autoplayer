@@ -23,6 +23,11 @@ describe("AccessibilityPermissionDialog", () => {
     expect(screen.getByText(/restart HuMidi/)).toBeTruthy();
   });
 
+  it("tells a user whose entry is already ticked to remove it with minus and add it again with plus", () => {
+    render(<AccessibilityPermissionDialog onDismiss={vi.fn()} />);
+    expect(screen.getByText(/already ticked but it still fails, remove it with the - button, add it again with the \+ button, tick it, and restart HuMidi/)).toBeTruthy();
+  });
+
   it("opens the settings pane with the Open System Settings button", () => {
     render(<AccessibilityPermissionDialog onDismiss={vi.fn()} />);
     fireEvent.click(screen.getByText("Open System Settings"));
@@ -49,7 +54,7 @@ describe("AccessibilityPermissionDialog", () => {
     const onDismiss = vi.fn();
     render(<AccessibilityPermissionDialog onDismiss={onDismiss} />);
     fireEvent.click(screen.getByText("Close"));
-    fireEvent.click(screen.getByRole("button", { name: "×" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onDismiss).toHaveBeenCalledTimes(2);
   });
 

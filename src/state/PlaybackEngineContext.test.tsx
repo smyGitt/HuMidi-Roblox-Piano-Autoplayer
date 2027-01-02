@@ -107,7 +107,11 @@ describe("PlaybackEngineContext (preview mode, isTauri() = false)", () => {
 
   it("resumeSave logs unavailability and does not call resume_from_save", async () => {
     const { result } = renderEngine();
-    await act(async () => result.current.engine.resumeSave("/saves/x.json", "x"));
+    let resumed: boolean | void = true;
+    await act(async () => {
+      resumed = await result.current.engine.resumeSave("/saves/x.json", "x");
+    });
+    expect(resumed).toBe(false);
     expect(result.current.log.entries.some((e) => e.line.toLowerCase().includes("unavailable"))).toBe(true);
     expect(tauriMocks.resumeFromSave).not.toHaveBeenCalled();
     expect(result.current.engine.hasCompiledPedal).toBe(false);
@@ -775,6 +779,109 @@ describe("PlaybackEngineContext (Tauri mode, isTauri() = true)", () => {
     expect(tauriMocks.savePlayback.mock.calls[0][4]).toBe("my name");
   });
 
+  it("save passes no text sheet song id for a MIDI song", async () => {
+    tauriMocks.savePlayback.mockResolvedValue("/saves/a.json");
+    const { result } = renderEngine();
+    await act(async () => result.current.engine.loadFile("/real/song.mid", "song.mid"));
+    await act(async () => {
+      await result.current.engine.save("n");
+    });
+    expect(tauriMocks.savePlayback.mock.calls[0][6]).toBeNull();
+  });
+
+  it("a sheet loaded for a library song makes save pass that song id", async () => {
+    tauriMocks.compileNotesFromSheet.mockResolvedValue({
+      final_notes: [],
+      played_notes: [],
+      total_dur: 0.25,
+      tempo_events: [],
+      time_signatures: [],
+      measure_boundaries: [],
+    });
+    tauriMocks.compilePedal.mockResolvedValue({ pedal_intervals: [], curve_on: [], curve_off: [], confidence: [], confidence_fps: PEDAL_FPS });
+    tauriMocks.savePlayback.mockResolvedValue("/saves/a.json");
+    const { result } = renderEngine();
+    await act(async () => result.current.engine.loadTranslatedSheet("y y y", 140, "sheet-1"));
+    expect(result.current.engine.sheetSongId).toBe("sheet-1");
+    await act(async () => {
+      await result.current.engine.save("n");
+    });
+    expect(tauriMocks.savePlayback.mock.calls[0][6]).toBe("sheet-1");
+  });
+
+  it("a sheet loaded without a library song has no sheet song id", async () => {
+    tauriMocks.compileNotesFromSheet.mockResolvedValue({
+      final_notes: [],
+      played_notes: [],
+      total_dur: 0.25,
+      tempo_events: [],
+      time_signatures: [],
+      measure_boundaries: [],
+    });
+    tauriMocks.compilePedal.mockResolvedValue({ pedal_intervals: [], curve_on: [], curve_off: [], confidence: [], confidence_fps: PEDAL_FPS });
+    const { result } = renderEngine();
+    await act(async () => result.current.engine.loadTranslatedSheet("y y y", 140));
+    expect(result.current.engine.sheetSongId).toBeNull();
+  });
+
+  it("a loaded sheet exposes its entered BPM as sheetBpm and leaves originalBpm at 0", async () => {
+    tauriMocks.compileNotesFromSheet.mockResolvedValue({
+      final_notes: [],
+      played_notes: [],
+      total_dur: 0.25,
+      tempo_events: [],
+      time_signatures: [],
+      measure_boundaries: [],
+    });
+    tauriMocks.compilePedal.mockResolvedValue({ pedal_intervals: [], curve_on: [], curve_off: [], confidence: [], confidence_fps: PEDAL_FPS });
+    const { result } = renderEngine();
+    expect(result.current.engine.sheetBpm).toBe(0);
+    await act(async () => result.current.engine.loadTranslatedSheet("y y y", 140));
+    expect(result.current.engine.sheetBpm).toBe(140);
+    expect(result.current.engine.originalBpm).toBe(0);
+  });
+
+  it("loading a MIDI file or clearing the song drops the sheet BPM", async () => {
+    tauriMocks.compileNotesFromSheet.mockResolvedValue({
+      final_notes: [],
+      played_notes: [],
+      total_dur: 0.25,
+      tempo_events: [],
+      time_signatures: [],
+      measure_boundaries: [],
+    });
+    tauriMocks.compilePedal.mockResolvedValue({ pedal_intervals: [], curve_on: [], curve_off: [], confidence: [], confidence_fps: PEDAL_FPS });
+    const { result } = renderEngine();
+    await act(async () => result.current.engine.loadTranslatedSheet("y y y", 140));
+    await act(async () => result.current.engine.loadFile("/real/song.mid", "song.mid"));
+    expect(result.current.engine.sheetBpm).toBe(0);
+    await act(async () => result.current.engine.loadTranslatedSheet("y y y", 90));
+    await act(async () => result.current.engine.clearSong());
+    expect(result.current.engine.sheetBpm).toBe(0);
+  });
+
+  it("setSheetSongId binds the loaded sheet to a library song, and loading a MIDI file unbinds it", async () => {
+    const { result } = renderEngine();
+    act(() => result.current.engine.setSheetSongId("sheet-2"));
+    expect(result.current.engine.sheetSongId).toBe("sheet-2");
+    await act(async () => result.current.engine.loadFile("/real/song.mid", "song.mid"));
+    expect(result.current.engine.sheetSongId).toBeNull();
+  });
+
+  it("clearing the song unbinds the sheet song", async () => {
+    const { result } = renderEngine();
+    act(() => result.current.engine.setSheetSongId("sheet-3"));
+    await act(async () => result.current.engine.clearSong());
+    expect(result.current.engine.sheetSongId).toBeNull();
+  });
+
+  it("refreshLibrary bumps the count that the sidebar and the playback page refresh on", () => {
+    const { result } = renderEngine();
+    const before = result.current.engine.saveCount;
+    act(() => result.current.engine.refreshLibrary());
+    expect(result.current.engine.saveCount).toBe(before + 1);
+  });
+
   it("save generates the pedal first when none is compiled and saves with the generated AI thresholds", async () => {
     const calls: string[] = [];
     tauriMocks.compilePedal.mockImplementation(async () => {
@@ -992,7 +1099,11 @@ describe("PlaybackEngineContext (Tauri mode, isTauri() = true)", () => {
       measure_boundaries: [[0, 2], [2, 4]],
     });
     const { result } = renderEngine();
-    await act(async () => result.current.engine.resumeSave("/saves/song.json", "song"));
+    let resumed: boolean | void = false;
+    await act(async () => {
+      resumed = await result.current.engine.resumeSave("/saves/song.json", "song");
+    });
+    expect(resumed).toBe(true);
     expect(tauriMocks.resumeFromSave).toHaveBeenCalledWith("/saves/song.json");
     expect(result.current.engine.finalNotes).toHaveLength(1);
     expect(result.current.engine.playedNotes).toEqual([resumedNote]);
@@ -1006,7 +1117,11 @@ describe("PlaybackEngineContext (Tauri mode, isTauri() = true)", () => {
   it("resumeSave leaves hasCompiledPedal false so a stale prior pedal state can't be replayed after a failed resume", async () => {
     tauriMocks.resumeFromSave.mockRejectedValue(new Error("Save file has no compiled events."));
     const { result } = renderEngine();
-    await act(async () => result.current.engine.resumeSave("/saves/bad.json", "bad"));
+    let resumed: boolean | void = true;
+    await act(async () => {
+      resumed = await result.current.engine.resumeSave("/saves/bad.json", "bad");
+    });
+    expect(resumed).toBe(false);
     expect(result.current.engine.hasCompiledPedal).toBe(false);
     expect(result.current.log.entries.some((e) => e.level === "WARN" && e.line.includes("Failed to resume"))).toBe(
       true,
@@ -1815,13 +1930,22 @@ describe("PlaybackEngineContext playback start failures (Tauri mode)", () => {
     expect(result.current.engine.playbackError).toBeNull();
   });
 
-  it("starts with no missing accessibility permission", () => {
-    const { result } = renderEngine();
+  async function renderSettled() {
+    const rendered = renderEngine();
+    await waitFor(() => expect(tauriMocks.checkAccessibilityPermission).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    tauriMocks.checkAccessibilityPermission.mockClear();
+    return rendered;
+  }
+
+  it("starts with no missing accessibility permission", async () => {
+    const { result } = await renderSettled();
     expect(result.current.engine.accessibilityMissing).toBe(false);
+    expect(result.current.engine.accessibilityNotice).toBe(false);
   });
 
   it("pressing Play checks the accessibility permission before anything is compiled or started", async () => {
-    const { result } = renderEngine();
+    const { result } = await renderSettled();
     await act(async () => result.current.engine.play());
     expect(tauriMocks.checkAccessibilityPermission).toHaveBeenCalledTimes(1);
     expect(tauriMocks.checkAccessibilityPermission.mock.invocationCallOrder[0]).toBeLessThan(
@@ -1835,7 +1959,7 @@ describe("PlaybackEngineContext playback start failures (Tauri mode)", () => {
 
   it("a missing accessibility permission stops Play before the pedal is compiled or playback starts", async () => {
     tauriMocks.checkAccessibilityPermission.mockResolvedValue("denied");
-    const { result } = renderEngine();
+    const { result } = await renderSettled();
     await act(async () => result.current.engine.play());
     expect(result.current.engine.accessibilityMissing).toBe(true);
     expect(tauriMocks.compilePedal).not.toHaveBeenCalled();
@@ -1844,20 +1968,21 @@ describe("PlaybackEngineContext playback start failures (Tauri mode)", () => {
   });
 
   it("pressing Play again checks again and starts once the permission has been granted", async () => {
-    tauriMocks.checkAccessibilityPermission.mockResolvedValueOnce("denied").mockResolvedValue("granted");
     tauriMocks.startPlayback.mockResolvedValue(undefined);
-    const { result } = renderEngine();
+    const { result } = await renderSettled();
+    tauriMocks.checkAccessibilityPermission.mockResolvedValueOnce("denied");
     await act(async () => result.current.engine.play());
     expect(result.current.engine.accessibilityMissing).toBe(true);
     await act(async () => result.current.engine.play());
     expect(tauriMocks.checkAccessibilityPermission).toHaveBeenCalledTimes(2);
     expect(result.current.engine.accessibilityMissing).toBe(false);
+    expect(result.current.engine.accessibilityNotice).toBe(false);
     expect(tauriMocks.startPlayback).toHaveBeenCalledTimes(1);
   });
 
-  it("pressing Play while still denied keeps the notice up and starts nothing", async () => {
+  it("pressing Play while still denied keeps the dialog up and starts nothing", async () => {
     tauriMocks.checkAccessibilityPermission.mockResolvedValue("denied");
-    const { result } = renderEngine();
+    const { result } = await renderSettled();
     await act(async () => result.current.engine.play());
     await act(async () => result.current.engine.play());
     expect(tauriMocks.checkAccessibilityPermission).toHaveBeenCalledTimes(2);
@@ -1865,28 +1990,73 @@ describe("PlaybackEngineContext playback start failures (Tauri mode)", () => {
     expect(tauriMocks.startPlayback).not.toHaveBeenCalled();
   });
 
-  it("dismissing the accessibility notice clears it", async () => {
+  it("dismissing the accessibility dialog clears it", async () => {
     tauriMocks.checkAccessibilityPermission.mockResolvedValue("denied");
-    const { result } = renderEngine();
+    const { result } = await renderSettled();
     await act(async () => result.current.engine.play());
     act(() => result.current.engine.dismissAccessibilityMissing());
     expect(result.current.engine.accessibilityMissing).toBe(false);
   });
 
   it("a failed permission check does not block playback, the backend still enforces it", async () => {
+    const { result } = await renderSettled();
     tauriMocks.checkAccessibilityPermission.mockRejectedValue(new Error("no backend"));
     tauriMocks.startPlayback.mockResolvedValue(undefined);
-    const { result } = renderEngine();
     await act(async () => result.current.engine.play());
     expect(result.current.engine.accessibilityMissing).toBe(false);
     expect(tauriMocks.startPlayback).toHaveBeenCalledTimes(1);
   });
 
-  it("outside the desktop app Play never asks for the accessibility permission", async () => {
+  it("outside the desktop app neither startup nor Play asks for the accessibility permission", async () => {
     tauriMocks.isTauri.mockReturnValue(false);
     const { result } = renderEngine();
     await act(async () => result.current.engine.play());
     expect(tauriMocks.checkAccessibilityPermission).not.toHaveBeenCalled();
+    expect(result.current.engine.accessibilityNotice).toBe(false);
+  });
+
+  it("startup shows the accessibility notice when the permission is missing", async () => {
+    tauriMocks.checkAccessibilityPermission.mockResolvedValue("denied");
+    const { result } = renderEngine();
+    await waitFor(() => expect(result.current.engine.accessibilityNotice).toBe(true));
+    expect(result.current.engine.accessibilityMissing).toBe(false);
+  });
+
+  it("startup shows no accessibility notice when the permission is granted", async () => {
+    const { result } = renderEngine();
+    await waitFor(() => expect(tauriMocks.checkAccessibilityPermission).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(result.current.engine.accessibilityNotice).toBe(false);
+  });
+
+  it("startup shows no accessibility notice when the check fails", async () => {
+    tauriMocks.checkAccessibilityPermission.mockRejectedValue(new Error("no backend"));
+    const { result } = renderEngine();
+    await waitFor(() => expect(tauriMocks.checkAccessibilityPermission).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(result.current.engine.accessibilityNotice).toBe(false);
+  });
+
+  it("dismissing the accessibility notice clears it until the next startup", async () => {
+    tauriMocks.checkAccessibilityPermission.mockResolvedValue("denied");
+    const first = renderEngine();
+    await waitFor(() => expect(first.result.current.engine.accessibilityNotice).toBe(true));
+    act(() => first.result.current.engine.dismissAccessibilityNotice());
+    expect(first.result.current.engine.accessibilityNotice).toBe(false);
+    first.unmount();
+    const second = renderEngine();
+    await waitFor(() => expect(second.result.current.engine.accessibilityNotice).toBe(true));
+  });
+
+  it("a granted permission found by Play removes the notice, and a denied one brings it back", async () => {
+    tauriMocks.checkAccessibilityPermission.mockResolvedValueOnce("denied").mockResolvedValueOnce("granted").mockResolvedValue("denied");
+    tauriMocks.startPlayback.mockResolvedValue(undefined);
+    const { result } = renderEngine();
+    await waitFor(() => expect(result.current.engine.accessibilityNotice).toBe(true));
+    await act(async () => result.current.engine.play());
+    expect(result.current.engine.accessibilityNotice).toBe(false);
+    await act(async () => result.current.engine.play());
+    expect(result.current.engine.accessibilityNotice).toBe(true);
   });
 
   it("loading a sheet never starts playback, so it raises no playback error", async () => {
@@ -2138,5 +2308,198 @@ describe("PlaybackEngineContext Load with the current settings (Tauri mode)", ()
     expect(tauriMocks.loadSaveForEdit).not.toHaveBeenCalled();
     expect(tauriMocks.resumeFromSave).not.toHaveBeenCalled();
     expect(result.current.log.entries.some((e) => e.line.toLowerCase().includes("unavailable"))).toBe(true);
+  });
+});
+
+describe("PlaybackEngineProvider finishedCount", () => {
+  it("starts at zero and counts each time a song plays to its end", async () => {
+    tauriMocks.isTauri.mockReturnValue(true);
+    const { result } = renderEngine();
+    await waitFor(() => expect(eventHandlers.has("playback_finished")).toBe(true));
+    expect(result.current.engine.finishedCount).toBe(0);
+    await act(async () => eventHandlers.get("playback_finished")!(null));
+    expect(result.current.engine.finishedCount).toBe(1);
+    await act(async () => eventHandlers.get("playback_finished")!(null));
+    expect(result.current.engine.finishedCount).toBe(2);
+  });
+
+  it("does not count a song that was only started or stopped by the person", async () => {
+    tauriMocks.isTauri.mockReturnValue(true);
+    tauriMocks.stopPlayback.mockResolvedValue(undefined);
+    const { result } = renderEngine();
+    await waitFor(() => expect(eventHandlers.has("playback_started")).toBe(true));
+    await act(async () => eventHandlers.get("playback_started")!(null));
+    await act(async () => result.current.engine.stop());
+    expect(result.current.engine.finishedCount).toBe(0);
+  });
+});
+
+describe("PlaybackEngineContext loading notes before the last step", () => {
+  const TIMELINE = {
+    final_notes: [{ id: 0, pitch: 60, velocity: 80, start_time: 0, duration: 1, hand: "left", original_track_index: 0, channel: 0 }],
+    played_notes: [{ id: 0, pitch: 60, velocity: 80, start_time: 0, duration: 1, hand: "left", original_track_index: 0, channel: 0 }],
+    total_dur: 10,
+    tempo_events: [[0, 500_000]],
+    time_signatures: [[0, 4, 4]],
+    measure_boundaries: [[0, 2]],
+  };
+  const CURVE = [{ time: 0, value: 0.5 }];
+  const PEDAL = { pedal_intervals: [[0, 1]], curve_on: CURVE, curve_off: CURVE, confidence: [], confidence_fps: PEDAL_FPS };
+  const AUTO: [number, string][] = [[0, "Auto-Detect"]];
+  const SELECT = [{ index: 0, role: "Auto-Detect" as const }];
+
+  beforeEach(() => {
+    tauriMocks.isTauri.mockReturnValue(true);
+    tauriMocks.parseMidiStructure.mockResolvedValue({
+      tracks: [
+        { index: 0, name: "Melody", note_count: 50, instrument_name: "Piano", is_drum: false },
+        { index: 1, name: "Bass", note_count: 20, instrument_name: "Piano", is_drum: false },
+      ],
+      initial_bpm: 120,
+    });
+    tauriMocks.compileNotes.mockResolvedValue(TIMELINE);
+    tauriMocks.compilePedal.mockResolvedValue(PEDAL);
+  });
+
+  async function loaded() {
+    const view = renderEngine();
+    await act(async () => view.result.current.engine.loadFile("/real/song.mid", "song.mid"));
+    return view;
+  }
+
+  it("compiles the notes when none are compiled yet and reports success", async () => {
+    const { result } = await loaded();
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.engine.ensureNotes(SELECT, true);
+    });
+    expect(ok).toBe(true);
+    expect(tauriMocks.compileNotes).toHaveBeenCalledTimes(1);
+    expect(tauriMocks.compileNotes.mock.calls[0][2]).toEqual(AUTO);
+    expect(result.current.engine.hasCompiledNotes).toBe(true);
+  });
+
+  it("does not compile again for the same parts when the settings did not change", async () => {
+    const { result } = await loaded();
+    await act(async () => void (await result.current.engine.ensureNotes(SELECT, true)));
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.engine.ensureNotes(SELECT, true);
+    });
+    expect(ok).toBe(true);
+    expect(tauriMocks.compileNotes).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not compile twice when called back to back before the screen has updated", async () => {
+    const { result } = await loaded();
+    await act(async () => {
+      await result.current.engine.ensureNotes(SELECT, true);
+      await result.current.engine.ensureNotes(SELECT, true);
+    });
+    expect(tauriMocks.compileNotes).toHaveBeenCalledTimes(1);
+  });
+
+  it("compiles from scratch when the parts changed, and drops the generated pedal", async () => {
+    const { result } = await loaded();
+    await act(async () => void (await result.current.engine.ensureNotes(SELECT, true)));
+    await act(async () => result.current.engine.generatePedal());
+    expect(result.current.engine.hasCompiledPedal).toBe(true);
+    await act(async () =>
+      void (await result.current.engine.ensureNotes(
+        [
+          { index: 0, role: "Left Hand" },
+          { index: 1, role: "Right Hand" },
+        ],
+        true,
+      )),
+    );
+    expect(tauriMocks.compileNotes).toHaveBeenCalledTimes(2);
+    expect(tauriMocks.compileNotes.mock.calls[1][2]).toEqual([
+      [0, "Left Hand"],
+      [1, "Right Hand"],
+    ]);
+    expect(result.current.engine.hasCompiledPedal).toBe(false);
+    expect(result.current.playbackConfig.config.pedal_curve_on).toEqual(DEFAULT_CONFIG.pedal_curve_on);
+  });
+
+  it("leaves compiled notes alone when the settings changed but a recompile was not asked for", async () => {
+    const { result } = await loaded();
+    await act(async () => void (await result.current.engine.ensureNotes(SELECT, false)));
+    act(() => result.current.playbackConfig.updateConfig({ tempo: 120 }));
+    await act(async () => void (await result.current.engine.ensureNotes(SELECT, false)));
+    expect(tauriMocks.compileNotes).toHaveBeenCalledTimes(1);
+  });
+
+  it("recompiles with the new settings and keeps the edited pedal curves when asked to", async () => {
+    const { result } = await loaded();
+    await act(async () => void (await result.current.engine.ensureNotes(SELECT, false)));
+    await act(async () => result.current.engine.generatePedal());
+    expect(result.current.playbackConfig.config.pedal_curve_on).toEqual(CURVE);
+    act(() => result.current.playbackConfig.updateConfig({ tempo: 120 }));
+    await act(async () => void (await result.current.engine.ensureNotes(SELECT, true)));
+    expect(tauriMocks.compileNotes).toHaveBeenCalledTimes(2);
+    expect(tauriMocks.compileNotes.mock.calls[1][0].tempo).toBe(120);
+    expect(result.current.playbackConfig.config.pedal_curve_on).toEqual(CURVE);
+    expect(result.current.engine.hasCompiledPedal).toBe(false);
+  });
+
+  it("reports failure when the compile fails", async () => {
+    tauriMocks.compileNotes.mockRejectedValue(new Error("bad midi"));
+    const { result } = await loaded();
+    let ok = true;
+    await act(async () => {
+      ok = await result.current.engine.ensureNotes(SELECT, true);
+    });
+    expect(ok).toBe(false);
+    expect(result.current.engine.hasCompiledNotes).toBe(false);
+  });
+
+  it("marks the pedal stale only when the settings changed after it was generated", async () => {
+    const { result } = await loaded();
+    await act(async () => void (await result.current.engine.ensureNotes(SELECT, false)));
+    act(() => result.current.playbackConfig.updateConfig({ tempo: 120 }));
+    expect(result.current.engine.pedalStale).toBe(false);
+    act(() => result.current.playbackConfig.updateConfig({ tempo: 100 }));
+    await act(async () => result.current.engine.generatePedal());
+    expect(result.current.engine.pedalStale).toBe(false);
+    act(() => result.current.playbackConfig.updateConfig({ vary_timing: !result.current.playbackConfig.config.vary_timing }));
+    expect(result.current.engine.pedalStale).toBe(true);
+    act(() => result.current.playbackConfig.updateConfig({ vary_timing: !result.current.playbackConfig.config.vary_timing }));
+    expect(result.current.engine.pedalStale).toBe(false);
+  });
+
+  it("waits for a compile that is already running instead of starting a second one", async () => {
+    const compile = deferred<typeof TIMELINE>();
+    tauriMocks.compileNotes.mockReturnValue(compile.promise);
+    const { result } = await loaded();
+    let first!: Promise<boolean>;
+    let second!: Promise<boolean>;
+    act(() => {
+      first = result.current.engine.ensureNotes(SELECT, false);
+      second = result.current.engine.ensureNotes(SELECT, true);
+    });
+    await act(async () => {
+      compile.resolve(TIMELINE);
+      await Promise.all([first, second]);
+    });
+    expect(tauriMocks.compileNotes).toHaveBeenCalledTimes(1);
+    expect(result.current.engine.hasCompiledNotes).toBe(true);
+  });
+
+  it("clearing the song while a parts compile is running drops the late result", async () => {
+    const compile = deferred<typeof TIMELINE>();
+    tauriMocks.compileNotes.mockReturnValue(compile.promise);
+    const { result } = await loaded();
+    let running!: Promise<boolean>;
+    act(() => {
+      running = result.current.engine.ensureNotes(SELECT, true);
+    });
+    await act(async () => result.current.engine.clearSong());
+    await act(async () => {
+      compile.resolve(TIMELINE);
+      await running;
+    });
+    expect(result.current.engine.hasCompiledNotes).toBe(false);
+    expect(result.current.engine.finalNotes).toHaveLength(0);
   });
 });

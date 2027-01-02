@@ -43,6 +43,16 @@ fn build_char_to_pitch(key_mapper: &KeyMapper) -> HashMap<char, i32> {
     result
 }
 
+fn build_ctrl_char_to_pitch() -> HashMap<char, i32> {
+    let low = KeyMapper::LEFT_CTRL_KEYS
+        .chars()
+        .zip(KeyMapper::PITCH_START_LEFT..);
+    let high = KeyMapper::RIGHT_CTRL_KEYS
+        .chars()
+        .zip(KeyMapper::PITCH_START_RIGHT..);
+    low.chain(high).collect()
+}
+
 fn estimate_bpm(tempo_map: &TempoMap) -> f64 {
     if tempo_map.events().is_empty() {
         return 120.0;
@@ -50,89 +60,249 @@ fn estimate_bpm(tempo_map: &TempoMap) -> f64 {
     60_000_000.0 / tempo_map.events()[0].1 as f64
 }
 
+const PIPE_TICKS: u32 = 9;
+const TICK_EPSILON: f64 = 1e-9;
+
+#[derive(Debug, Clone, PartialEq)]
+enum Strike {
+    Chord(Vec<char>),
+    Run(Vec<char>),
+    Cut,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum SheetLine<'a> {
+    Notes(&'a str),
+    Transpose(i32),
+    Text,
+}
+
+fn classify_line(line: &str) -> SheetLine<'_> {
+    let trimmed = line.trim();
+    if trimmed.starts_with('#') || trimmed.starts_with("//") {
+        return SheetLine::Text;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix("transpose") {
+        let digits_at = rest.find(|c: char| c.is_ascii_digit());
+        return match digits_at {
+            Some(at) => {
+                let negative = rest[..at].trim_end().ends_with('-');
+                let value: String = rest[at..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect();
+                let n: i32 = value.parse().unwrap_or(0);
+                SheetLine::Transpose(if negative { -n } else { n })
+            }
+            None => SheetLine::Text,
+        };
+    }
+    if let Some(colon) = trimmed.find(':') {
+        let head = &trimmed[..colon];
+        let is_words = head.chars().all(|c| c.is_ascii_alphabetic() || c == ' ')
+            && head.split_whitespace().any(|w| w.len() >= 3);
+        if is_words && head.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) {
+            return SheetLine::Text;
+        }
+    }
+    SheetLine::Notes(line)
+}
+
 pub struct VirtualPianoFormat;
 
 impl VirtualPianoFormat {
     pub const NAME: &'static str = "Virtual Piano";
+    pub const MAX_DASHES: u32 = 8;
+    pub const MAX_REST_RUN: u32 = 64;
+    pub const CTRL_SEPARATOR: char = ':';
 
-    fn parse_chunk(chunk: &str) -> Vec<(Vec<char>, u32)> {
-        let chars: Vec<char> = chunk.chars().collect();
-        let mut tokens = Vec::new();
+    fn parse_line(line: &str) -> (Vec<(u32, Strike)>, u32) {
+        let chars: Vec<char> = line.chars().filter(|&c| c != '\r').collect();
+        let mut strikes = Vec::new();
+        let mut tick = 0u32;
+        let mut rest_run = 0u32;
         let mut i = 0usize;
-
         while i < chars.len() {
-            let token_chars: Vec<char>;
-            if chars[i] == '[' {
-                match chars[i + 1..].iter().position(|&c| c == ']') {
-                    Some(offset) => {
-                        let j = i + 1 + offset;
-                        token_chars = chars[i + 1..j].to_vec();
-                        i = j + 1;
+            let c = chars[i];
+            let is_rest = c.is_whitespace() || c == '-';
+            if !is_rest {
+                rest_run = 0;
+            }
+            let close = match c {
+                '[' => Some(']'),
+                '{' => Some('}'),
+                _ => None,
+            };
+            if let Some(close) = close {
+                let group = chars[i + 1..]
+                    .iter()
+                    .position(|&x| x == close)
+                    .map(|offset| (offset, &chars[i + 1..i + 1 + offset]))
+                    .filter(|(_, inner)| c == '{' || !inner.iter().any(|x| x.is_whitespace()));
+                if let Some((offset, inner)) = group {
+                    let keys: Vec<char> = inner
+                        .iter()
+                        .copied()
+                        .filter(|c| !c.is_whitespace())
+                        .collect();
+                    if keys.is_empty() {
+                        strikes.push((tick, Strike::Cut));
+                    } else if c == '{' {
+                        strikes.push((tick, Strike::Run(keys)));
+                    } else {
+                        strikes.push((tick, Strike::Chord(keys)));
                     }
-                    None => {
-                        i += 1;
-                        continue;
-                    }
+                    tick += 1;
+                    i += offset + 2;
+                    continue;
                 }
-            } else if chars[i] == '-' {
-                i += 1;
-                continue;
-            } else {
-                token_chars = vec![chars[i]];
-                i += 1;
             }
-
-            let mut dashes = 0u32;
-            while i < chars.len() && chars[i] == '-' {
-                dashes += 1;
-                i += 1;
+            match c {
+                '|' => {
+                    strikes.push((tick, Strike::Cut));
+                    tick += PIPE_TICKS;
+                }
+                '[' | ']' | '{' | '}' => {
+                    strikes.push((tick, Strike::Cut));
+                    tick += 1;
+                }
+                _ if is_rest => {
+                    if rest_run < Self::MAX_REST_RUN {
+                        tick += 1;
+                    }
+                    rest_run += 1;
+                }
+                c => {
+                    strikes.push((tick, Strike::Chord(vec![c])));
+                    tick += 1;
+                }
             }
-
-            if !token_chars.is_empty() {
-                tokens.push((token_chars, dashes));
-            }
+            i += 1;
         }
+        (strikes, tick)
+    }
 
-        tokens
+    fn token_pitches(
+        keys: &[char],
+        char_to_pitch: &HashMap<char, i32>,
+        ctrl_char_to_pitch: &HashMap<char, i32>,
+    ) -> Vec<i32> {
+        let (normal, ctrl) = match keys.iter().position(|&c| c == Self::CTRL_SEPARATOR) {
+            Some(at) => (&keys[..at], &keys[at + 1..]),
+            None => (keys, &keys[keys.len()..]),
+        };
+        let mut pitches: Vec<i32> = normal
+            .iter()
+            .filter_map(|c| char_to_pitch.get(c).copied())
+            .collect();
+        pitches.extend(ctrl.iter().filter_map(|c| ctrl_char_to_pitch.get(c).copied()));
+        pitches
     }
 
     pub fn parse(text: &str, bpm: f64, key_mapper: &KeyMapper) -> Vec<Note> {
         let char_to_pitch = build_char_to_pitch(key_mapper);
-        let base_16th = 60.0 / (bpm * 4.0);
+        let ctrl_char_to_pitch = build_ctrl_char_to_pitch();
+        let tick_secs = 60.0 / (bpm * 4.0);
 
-        let mut notes = Vec::new();
-        let mut note_id = 0i32;
-        let mut current_time = 0.0f64;
-
-        for line in text.trim().split('\n') {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
+        let mut hits: Vec<(u32, usize, usize, i32)> = Vec::new();
+        let mut cut_ticks: Vec<u32> = Vec::new();
+        let mut tick = 0u32;
+        let mut transpose = 0i32;
+        let mut started = false;
+        for line in text.trim_start().trim_end_matches(['\r', '\n']).split('\n') {
+            let notes_line = match classify_line(line) {
+                SheetLine::Transpose(n) => {
+                    transpose = n;
+                    continue;
+                }
+                SheetLine::Text => continue,
+                SheetLine::Notes(l) => l,
+            };
+            let (strikes, ticks) = Self::parse_line(notes_line);
+            if !started {
+                if strikes.is_empty() {
+                    continue;
+                }
+                started = true;
             }
-            for chunk in line.split_whitespace() {
-                for (chars, dashes) in Self::parse_chunk(chunk) {
-                    let duration = base_16th * 2f64.powi(dashes as i32);
-                    for ch in chars {
-                        if let Some(&pitch) = char_to_pitch.get(&ch) {
-                            notes.push(Note {
-                                id: note_id,
-                                pitch,
-                                velocity: 64,
-                                start_time: current_time,
-                                duration,
-                                hand: "unknown".to_string(),
-                                original_track_index: 0,
-                                channel: 0,
-                            });
-                            note_id += 1;
-                        }
+            for (offset, strike) in strikes {
+                let (keys, is_run) = match strike {
+                    Strike::Chord(k) => (k, false),
+                    Strike::Run(k) => (k, true),
+                    Strike::Cut => {
+                        cut_ticks.push(tick + offset);
+                        continue;
                     }
-                    current_time += duration;
+                };
+                let pitches: Vec<i32> =
+                    Self::token_pitches(&keys, &char_to_pitch, &ctrl_char_to_pitch)
+                        .into_iter()
+                        .map(|p| p + transpose)
+                        .collect();
+                let len = pitches.len();
+                if len == 0 {
+                    cut_ticks.push(tick + offset);
+                }
+                for (pos, pitch) in pitches.into_iter().enumerate() {
+                    hits.push((
+                        tick + offset,
+                        if is_run { pos } else { 0 },
+                        if is_run { len } else { 1 },
+                        pitch,
+                    ));
                 }
             }
+            tick += ticks + 1;
         }
 
-        notes
+        let sheet_end = tick.saturating_sub(1) as f64;
+        let starts: Vec<f64> = hits
+            .iter()
+            .map(|&(t, pos, len, _)| t as f64 + pos as f64 / len as f64)
+            .collect();
+        let mut onsets = starts.clone();
+        onsets.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        onsets.dedup_by(|a, b| (*a - *b).abs() < TICK_EPSILON);
+        cut_ticks.sort_unstable();
+        let cuts: Vec<f64> = cut_ticks.into_iter().map(f64::from).collect();
+
+        hits.iter()
+            .zip(starts)
+            .enumerate()
+            .map(|(id, (&(_, _, _, pitch), start))| {
+                let next_onset = onsets.partition_point(|&o| o <= start + TICK_EPSILON);
+                let next_cut = cuts.partition_point(|&c| c <= start + TICK_EPSILON);
+                let end = [onsets.get(next_onset), cuts.get(next_cut)]
+                    .into_iter()
+                    .flatten()
+                    .fold(sheet_end, |end, &t| end.min(t));
+                Note {
+                    id: id as i32,
+                    pitch,
+                    velocity: 64,
+                    start_time: start * tick_secs,
+                    duration: (end - start) * tick_secs,
+                    hand: "unknown".to_string(),
+                    original_track_index: 0,
+                    channel: 0,
+                }
+            })
+            .collect()
+    }
+
+    fn gap_text(gap: i64) -> String {
+        let fill = (gap - 1).max(0) as usize;
+        if fill == 0 {
+            return String::new();
+        }
+        let mut s = String::new();
+        if fill.is_multiple_of(2) {
+            s.push('-');
+        }
+        s.push(' ');
+        s.push_str(&"- ".repeat((fill - 1) / 2));
+        s
     }
 
     pub fn serialize(notes: &[Note], key_mapper: &KeyMapper, tempo_map: &TempoMap) -> String {
@@ -142,35 +312,20 @@ impl VirtualPianoFormat {
 
         let pitch_to_char = build_pitch_to_char(key_mapper);
         let avg_bpm = estimate_bpm(tempo_map);
-        let base_16th = 60.0 / (avg_bpm * 4.0);
-
-        let duration_to_dashes = |dur_secs: f64| -> i32 {
-            let n16 = ((dur_secs / base_16th).round() as i64).max(1);
-            let exp = (n16 as f64).log2().round() as i32;
-            exp.clamp(0, 3)
-        };
-
-        struct Group {
-            chars: Vec<char>,
-            duration: f64,
-        }
+        let tick_secs = 60.0 / (avg_bpm * 4.0);
 
         let mut sorted_notes: Vec<&Note> = notes.iter().collect();
         sorted_notes.sort_by(|a, b| a.start_time.partial_cmp(&b.start_time).unwrap());
 
-        let mut groups: HashMap<i64, Group> = HashMap::new();
+        let mut groups: HashMap<i64, Vec<char>> = HashMap::new();
         for note in sorted_notes {
             let Some(&ch) = pitch_to_char.get(&note.pitch) else {
                 continue;
             };
-            let q_units = (note.start_time / base_16th).round() as i64;
-            let group = groups.entry(q_units).or_insert_with(|| Group {
-                chars: Vec::new(),
-                duration: note.duration,
-            });
-            group.duration = group.duration.max(note.duration);
-            if !group.chars.contains(&ch) {
-                group.chars.push(ch);
+            let q = (note.start_time / tick_secs).round() as i64;
+            let chars = groups.entry(q).or_default();
+            if !chars.contains(&ch) {
+                chars.push(ch);
             }
         }
 
@@ -179,38 +334,36 @@ impl VirtualPianoFormat {
                 .to_string();
         }
 
-        let mut q_units: Vec<i64> = groups.keys().copied().collect();
-        q_units.sort_unstable();
+        let mut ticks: Vec<i64> = groups.keys().copied().collect();
+        ticks.sort_unstable();
 
-        let mut tokens = Vec::new();
-        for q in q_units {
-            let group = &groups[&q];
-            let dashes = "-".repeat(duration_to_dashes(group.duration) as usize);
-            if group.chars.len() == 1 {
-                tokens.push(format!("{}{}", group.chars[0], dashes));
-            } else {
-                let chord: String = group.chars.iter().collect();
-                tokens.push(format!("[{chord}]{dashes}"));
-            }
-        }
-
-        let mut lines: Vec<String> = Vec::new();
-        let mut current_line: Vec<String> = Vec::new();
+        let mut text = String::new();
         let mut line_len = 0usize;
-        for token in tokens {
-            if line_len + token.len() + 1 > 80 && !current_line.is_empty() {
-                lines.push(current_line.join(" "));
-                current_line.clear();
-                line_len = 0;
+        let mut prev: Option<i64> = None;
+        for q in ticks {
+            let chars = &groups[&q];
+            let token = if chars.len() == 1 {
+                chars[0].to_string()
+            } else {
+                format!("[{}]", chars.iter().collect::<String>())
+            };
+            if let Some(p) = prev {
+                let gap = Self::gap_text(q - p);
+                let gap_len = gap.chars().count();
+                if line_len + gap_len + token.len() > 80 && gap.ends_with(' ') {
+                    text.push_str(&gap[..gap.len() - 1]);
+                    text.push('\n');
+                    line_len = 0;
+                } else {
+                    text.push_str(&gap);
+                    line_len += gap_len;
+                }
             }
-            current_line.push(token.clone());
-            line_len += token.len() + 1;
+            text.push_str(&token);
+            line_len += token.len();
+            prev = Some(q);
         }
-        if !current_line.is_empty() {
-            lines.push(current_line.join(" "));
-        }
-
-        lines.join("\n")
+        text
     }
 }
 

@@ -6,6 +6,8 @@
         "title": "HuMidi",
         "width": 800,
         "height": 600,
+        "minWidth": 796,
+        "minHeight": 567,
         "transparent": false
       }
     ]

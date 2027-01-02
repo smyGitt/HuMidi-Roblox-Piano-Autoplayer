@@ -1,20 +1,34 @@
+import { CaretLeftIcon, FloppyDiskIcon, FootprintsIcon, MusicNotesIcon, PersonSimpleIcon, PianoKeysIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePersistedState } from "../../state/usePersistedState";
-import { parseOneOf } from "../../state/persistedParsers";
+import { Drawer } from "../../components/Drawer";
+import { LoadFlowFooter } from "../../components/LoadFlowFooter";
+import { LayerPortal } from "../../components/LayerPortal";
+import { PartsList, PartsListHeader } from "../../components/PartsList";
+import { drawerDepth, raiseDrawer, toggleDrawer, type DrawerId, type DrawerStack } from "../../lib/drawerStack";
+import { useDrawerEscape } from "../../lib/useDrawerEscape";
+import { useDrawerState } from "../../state/DrawerContext";
 import { TabPage } from "../../components/TabPage";
 import { SavedSongsPanel } from "./SavedSongsPanel";
+import { SongPage } from "./SongPage";
+import { groupSavesBySong, withSongFolders } from "./groupSaves";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { IMAGE_EXTENSIONS } from "../../lib/imageExtensions";
 import { MIDI_EXTENSIONS } from "../../lib/midiExtensions";
 import { fileNameFromPath } from "../../lib/fileNameFromPath";
+import { previousStep } from "../../lib/loadFlow";
 import { PerformanceCard } from "./PerformanceCard";
 import { OptionsCard } from "./OptionsCard";
 import { TempoCard } from "./TempoCard";
-import { PedalAiCard } from "./PedalAiCard";
+import { PedalThresholds } from "./PedalThresholds";
+import { PedalOptions } from "./PedalOptions";
+import { PedalGrid } from "./PedalGrid";
+import { PEDAL_AI_STYLE } from "./pedalTiles";
 import { HumanizeMasterRow } from "./HumanizeMasterRow";
 import { HumRow } from "./HumRow";
 import { InfoTip } from "../../components/InfoTip";
 import { ApplyToast } from "./ApplyToast";
+import { StalePedalNotice } from "./StalePedalNotice";
 import { Card } from "../../components/Card";
 import { LoadSaveDialog, type SaveEntry } from "../../dialogs/LoadSaveDialog";
 import { ThumbnailCropDialog } from "../../dialogs/ThumbnailCropDialog";
@@ -32,6 +46,7 @@ import {
   readImageDataUrl,
   listSongFolders,
   createSongFolder,
+  getSongSheet,
   setSongMidi,
   renameSong,
   type SongFolder,
@@ -42,13 +57,14 @@ import {
 import { Checkbox } from "../../components/Field";
 import { formatSaveTime } from "../../lib/formatSaveTime";
 import { NO_PEDAL_STYLE } from "./types";
+import { Button } from "../../components/Button";
 import { ResetButton } from "../../components/ResetButton";
 import {
   HANDS_AND_IMPERFECTION_DEFAULTS,
   TIMING_AND_FEEL_DEFAULTS,
 } from "./humanizeDefaults";
-import { HumanizePresetsCard } from "./HumanizePresetsCard";
-import { onCountSummary } from "./sectionSummaries";
+import { HumanizeGrid } from "./HumanizeGrid";
+import { HumanizeSavedPresets } from "./HumanizeSavedPresets";
 import { HumanizePresetDialog } from "../../dialogs/HumanizePresetDialog";
 import {
   HUMANIZE_PRESETS,
@@ -61,7 +77,10 @@ import {
   type UserPreset,
 } from "./humanizePresets";
 
-const TABS = ["Info", "Playback", "Humanize"] as const;
+const INFO_TABS = ["Info"] as const;
+
+
+function ignoreTabChange() {}
 
 function toSaveEntry(s: SaveSummary): SaveEntry {
   return {
@@ -76,12 +95,48 @@ function toSaveEntry(s: SaveSummary): SaveEntry {
   };
 }
 
-export function PlaybackTab() {
-  const [subTab, setSubTab] = usePersistedState("ui_playback_subtab", 0, {
-    parse: parseOneOf(TABS.map((_, index) => index)),
-  });
+export function PlaybackTab({
+  selection,
+  searchQuery,
+  onFolderOpened,
+  drawersOnly = false,
+}: {
+  selection?: { songId: string } | null;
+  searchQuery?: string;
+  onFolderOpened?: (songId: string) => void;
+  drawersOnly?: boolean;
+}) {
+  const localDrawers = useState<DrawerStack>([]);
+  const sharedDrawers = useDrawerState();
+  const drawers = sharedDrawers?.stack ?? localDrawers[0];
+  const setDrawers = sharedDrawers?.setStack ?? localDrawers[1];
+  const searching = (searchQuery ?? "").trim() !== "";
+  const loadFlow = sharedDrawers?.loadFlow;
+  const flow = loadFlow?.flow ?? null;
+  const [shownFlow, setShownFlow] = useState(flow);
+  if (flow && flow !== shownFlow) setShownFlow(flow);
+  useDrawerEscape(drawers, setDrawers, flow ? loadFlow!.cancel : null);
+
+  function drawerControls(id: DrawerId) {
+    if (!flow || !loadFlow) {
+      return {
+        depth: drawerDepth(drawers, id),
+        onClose: () => setDrawers((stack) => toggleDrawer(stack, id)),
+        onRaise: () => setDrawers((stack) => raiseDrawer(stack, id)),
+        actions: undefined,
+      };
+    }
+    return {
+      depth: drawerDepth(drawers, id),
+      onClose: loadFlow.cancel,
+      onRaise: () => loadFlow.goTo(id),
+      onBack: flow.step === id && previousStep(flow.step) !== null ? loadFlow.back : undefined,
+      actions: flow.step === id ? <LoadFlowFooter step={flow.step} finishLabel={loadFlow.finishLabel} onCancel={loadFlow.cancel} onNext={loadFlow.next} /> : undefined,
+    };
+  }
   const { config, updateConfig } = usePlaybackConfig();
   const engine = usePlaybackEngine();
+  const stalePedalWarning = flow !== null && engine.pedalStale;
   const { appendLog } = useLog();
 
   const [saves, setSaves] = useState<SaveSummary[]>([]);
@@ -100,6 +155,8 @@ export function PlaybackTab() {
       parse: parseUserPresets,
     },
   );
+  const [humanizeCustomOpen, setHumanizeCustomOpen] = useState(false);
+  const [humanizeSavedOpen, setHumanizeSavedOpen] = useState(false);
   const [presetDialogOpen, setPresetDialogOpen] = useState(false);
   const activePreset = detectPreset(config, userPresets);
 
@@ -111,11 +168,6 @@ export function PlaybackTab() {
     }
     const own = userPresets.find((preset) => preset.name === name);
     if (own) updateConfig(own.settings);
-  }
-
-  function createPreset(name: string) {
-    setUserPresets(addUserPreset(userPresets, name, config));
-    setPresetDialogOpen(false);
   }
 
   function openLoadDialog(selectedFilepath: string | null) {
@@ -258,9 +310,33 @@ export function PlaybackTab() {
     }
   }
 
+  async function loadSheetSong(songId: string) {
+    try {
+      const sheet = await getSongSheet(songId);
+      await engine.loadTranslatedSheet(sheet.text, sheet.bpm, songId);
+    } catch (e) {
+      appendLog(`Failed to load the sheet: ${String(e)}`);
+    }
+  }
+
   function handleLoadMidi(songId: string) {
-    const path = folders.find((f) => f.song_id === songId)?.midi_path;
+    const folder = folders.find((f) => f.song_id === songId);
+    if (folder?.source === "text_sheet") {
+      void loadSheetSong(songId);
+      return;
+    }
+    const path = folder?.midi_path;
     if (path) void engine.loadFile(path, fileNameFromPath(path));
+  }
+
+  function handlePlayMidi(songId: string) {
+    if (folders.find((f) => f.song_id === songId)?.source !== "text_sheet") loadFlow?.expect();
+    handleLoadMidi(songId);
+  }
+
+  function handleExportLoad(songId: string) {
+    loadFlow?.dismiss();
+    handleLoadMidi(songId);
   }
 
   async function handleRenameSave(filepath: string, newName: string) {
@@ -305,121 +381,172 @@ export function PlaybackTab() {
     });
   }
 
+  const songsPanel = (
+    <SavedSongsPanel
+      searchQuery={searchQuery}
+      onFolderOpened={onFolderOpened}
+      thumbnails={thumbnails}
+      folders={folders}
+      onAddMidi={() => void handleAddMidi()}
+      onRenameFolder={handleRenameFolder}
+      onReplaceMidi={(songId) => void handleReplaceMidi(songId)}
+      onLoadMidi={handlePlayMidi}
+      onChangeImage={(songId) => void handleChangeImage(songId)}
+      onRemoveImage={(songId) => void handleRemoveImage(songId)}
+      saves={saves
+        .slice(0, maxVisibleSaves)
+        .map((s) => ({
+          filepath: s.path,
+          saveName: s.filename.replace(/\.json$/i, ""),
+          songName: s.song_name,
+          timeStr: formatSaveTime(s.last_accessed),
+          songId: s.song_id || s.song_name,
+        }))}
+      onRefresh={() => void refreshSaves()}
+      onOpenAll={() => openLoadDialog(null)}
+      onLoad={loadSaveByPath}
+      onLoadAndEdit={loadSaveForEditingByPath}
+      onRename={(filepath, newName) => void handleRenameSave(filepath, newName)}
+      onDelete={(filepath) => void handleDeleteSave(filepath)}
+    />
+  );
+
+  // A song picked in the sidebar (or a library folder) gets its own flat page instead of the tabs.
+  const songPage =
+    selection && !searching ? (
+      <SongPage
+        group={
+          withSongFolders(
+            groupSavesBySong(
+              saves.slice(0, maxVisibleSaves).map((s) => ({
+                filepath: s.path,
+                saveName: s.filename.replace(/\.json$/i, ""),
+                songName: s.song_name,
+                timeStr: formatSaveTime(s.last_accessed),
+                songId: s.song_id || s.song_name,
+              })),
+            ),
+            folders,
+          ).find((g) => g.songId === selection.songId) ?? null
+        }
+        thumbnail={thumbnails[selection.songId] ?? null}
+        onLoadMidi={handleExportLoad}
+        onPlayMidi={handlePlayMidi}
+        onChangeImage={(songId) => void handleChangeImage(songId)}
+        onRemoveImage={(songId) => void handleRemoveImage(songId)}
+        onReplaceMidi={(songId) => void handleReplaceMidi(songId)}
+        onRenameFolder={handleRenameFolder}
+        onRefreshSaves={refreshSaves}
+        onLoad={loadSaveByPath}
+        onLoadAndEdit={loadSaveForEditingByPath}
+        onRename={(filepath, newName) => void handleRenameSave(filepath, newName)}
+        onDelete={(filepath) => void handleDeleteSave(filepath)}
+      />
+    ) : null;
+
+  // While the top search bar has text, the results replace the whole page: no tabs, nothing else.
+  if (searching) {
+    return (
+      <div className="playback-tab">
+        <div className="playback-tab__file-page">{songsPanel}</div>
+      </div>
+    );
+  }
+
   return (
     <div className="playback-tab">
-      <TabPage
-        tabs={TABS}
-        active={subTab}
-        onChange={setSubTab}
-      >
-        {" "}
-        {subTab === 0 && (
-          <div className="playback-tab__file-page">
-            {" "}
-            <SavedSongsPanel
-              thumbnails={thumbnails}
-              folders={folders}
-              onAddMidi={() => void handleAddMidi()}
-              onRenameFolder={handleRenameFolder}
-              onReplaceMidi={(songId) => void handleReplaceMidi(songId)}
-              onLoadMidi={handleLoadMidi}
-              onChangeImage={(songId) => void handleChangeImage(songId)}
-              onRemoveImage={(songId) => void handleRemoveImage(songId)}
-              saves={saves
-                .slice(0, maxVisibleSaves)
-                .map((s) => ({
-                  filepath: s.path,
-                  saveName: s.filename.replace(/\.json$/i, ""),
-                  songName: s.song_name,
-                  timeStr: formatSaveTime(s.last_accessed),
-                  songId: s.song_id || s.song_name,
-                }))}
-              onRefresh={() => void refreshSaves()}
-              onOpenAll={() => openLoadDialog(null)}
-              onLoad={loadSaveByPath}
-              onLoadAndEdit={loadSaveForEditingByPath}
-              onRename={(filepath, newName) => void handleRenameSave(filepath, newName)}
-              onDelete={(filepath) => void handleDeleteSave(filepath)}
-            />{" "}
-          </div>
-        )}{" "}
-        {subTab === 1 && (
+      {!drawersOnly &&
+        (songPage ?? (
+          <TabPage tabs={INFO_TABS} active={0} onChange={ignoreTabChange} hideTabs>
+            <div className="playback-tab__file-page">{songsPanel}</div>
+          </TabPage>
+        ))}
+      <LayerPortal layer={sharedDrawers?.layer}>
+      {(drawers.length > 0 || loadFlow?.pending) && (
+        <div
+          className="drawer-backdrop"
+          aria-hidden="true"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (loadFlow?.pending) return;
+            if (flow && loadFlow) loadFlow.cancel();
+            else setDrawers(() => []);
+          }}
+        />
+      )}
+      <Drawer id="parts" label="Parts" icon={<PianoKeysIcon weight="fill" />} heading head={<PartsListHeader />} {...drawerControls("parts")}>
+        {shownFlow && (
+          <PartsList
+            tracks={shownFlow.tracks}
+            rows={shownFlow.rows}
+            onChange={(index, patch) => loadFlow?.setRow(index, patch)}
+          />
+        )}
+      </Drawer>
+      <Drawer id="playback" label="Playback" icon={<MusicNotesIcon weight="fill" />} heading {...drawerControls("playback")}>
           <div className="playback-tab__playback-page">
-            {" "}
+            <StalePedalNotice visible={stalePedalWarning} />{" "}
             <TempoCard
               tempo={config.tempo}
               originalBpm={engine.originalBpm}
+              sheetBpm={engine.sheetBpm}
               onTempoChange={(v) => updateConfig({ tempo: v })}
             />{" "}
-            <PerformanceCard
+            <PerformanceCard config={config} onChange={updateConfig} />{" "}
+            <OptionsCard config={config} onChange={updateConfig} />{" "}
+          </div>
+      </Drawer>
+      <Drawer id="pedal" label="Pedal" icon={<FootprintsIcon weight="fill" />} heading {...drawerControls("pedal")}>
+          <div className="playback-tab__pedal-page">
+            <StalePedalNotice visible={stalePedalWarning} />
+            <PedalGrid style={config.pedal_style} onSelect={(pedal_style) => updateConfig({ pedal_style })} />
+            <PedalOptions
               config={config}
               onChange={updateConfig}
-              onReset={() =>
-                updateConfig({
-                  transpose: 0,
-                  pedal_style: "ai",
-                  pedal_before_humanize: true,
-                })
-              }
               midiPedalAvailable={false}
-            />{" "}
-            <OptionsCard
-              defaultOpen={false}
-              config={config}
-              onChange={updateConfig}
-              onReset={() =>
-                updateConfig({
-                  use_88_key_layout: false,
-                  countdown: true,
-                  release_pedal_on_start: false,
-                  debug_mode: false,
-                })
-              }
-            />{" "}
-            <PedalAiCard
-              defaultOpen={false}
-              hasThresholds={
-                engine.hasCompiledPedal && engine.aiCurves !== null
-              }
-              confidence={engine.pedalConfidence}
-              generateEnabled={
-                engine.hasCompiledNotes && config.pedal_style !== NO_PEDAL_STYLE
-              }
-              curves={{
-                on: config.pedal_curve_on,
-                off: config.pedal_curve_off,
-              }}
-              stats={engine.aiStats}
-              onGenerate={engine.generatePedal}
-              onCurvesChange={(curves) =>
-                updateConfig({
-                  pedal_curve_on: curves.on,
-                  pedal_curve_off: curves.off,
-                })
-              }
-              onReset={() => {
-                const curves = engine.defaultAiCurves;
-                if (curves)
+              disabled={config.pedal_style === NO_PEDAL_STYLE}
+            />
+            {config.pedal_style === PEDAL_AI_STYLE && (
+              <PedalThresholds
+                hasThresholds={
+                  engine.hasCompiledPedal && engine.aiCurves !== null
+                }
+                confidence={engine.pedalConfidence}
+                generateEnabled={engine.hasCompiledNotes}
+                curves={{
+                  on: config.pedal_curve_on,
+                  off: config.pedal_curve_off,
+                }}
+                stats={engine.aiStats}
+                onGenerate={engine.generatePedal}
+                onCurvesChange={(curves) =>
                   updateConfig({
                     pedal_curve_on: curves.on,
                     pedal_curve_off: curves.off,
-                  });
-              }}
-            />{" "}
+                  })
+                }
+              />
+            )}
           </div>
-        )}{" "}
-        {subTab === 2 && (
+      </Drawer>
+      <Drawer id="humanize" label="Humanize" icon={<PersonSimpleIcon weight="fill" />} heading {...drawerControls("humanize")}>
+        {stalePedalWarning && (
           <div className="playback-tab__humanize-page">
-            {" "}
-            <HumanizePresetsCard
-              active={activePreset}
-              userPresets={userPresets}
-              onSelect={selectPreset}
-              onCreate={() => setPresetDialogOpen(true)}
-              onRemove={(name) =>
-                setUserPresets(removeUserPreset(userPresets, name))
-              }
-            />{" "}
+            <StalePedalNotice visible />
+          </div>
+        )}
+        {humanizeCustomOpen ? (
+          <div className="playback-tab__humanize-page">
+            <div className="humanize-saved__top">
+              <Button className="humanize-back" onClick={() => setHumanizeCustomOpen(false)}>
+                <CaretLeftIcon weight="regular" />
+                Back to presets
+              </Button>
+              <Button className="humanize-back" onClick={() => setPresetDialogOpen(true)}>
+                <FloppyDiskIcon weight="fill" />
+                Save as preset
+              </Button>
+            </div>
             <HumanizeMasterRow
               humanizeAll={humanizeAll}
               simulateHands={config.simulate_hands}
@@ -546,14 +673,30 @@ export function PlaybackTab() {
               />{" "}
             </Card>{" "}
           </div>
+        ) : humanizeSavedOpen ? (
+          <HumanizeSavedPresets
+            active={activePreset}
+            userPresets={userPresets}
+            onSelect={selectPreset}
+            onRemove={(name) => setUserPresets((current) => removeUserPreset(current, name))}
+            onCreate={() => setHumanizeCustomOpen(true)}
+            onBack={() => setHumanizeSavedOpen(false)}
+          />
+        ) : (
+          <HumanizeGrid
+            active={activePreset}
+            onSelect={selectPreset}
+            onCustom={() => setHumanizeSavedOpen(true)}
+          />
         )}
-      </TabPage>
+      </Drawer>
 
       <ApplyToast
-        visible={engine.configDirty}
+        visible={engine.configDirty && !flow}
         onApply={() => void engine.applyConfigChanges()}
         onDiscard={engine.discardConfigChanges}
       />
+      </LayerPortal>
 
       {cropping && (
         <ThumbnailCropDialog
@@ -567,7 +710,18 @@ export function PlaybackTab() {
         <HumanizePresetDialog
           userPresets={userPresets}
           onCancel={() => setPresetDialogOpen(false)}
-          onSave={createPreset}
+          onSave={(name) => {
+            setUserPresets((current) => addUserPreset(current, name, config));
+            setPresetDialogOpen(false);
+          }}
+        />
+      )}
+
+      {cropping && (
+        <ThumbnailCropDialog
+          source={cropping.source}
+          onConfirm={(dataUrl) => void handleCropConfirm(dataUrl)}
+          onCancel={() => setCropping(null)}
         />
       )}
 
