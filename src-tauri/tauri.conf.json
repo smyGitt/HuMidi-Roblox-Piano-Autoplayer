@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "HuMidi",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "identifier": "com.humidi.autoplayer",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -30,7 +30,7 @@
       "requireLiteralLeadingDot": false
     },
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJFOTNFQzlENTVEMUQ1MDAKUldRQTFkRlZuZXlUdnJRRi8wam82YlFjc3hEbHo5Y21QNnZHV2xGWkUyNCtmM09NYkVEVFF0WHYK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENCQ0U5QUU5MDcyNEMyOTAKUldTUXdpUUg2WnJPeTNrZ1gyWmRCN2ZreGtTSjB5MktIdlJuZDhhSjMzeGNUb3A3R2YxTU00UjQK",
       "endpoints": [
         "https://github.com/smyGitt/HuMidi-Roblox-Piano-Autoplayer/releases/latest/download/latest.json"
       ]
