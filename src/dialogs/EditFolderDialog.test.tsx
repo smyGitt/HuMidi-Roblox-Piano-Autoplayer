@@ -57,7 +57,7 @@ describe("EditFolderDialog", () => {
     const withImage = dialog({ thumbnail: "data:image/png;base64,AAA" });
     expect(document.querySelector(".edit-folder__image img")?.getAttribute("src")).toBe("data:image/png;base64,AAA");
     withImage.unmount();
-    const without = dialog();
+    dialog();
     expect(document.querySelector(".edit-folder__image img")).toBeNull();
     expect(document.querySelector(".edit-folder__placeholder")).not.toBeNull();
   });
